@@ -270,7 +270,7 @@ impl Game for Catch {
                     g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "THE BASKET FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = LIBRARY", None);
+                ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
                 let dropped = self.caught + self.missed;
@@ -291,6 +291,15 @@ impl Game for Catch {
 
     fn pointer(&self) -> Pointer {
         Pointer::Palm
+    }
+
+    fn in_play(&self) -> bool {
+        self.shell.playing()
+    }
+
+    fn open_palm_pauses(&self) -> bool {
+        // This game is played with open palms, so they cannot also mean "pause".
+        false
     }
 }
 
@@ -334,7 +343,7 @@ mod tests {
     const DT: f32 = 1.0 / 120.0;
 
     fn frame(cursors: Vec<Cursor>, confirm: bool) -> Input {
-        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0 }
+        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0, ..Default::default() }
     }
 
     /// A round that has started and has nothing falling yet.
@@ -348,7 +357,7 @@ mod tests {
 
     fn run(game: &mut Catch, seconds: f32, basket: Option<(f32, f32)>) {
         for _ in 0..(seconds / DT) as usize {
-            let cursors = basket.map(|(x, y)| Cursor { id: 1, x, y }).into_iter().collect();
+            let cursors = basket.map(|(x, y)| Cursor { player: 0, id: 1, x, y }).into_iter().collect();
             game.update(&frame(cursors, false), W, H, &mut Out::default());
         }
     }

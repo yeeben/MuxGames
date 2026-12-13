@@ -21,7 +21,12 @@ impl Choice {
     /// In the order of their cards and number keys.
     pub const ALL: [Choice; 5] = [Choice::BladeRush, Choice::BubblePop, Choice::KeepUp, Choice::Catch, Choice::Goalie];
 
-    fn title(self) -> &'static str {
+    /// How many people can play it at once.
+    pub fn most_players(self) -> u8 {
+        1
+    }
+
+    pub fn title(self) -> &'static str {
         match self {
             Choice::BladeRush => "BLADE RUSH",
             Choice::BubblePop => "BUBBLE POP",

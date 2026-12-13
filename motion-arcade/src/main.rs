@@ -10,9 +10,13 @@ mod bubble_pop;
 mod capture;
 mod catch;
 mod clock;
+mod framing;
 mod goalie;
 mod keep_up;
 mod library;
+mod motion;
+mod pause;
+mod players;
 mod render;
 mod sdk;
 mod snapshots;
@@ -38,14 +42,18 @@ use capture::{Camera, Shared};
 use clock::host_now;
 use library::{Choice, Library};
 use render::{CamRect, Renderer, Shapes, rgb};
-use sdk::{Game, Input, Out, Pointer};
+use framing::{Framing, Outcome};
+use motion::MotionGrid;
+use pause::{Pauser, Step};
+use players::Players;
+use sdk::{Game, Input, Motion, Out, Pointer};
 use tracker::Tracker;
 
 const USAGE: &str = "\
 motion-arcade [options]
   --windowed        run in a window (fullscreen is the default)
-  --game NAME       start in a game: blade-rush, bubble-pop, keep-up, catch
-                    or goalie
+  --game NAME       start straight in a game, skipping the framing check:
+                    blade-rush, bubble-pop, keep-up, catch or goalie
   --no-sound        run silently
   --seconds N       quit after N seconds
   --snapshots DIR   play scripted rounds of every game with no camera or
@@ -53,14 +61,18 @@ motion-arcade [options]
 
 Keys
   1 to 5            pick a game (1 and 2 pick a mode in Bubble Pop)
-  Return or Space   press the main button on screen
+  Return or Space   press the main button on screen; skip the framing check
   M                 sound on or off
   P                 swap what the pointer follows: palm or index fingertip
   - and =           less or more smoothing of hand movement
   [ and ]           less or more prediction of hand movement
   `                 show tracking numbers
   C                 camera picture on or off
-  Esc               back to the library; from the library, quit";
+  Esc               back: pause a round, leave a game, quit from the library
+
+By hand
+  Hold a fingertip or palm on a button for 0.8 seconds to press it.
+  Hold an open palm still for 1 second to go back or pause.";
 
 struct Opts {
     windowed: bool,
@@ -128,6 +140,14 @@ struct App {
     library: Library,
     /// The game being played, or `None` while the library is showing.
     game: Option<Box<dyn Game>>,
+    /// The framing check for the game about to start, when that is showing.
+    framing: Option<(Framing, Choice)>,
+    /// Who is playing, from the last framing check.
+    players: Players,
+    pauser: Pauser,
+    motion: MotionGrid,
+    /// Esc was pressed this frame.
+    back: bool,
     audio: Audio,
     typed: Option<char>,
     /// Follow the other part of the hand from the one the screen asks for.
@@ -151,17 +171,27 @@ impl App {
         let now = host_now();
         let snapshot = self.shared.latest.lock().unwrap().clone();
 
-        if self.show_camera {
-            let pixels = self.shared.frame.lock().unwrap().take();
-            if let Some(pixels) = pixels {
-                renderer.upload_camera(&pixels);
-                *self.shared.spare.lock().unwrap() = Some(pixels.data);
-            }
-        }
-
         let (w, h) = renderer.size();
         let cam = &self.camera.info;
         let cam_rect = CamRect::fill(w, h, cam.width as f32 / cam.height.max(1) as f32);
+
+        // The camera picture is needed for the camera layer, for the framing
+        // check's lighting test and for a game that asked for the motion grid.
+        let wants_motion = self.game.as_ref().is_some_and(|game| game.wants_motion());
+        let wants_pixels = self.show_camera || wants_motion || self.framing.is_some();
+        self.shared.want_pixels.store(wants_pixels, Ordering::Relaxed);
+        let pixels = self.shared.frame.lock().unwrap().take();
+        if let Some(pixels) = pixels {
+            self.motion.ingest(&pixels, cam_rect, w, h);
+            if self.show_camera {
+                renderer.upload_camera(&pixels);
+            }
+            *self.shared.spare.lock().unwrap() = Some(pixels.data);
+        }
+        if !wants_pixels {
+            self.motion.reset();
+        }
+
         // Each screen says which part of the hand its pointer follows.
         let asked = self.game.as_ref().map_or(Pointer::Fingertip, |game| game.pointer());
         self.tracker.set_pointer(match (asked, self.swap_pointer) {
@@ -181,40 +211,85 @@ impl App {
             self.frame_times.pop_front();
         }
 
+        // A game sees only its players' hands. The library and the framing
+        // check see every hand in view.
+        let mut cursors = self.tracker.cursors(t_display, dt, h);
+        let mut hands = self.tracker.poses(h);
+        let in_game = self.game.is_some();
+        let ignored = if in_game { self.players.assign(&mut cursors, &mut hands, w, h) } else { Vec::new() };
         let input = Input {
             now,
             dt,
-            cursors: self.tracker.cursors(t_display, dt, h),
-            hands: self.tracker.poses(h),
+            cursors,
+            hands,
             confirm: std::mem::take(&mut self.confirm),
             typed: self.typed.take(),
             fps: self.frame_times.len() as f32,
             latency_ms: self.tracker.latency_ms,
+            players: if in_game { self.players.count } else { 1 },
+            motion: if wants_motion { self.motion.snapshot(w, h) } else { Motion::default() },
         };
+        let back = std::mem::take(&mut self.back);
         let mut out = Out::default();
         let mut shapes = Shapes::new(w, h);
-        let brightness = match self.game.as_mut() {
-            Some(game) => {
-                game.update(&input, w, h, &mut out);
-                game.render(&mut shapes, &input);
-                game.camera_brightness()
+        let brightness = if let Some(game) = self.game.as_mut() {
+            match self.pauser.update(&input, game.in_play(), game.open_palm_pauses(), back, w, h, &mut out) {
+                Step::Run => game.update(&input, w, h, &mut out),
+                Step::Hold => {}
+                Step::Leave => out.leave = true,
             }
-            None => {
-                if let Some(choice) = self.library.update(&input, w, h, &mut out) {
+            game.render(&mut shapes, &input);
+            self.pauser.render(&mut shapes, &input);
+            game.camera_brightness()
+        } else if let Some((framing, choice)) = self.framing.as_mut() {
+            // No lighting verdict until a camera picture has come.
+            let light = (self.motion.brightness > 0.0).then_some(self.motion.brightness);
+            let (outcome, choice) = (framing.update(&input, light, back, w, h, &mut out), *choice);
+            framing.render(&mut shapes, &input);
+            match outcome {
+                Outcome::Stay => {}
+                Outcome::Back => self.framing = None,
+                Outcome::Start(players) => {
+                    self.players = players;
+                    self.framing = None;
+                    self.pauser.reset();
                     self.game = Some(start_game(choice));
                 }
-                self.library.render(&mut shapes, &input, if self.audio.is_on() { "ON" } else { "OFF" });
-                0.12
             }
+            // Bright, so you can see where you are standing.
+            0.7
+        } else {
+            if let Some(choice) = self.library.update(&input, w, h, &mut out) {
+                self.framing = Some((Framing::new(choice.title(), choice.most_players()), choice));
+            }
+            self.library.render(&mut shapes, &input, if self.audio.is_on() { "ON" } else { "OFF" });
+            0.12
         };
         if out.leave {
             self.game = None;
+            self.players = Players::solo();
+            self.pauser.reset();
             self.library.refresh();
         }
         out.sounds.into_iter().for_each(|sfx| self.audio.play(sfx));
 
         if self.show_debug {
             let u = shapes.unit();
+            // The motion grid, where the game asked for it.
+            if input.motion.is_on() {
+                let (cell_w, cell_h) = (w / input.motion.columns as f32, h / input.motion.rows as f32);
+                for (i, &energy) in input.motion.cells.iter().enumerate() {
+                    if energy > 0.05 {
+                        let (column, row) = (i % input.motion.columns, i / input.motion.columns);
+                        shapes.rect(column as f32 * cell_w, row as f32 * cell_h, cell_w - 1.0, cell_h - 1.0, rgb(0x4ADE80, 0.35 * energy));
+                    }
+                }
+            }
+            // Hands that are not a player's, greyed out.
+            for hand in &ignored {
+                shapes.arc(hand.center.0, hand.center.1, 40.0 * u, 4.0 * u, 1.0, rgb(0x9AA4B2, 0.9));
+                shapes.text_centered(hand.center.0, hand.center.1 + 48.0 * u, 2.0 * u, "IGNORED", rgb(0x9AA4B2, 1.0));
+            }
             let lines = [
                 format!("CAMERA TO SCREEN  {:.0} MS", self.tracker.latency_ms + 2000.0 / self.refresh_hz),
                 format!("SMOOTHING  {:.0} MS   ( - AND = CHANGE IT )", self.tracker.smoothing * 1000.0),
@@ -224,7 +299,14 @@ impl App {
                     "POINTER FOLLOWS THE {}   ( P SWAPS IT )",
                     if self.tracker.pointer() == Pointer::Palm { "PALM" } else { "INDEX FINGERTIP" }
                 ),
-                format!("HANDS {}   {:.0} FPS   DISPLAY {:.0} HZ", self.tracker.hands(), input.fps, self.refresh_hz),
+                format!(
+                    "HANDS {} ({} IGNORED)   PLAYERS {}   {:.0} FPS   DISPLAY {:.0} HZ",
+                    self.tracker.hands(),
+                    ignored.len(),
+                    input.players,
+                    input.fps,
+                    self.refresh_hz
+                ),
                 format!("CAMERA {}X{}  {:.0} FPS", cam.width, cam.height, cam.fps),
                 format!("SOUND  {}", self.audio.status.to_uppercase()),
             ];
@@ -242,9 +324,10 @@ impl App {
     fn key(&mut self, key: &Key, event_loop: &ActiveEventLoop) {
         match key {
             Key::Named(NamedKey::Escape) => {
-                // Out of a game to the library; out of the library to the desktop.
-                if self.game.take().is_some() {
-                    self.library.refresh();
+                // Back one step: pause a round, leave a game or the framing
+                // check; out of the library to the desktop.
+                if self.game.is_some() || self.framing.is_some() {
+                    self.back = true;
                 } else {
                     event_loop.exit();
                 }
@@ -256,10 +339,7 @@ impl App {
                 "-" => self.tracker.smoothing = (self.tracker.smoothing - 0.01).max(0.0),
                 "=" | "+" => self.tracker.smoothing = (self.tracker.smoothing + 0.01).min(0.2),
                 "`" => self.show_debug = !self.show_debug,
-                "c" | "C" => {
-                    self.show_camera = !self.show_camera;
-                    self.shared.want_pixels.store(self.show_camera, Ordering::Relaxed);
-                }
+                "c" | "C" => self.show_camera = !self.show_camera,
                 "m" | "M" => self.audio.toggle_mute(),
                 "p" | "P" => self.swap_pointer = !self.swap_pointer,
                 other => self.typed = other.chars().next().map(|c| c.to_ascii_lowercase()),
@@ -355,8 +435,9 @@ fn main() {
 
     let shared = Arc::new(Shared::default());
     shared.want_pixels.store(true, Ordering::Relaxed);
-    // Up to 2 hands, 60 fps if the camera has it, BGRA for the camera layer.
-    let camera = match capture::start(shared.clone(), 60.0, 2, true, None) {
+    // Up to 6 hands, so bystanders cannot crowd out two players' four. 60 fps
+    // if the camera has it, BGRA for the camera layer.
+    let camera = match capture::start(shared.clone(), 60.0, 6, true, None) {
         Ok(camera) => camera,
         Err(e) => {
             eprintln!("Camera: {e}");
@@ -383,6 +464,11 @@ fn main() {
         tracker: Tracker::new(),
         library: Library::new(true),
         game,
+        framing: None,
+        players: Players::solo(),
+        pauser: Pauser::new(),
+        motion: MotionGrid::default(),
+        back: false,
         audio,
         typed: None,
         swap_pointer: false,

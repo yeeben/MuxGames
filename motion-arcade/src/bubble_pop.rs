@@ -467,7 +467,7 @@ impl BubblePop {
         }
 
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = LIBRARY", None);
+        ui::chip(g, true, "ESC = PAUSE", None);
     }
 
     fn draw_ready(&self, g: &mut Shapes, input: &Input) {
@@ -627,6 +627,15 @@ impl Game for BubblePop {
             _ => 0.2,
         }
     }
+
+    fn in_play(&self) -> bool {
+        self.phase == Phase::Playing
+    }
+
+    fn open_palm_pauses(&self) -> bool {
+        // In Color match an open palm is how you pop pink bubbles.
+        self.mode != Mode::ColorMatch
+    }
 }
 
 #[cfg(test)]
@@ -634,11 +643,11 @@ mod tests {
     use super::*;
 
     fn input(now: f64, hands: Vec<HandPose>) -> Input {
-        Input { now, dt: 1.0 / 120.0, cursors: Vec::new(), hands, confirm: false, typed: None, fps: 120.0, latency_ms: 80.0 }
+        Input { now, dt: 1.0 / 120.0, cursors: Vec::new(), hands, confirm: false, typed: None, fps: 120.0, latency_ms: 80.0, ..Default::default() }
     }
 
     fn hand_at(x: f32, y: f32, gesture: Gesture) -> HandPose {
-        HandPose { id: 1, tips: vec![(x, y - 60.0), (x + 30.0, y - 50.0)], center: (x, y), gesture }
+        HandPose { id: 1, tips: vec![(x, y - 60.0), (x + 30.0, y - 50.0)], center: (x, y), gesture, size: 0.0, player: 0 }
     }
 
     /// A game in the middle of a round with one still bubble at (700, 450).

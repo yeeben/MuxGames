@@ -10,6 +10,8 @@ use crate::audio::{Mixer, write_wav};
 use crate::blade_rush::{BladeRush, GRAVITY};
 use crate::bubble_pop::{BubblePop, Mode};
 use crate::catch::{Catch, What};
+use crate::framing::{Framing, Outcome};
+use crate::pause::{Pauser, Step};
 use crate::goalie::Goalie;
 use crate::keep_up::KeepUp;
 use crate::library::{Choice, Library};
@@ -187,11 +189,13 @@ impl PopBot {
             tips: tips.iter().map(|t| (self.x + t.0, self.y + t.1)).collect(),
             center: (self.x, self.y),
             gesture: self.gesture,
+            size: 60.0,
+            player: 0,
         }
     }
 
     fn cursor(&self) -> Cursor {
-        Cursor { id: 1, x: self.x - 22.0, y: self.y - 70.0 }
+        Cursor { player: 0, id: 1, x: self.x - 22.0, y: self.y - 70.0 }
     }
 }
 
@@ -248,7 +252,7 @@ impl Recorder<'_> {
 }
 
 fn frame(now: f64, cursors: Vec<Cursor>, hands: Vec<HandPose>) -> Input {
-    Input { now, dt: DT, cursors, hands, confirm: false, typed: None, fps: 120.0, latency_ms: 85.0 }
+    Input { now, dt: DT, cursors, hands, confirm: false, typed: None, fps: 120.0, latency_ms: 85.0, ..Default::default() }
 }
 
 fn library(rec: &mut Recorder) -> Result<(), String> {
@@ -258,7 +262,7 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
     // Rest a fingertip on the second game until it is chosen.
     let (x, y) = library.card(Choice::BubblePop);
-    let cursor = Cursor { id: 1, x: x + 150.0, y: y - 100.0 };
+    let cursor = Cursor { player: 0, id: 1, x: x + 150.0, y: y - 100.0 };
     let mut now = 0.0;
     let mut chosen = None;
     while now < 3.0 && chosen.is_none() {
@@ -288,7 +292,7 @@ fn blade_rush(rec: &mut Recorder) -> Result<(), String> {
     let (mut first_slice, mut first_combo, mut first_hurt, mut over) = (false, false, false, false);
     while now < 90.0 {
         bot.step(&game, now);
-        let cursors = if bot.visible { vec![Cursor { id: 1, x: bot.x, y: bot.y }] } else { Vec::new() };
+        let cursors = if bot.visible { vec![Cursor { player: 0, id: 1, x: bot.x, y: bot.y }] } else { Vec::new() };
         let input = frame(now, cursors, Vec::new());
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
@@ -478,7 +482,7 @@ fn shell_round<G: Scripted>(
     while now < 240.0 {
         let cursors = match game.start_button() {
             // Off-centre, so the ring does not cover the label in pictures.
-            Some((x, y)) => vec![Cursor { id: 1, x: x + 140.0, y: y + 30.0 }],
+            Some((x, y)) => vec![Cursor { player: 0, id: 1, x: x + 140.0, y: y + 30.0 }],
             None => hands(game, now - round_start),
         };
         let input = frame(now, cursors, Vec::new());
@@ -552,7 +556,7 @@ fn keep_up(rec: &mut Recorder) -> Result<(), String> {
             let aim = land + 30.0 * (seconds as f32 * 1.3).sin();
             palm = towards(palm, (aim, line), 1000.0 * DT);
         }
-        vec![Cursor { id: 1, x: palm.0, y: palm.1 }]
+        vec![Cursor { player: 0, id: 1, x: palm.0, y: palm.1 }]
     })
 }
 
@@ -574,7 +578,7 @@ fn catch(rec: &mut Recorder) -> Result<(), String> {
             aim = if palm.0 >= spike.0 { spike.0 + 0.2 * h } else { spike.0 - 0.2 * h };
         }
         palm = towards(palm, (aim, line), 700.0 * DT);
-        vec![Cursor { id: 1, x: palm.0, y: palm.1 }]
+        vec![Cursor { player: 0, id: 1, x: palm.0, y: palm.1 }]
     })
 }
 
@@ -603,8 +607,107 @@ fn goalie(rec: &mut Recorder) -> Result<(), String> {
                 palms[i] = towards(palms[i], home[i], 400.0 * DT);
             }
         }
-        vec![Cursor { id: 1, x: palms[0].0, y: palms[0].1 }, Cursor { id: 2, x: palms[1].0, y: palms[1].1 }]
+        vec![Cursor { player: 0, id: 1, x: palms[0].0, y: palms[0].1 }, Cursor { player: 0, id: 2, x: palms[1].0, y: palms[1].1 }]
     })
+}
+
+/// A stand-in open hand at (`x`, `y`), `size` pixels from wrist to knuckle.
+fn open_hand(id: u32, player: u8, x: f32, y: f32, size: f32) -> (Cursor, HandPose) {
+    let tips = [(-0.9, -0.2), (-0.4, -1.2), (0.0, -1.35), (0.4, -1.2), (0.75, -0.9)];
+    let pose = HandPose {
+        id,
+        tips: tips.iter().map(|t| (x + t.0 * size, y + t.1 * size)).collect(),
+        center: (x, y),
+        gesture: Gesture::OpenPalm,
+        size,
+        player,
+    };
+    (Cursor { player, id, x, y }, pose)
+}
+
+/// The framing check for two players with a bystander behind them, and the
+/// pause screens. These are host screens, so no game is needed.
+fn host_screens(rec: &mut Recorder) -> Result<(), String> {
+    println!("Framing check and pause");
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let backdrop = 0x4A5261;
+
+    let mut framing = Framing::new("BUBBLE POP", 2);
+    let mut pick_two = frame(0.0, Vec::new(), Vec::new());
+    pick_two.typed = Some('2');
+    framing.update(&pick_two, Some(0.4), false, w, h, &mut Out::default());
+    // Player 1 has both hands up; player 2 only one. Someone stands at the back.
+    let hands = |fourth: bool| {
+        let mut seen = vec![
+            open_hand(1, 0, 230.0, 520.0, 84.0),
+            open_hand(2, 0, 540.0, 500.0, 86.0),
+            open_hand(3, 1, 930.0, 510.0, 78.0),
+            open_hand(5, 0, 700.0, 380.0, 30.0),
+        ];
+        if fourth {
+            seen.push(open_hand(4, 1, 1210.0, 530.0, 80.0));
+        }
+        let hands: Vec<HandPose> = seen.into_iter().map(|(_, pose)| pose).collect();
+        frame(0.0, Vec::new(), hands)
+    };
+    let waiting = hands(false);
+    framing.update(&waiting, Some(0.4), false, w, h, &mut Out::default());
+    rec.shoot("20-framing-waiting", backdrop, |g| framing.render(g, &waiting))?;
+    let ready = hands(true);
+    let mut started = None;
+    for step in 0..(3.2 / DT) as usize {
+        let mut out = Out::default();
+        let outcome = framing.update(&ready, Some(0.4), false, w, h, &mut out);
+        rec.hear(out);
+        if step == (1.4 / DT) as usize {
+            rec.shoot("21-framing-counting", backdrop, |g| framing.render(g, &ready))?;
+        }
+        if let Outcome::Start(players) = outcome {
+            started = Some(players);
+            break;
+        }
+    }
+    let Some(players) = started else { return Err("The framing check never started the game.".into()) };
+    if players.count != 2 || players.sizes[0] < 0.08 || players.sizes[1] < 0.08 {
+        return Err(format!("The framing check enrolled {players:?}."));
+    }
+    println!("  enrolled {players:?}");
+
+    // Pause: first with the players gone, then the pause screen itself.
+    let mut game = Catch::new(false, 1);
+    let mut start = frame(0.0, Vec::new(), Vec::new());
+    start.confirm = true;
+    game.update(&start, w, h, &mut Out::default());
+    let mut pauser = Pauser::new();
+    let nobody = frame(0.0, Vec::new(), Vec::new());
+    let mut held = false;
+    for _ in 0..(2.5 / DT) as usize {
+        let mut out = Out::default();
+        match pauser.update(&nobody, game.in_play(), game.open_palm_pauses(), false, w, h, &mut out) {
+            Step::Run => game.update(&nobody, w, h, &mut out),
+            Step::Hold => held = true,
+            Step::Leave => return Err("The pause logic left the game by itself.".into()),
+        }
+        rec.hear(out);
+    }
+    if !held {
+        return Err("A round with nobody in view never paused.".into());
+    }
+    rec.shoot("22-paused-away", backdrop, |g| {
+        game.render(g, &nobody);
+        pauser.render(g, &nobody);
+    })?;
+    let (cursor, pose) = open_hand(1, 0, 980.0, 300.0, 84.0);
+    let back = frame(0.0, vec![cursor], vec![pose]);
+    pauser.update(&back, true, false, true, w, h, &mut Out::default());
+    pauser.update(&back, true, false, false, w, h, &mut Out::default());
+    rec.shoot("23-paused-menu", backdrop, |g| {
+        game.render(g, &back);
+        pauser.render(g, &back);
+    })?;
+    rec.samples.clear();
+    rec.sounds = 0;
+    Ok(())
 }
 
 pub fn run(dir: &Path) -> Result<(), String> {
@@ -625,6 +728,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
     keep_up(&mut rec)?;
     catch(&mut rec)?;
     goalie(&mut rec)?;
+    host_screens(&mut rec)?;
     println!("{} pictures and 6 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }

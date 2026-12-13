@@ -298,7 +298,7 @@ impl Game for KeepUp {
                     g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "GET A PALM UNDER THE BALL", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = LIBRARY", None);
+                ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
                 let stats = [
@@ -317,6 +317,15 @@ impl Game for KeepUp {
 
     fn pointer(&self) -> Pointer {
         Pointer::Palm
+    }
+
+    fn in_play(&self) -> bool {
+        self.shell.playing()
+    }
+
+    fn open_palm_pauses(&self) -> bool {
+        // This game is played with open palms, so they cannot also mean "pause".
+        false
     }
 }
 
@@ -340,7 +349,7 @@ mod tests {
     const DT: f32 = 1.0 / 120.0;
 
     fn frame(cursors: Vec<Cursor>, confirm: bool) -> Input {
-        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0 }
+        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0, ..Default::default() }
     }
 
     /// Starts a round and plays `seconds` of it. With `follow`, a palm stays
@@ -350,7 +359,7 @@ mod tests {
         for _ in 0..(seconds / DT) as usize {
             let lowest = game.targets().into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
             let cursors = match lowest {
-                Some((x, ..)) if follow => vec![Cursor { id: 1, x, y: H * 0.7 }],
+                Some((x, ..)) if follow => vec![Cursor { player: 0, id: 1, x, y: H * 0.7 }],
                 _ => Vec::new(),
             };
             game.update(&frame(cursors, false), W, H, &mut Out::default());
@@ -397,7 +406,7 @@ mod tests {
         // A ball falling fast onto the edge of a palm.
         let ball = &mut game.balls[0];
         (ball.x, ball.y, ball.vx, ball.vy, ball.wait) = (700.0, 500.0, 0.0, 1200.0, 0.0);
-        let palm = Cursor { id: 1, x: 640.0, y: 560.0 };
+        let palm = Cursor { player: 0, id: 1, x: 640.0, y: 560.0 };
         game.update(&frame(vec![palm], false), W, H, &mut Out::default());
         game.update(&frame(vec![palm], false), W, H, &mut Out::default());
         let ball = &game.balls[0];

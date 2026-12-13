@@ -15,6 +15,8 @@ pub const DIM: u32 = 0x9AA4B2;
 pub const PANEL: u32 = 0x0E1116;
 pub const CARD: u32 = 0x1B2028;
 pub const GREEN: u32 = 0x4ADE80;
+/// Player 1 is blue and player 2 is pink, everywhere.
+pub const PLAYER_COLORS: [u32; 2] = [0x4D8DFF, 0xFF6FB5];
 
 /// A game's past scores, best first, kept in a text file between runs.
 pub struct Scores {

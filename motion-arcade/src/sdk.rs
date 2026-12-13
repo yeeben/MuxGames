@@ -6,8 +6,10 @@ use crate::render::{Shapes, rgb};
 
 /// One hand's pointer, in screen pixels: its index fingertip or palm (the game
 /// chooses with `Game::pointer`), smoothed and predicted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Cursor {
+    /// Whose hand it is: 0 for player 1, 1 for player 2.
+    pub player: u8,
     /// Stays the same for as long as the host keeps track of this hand.
     pub id: u32,
     pub x: f32,
@@ -46,6 +48,54 @@ pub struct HandPose {
     /// Roughly the middle of the palm.
     pub center: (f32, f32),
     pub gesture: Gesture,
+    /// From the wrist to the base of the middle finger, in pixels: bigger
+    /// means nearer the camera. 0 if the camera could not see both.
+    pub size: f32,
+    /// Whose hand it is: 0 for player 1, 1 for player 2.
+    pub player: u8,
+}
+
+/// How much the camera picture is changing in each part of the screen: a
+/// grid of cells laid over it. A game asks for it with `Game::wants_motion`
+/// and can then react to any movement, not only to hands.
+#[derive(Clone, Debug, Default)]
+pub struct Motion {
+    pub columns: usize,
+    pub rows: usize,
+    /// One number per cell, row by row from the top left. 0 is still; 1 is as
+    /// much movement as a hand waving right there.
+    pub cells: Vec<f32>,
+    /// The screen size the grid covers, in pixels.
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Motion {
+    /// False when the game did not ask for motion, or no camera picture has come yet.
+    pub fn is_on(&self) -> bool {
+        !self.cells.is_empty() && self.w > 0.0 && self.h > 0.0
+    }
+
+    /// The strongest movement within `radius` pixels of a point on screen.
+    pub fn energy_near(&self, x: f32, y: f32, radius: f32) -> f32 {
+        if !self.is_on() {
+            return 0.0;
+        }
+        let (cell_w, cell_h) = (self.w / self.columns as f32, self.h / self.rows as f32);
+        let column = |x: f32| ((x / cell_w).floor().max(0.0) as usize).min(self.columns - 1);
+        let row = |y: f32| ((y / cell_h).floor().max(0.0) as usize).min(self.rows - 1);
+        let mut most = 0.0f32;
+        for r in row(y - radius)..=row(y + radius) {
+            for c in column(x - radius)..=column(x + radius) {
+                // Count a cell if its centre is within reach.
+                let (cx, cy) = ((c as f32 + 0.5) * cell_w, (r as f32 + 0.5) * cell_h);
+                if (cx - x).hypot(cy - y) <= radius + cell_w * 0.5 {
+                    most = most.max(self.cells[r * self.columns + c]);
+                }
+            }
+        }
+        most
+    }
 }
 
 /// One frame of input.
@@ -63,6 +113,29 @@ pub struct Input {
     /// For the tracking chip: frames per second and camera-to-screen delay.
     pub fps: f32,
     pub latency_ms: f32,
+    /// How many players were enrolled at the framing check: 1 or 2. With 2,
+    /// player 1 has the left half of the screen and player 2 the right, and
+    /// every cursor and hand says whose it is.
+    pub players: u8,
+    /// Empty unless the game asked for it.
+    pub motion: Motion,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self {
+            now: 0.0,
+            dt: 1.0 / 120.0,
+            cursors: Vec::new(),
+            hands: Vec::new(),
+            confirm: false,
+            typed: None,
+            fps: 120.0,
+            latency_ms: 85.0,
+            players: 1,
+            motion: Motion::default(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -147,6 +220,20 @@ pub trait Game {
     /// The part of each hand this game's cursors should follow.
     fn pointer(&self) -> Pointer {
         Pointer::Fingertip
+    }
+    /// True while a round is being played, false on the game's own menus.
+    /// The host pauses a round when the players step away.
+    fn in_play(&self) -> bool {
+        false
+    }
+    /// During a round, should an open palm held still pause it? A game played
+    /// with open palms says no. On menus an open palm always means "back".
+    fn open_palm_pauses(&self) -> bool {
+        true
+    }
+    /// Should the host work out the motion grid for this game?
+    fn wants_motion(&self) -> bool {
+        false
     }
 }
 

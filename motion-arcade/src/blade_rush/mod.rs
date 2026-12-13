@@ -599,7 +599,7 @@ impl BladeRush {
         }
 
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = LIBRARY", None);
+        ui::chip(g, true, "ESC = PAUSE", None);
 
         if self.hurt > 0.0 {
             g.rect(0.0, 0.0, w, h, rgb(0xFF3B3B, 0.14 * self.hurt));
@@ -726,5 +726,9 @@ impl Game for BladeRush {
             Phase::Playing => 0.16,
             _ => 0.1,
         }
+    }
+
+    fn in_play(&self) -> bool {
+        self.phase == Phase::Playing
     }
 }

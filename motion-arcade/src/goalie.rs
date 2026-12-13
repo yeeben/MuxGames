@@ -289,7 +289,7 @@ impl Game for Goalie {
                     g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "GET A HAND TO THE RING BEFORE THE BALL", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = LIBRARY", None);
+                ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
                 let stats = [
@@ -308,6 +308,15 @@ impl Game for Goalie {
 
     fn pointer(&self) -> Pointer {
         Pointer::Palm
+    }
+
+    fn in_play(&self) -> bool {
+        self.shell.playing()
+    }
+
+    fn open_palm_pauses(&self) -> bool {
+        // This game is played with open palms, so they cannot also mean "pause".
+        false
     }
 }
 
@@ -374,7 +383,7 @@ mod tests {
     const DT: f32 = 1.0 / 120.0;
 
     fn frame(cursors: Vec<Cursor>, confirm: bool) -> Input {
-        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0 }
+        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0, ..Default::default() }
     }
 
     /// Starts a round and plays `seconds` of it. With `block`, a palm goes
@@ -384,7 +393,7 @@ mod tests {
         for _ in 0..(seconds / DT) as usize {
             let next = game.targets().into_iter().min_by(|a, b| a.2.total_cmp(&b.2));
             let cursors = match next {
-                Some((x, y, _)) if block => vec![Cursor { id: 1, x, y }],
+                Some((x, y, _)) if block => vec![Cursor { player: 0, id: 1, x, y }],
                 _ => Vec::new(),
             };
             game.update(&frame(cursors, false), W, H, &mut Out::default());
@@ -420,7 +429,7 @@ mod tests {
         game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
         game.next_in = 1000.0;
         game.kick((400.0, 400.0), 1.0, W, H, &mut Out::default());
-        let far = Cursor { id: 1, x: 400.0 + REACH * H + 20.0, y: 400.0 };
+        let far = Cursor { player: 0, id: 1, x: 400.0 + REACH * H + 20.0, y: 400.0 };
         for _ in 0..(1.5 / DT) as usize {
             game.update(&frame(vec![far], false), W, H, &mut Out::default());
         }
@@ -435,7 +444,7 @@ mod tests {
         game.kick((400.0, 400.0), 1.0, W, H, &mut Out::default());
         for step in 0..(1.5 / DT) as usize {
             // The hand gets there 0.05 seconds after the ball.
-            let cursors = if step as f32 * DT > 1.05 { vec![Cursor { id: 1, x: 400.0, y: 400.0 }] } else { Vec::new() };
+            let cursors = if step as f32 * DT > 1.05 { vec![Cursor { player: 0, id: 1, x: 400.0, y: 400.0 }] } else { Vec::new() };
             game.update(&frame(cursors, false), W, H, &mut Out::default());
         }
         assert_eq!(game.progress().0, 1);

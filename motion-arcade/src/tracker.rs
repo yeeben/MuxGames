@@ -127,6 +127,8 @@ struct Track {
     /// The whole hand as the camera last saw it, in screen heights.
     tips: [Option<Point>; 5],
     center: Point,
+    /// Wrist to the base of the middle finger, in screen heights; 0 if unseen.
+    size: f32,
     gesture: Gesture,
     /// A different gesture seen on the last frame. It takes two frames in a
     /// row to switch, so one odd frame does not flicker the gesture.
@@ -219,6 +221,7 @@ impl Tracker {
             parts: [Option<Point>; 6],
             anchor: Point,
             center: Point,
+            size: f32,
         }
         let place = |tip: crate::capture::Tip| {
             let (x, y) = to_screen(tip.x, tip.y);
@@ -238,7 +241,8 @@ impl Tracker {
                     let seen: Vec<Point> = tips.iter().flatten().copied().collect();
                     (seen.iter().map(|p| p.0).sum::<f32>() / seen.len() as f32, seen.iter().map(|p| p.1).sum::<f32>() / seen.len() as f32)
                 });
-                Some(Seen { tips, wrist, middle_base, parts, anchor, center })
+                let size = wrist.zip(middle_base).map_or(0.0, |(w, b)| distance(w, b));
+                Some(Seen { tips, wrist, middle_base, parts, anchor, center, size })
             })
             .collect();
 
@@ -269,6 +273,10 @@ impl Tracker {
             // The whole hand and its gesture are taken as seen, every frame.
             track.tips = *tips;
             track.center = hands[h].center;
+            if hands[h].size > 0.0 {
+                // Smoothed a little: it is used to judge distance, not to aim.
+                track.size = if track.size > 0.0 { track.size + (hands[h].size - track.size) * 0.3 } else { hands[h].size };
+            }
             let gesture = read_gesture(tips, hands[h].wrist, hands[h].middle_base, track.gesture);
             if gesture == track.gesture_seen {
                 track.gesture = gesture;
@@ -338,7 +346,7 @@ impl Tracker {
             track.raw = point;
             track.t_capture = snapshot.t_capture;
         }
-        for (h, Seen { anchor, tips, center, .. }) in hands.iter().enumerate() {
+        for (h, Seen { anchor, tips, center, size, .. }) in hands.iter().enumerate() {
             if !hand_used[h] {
                 let mut track = Track {
                     id: self.next_id,
@@ -354,6 +362,7 @@ impl Tracker {
                     trust: 1.0,
                     tips: *tips,
                     center: *center,
+                    size: *size,
                     gesture: Gesture::None,
                     gesture_seen: Gesture::None,
                 };
@@ -376,6 +385,8 @@ impl Tracker {
                 tips: track.tips.iter().flatten().map(|tip| (tip.0 * height, tip.1 * height)).collect(),
                 center: (track.center.0 * height, track.center.1 * height),
                 gesture: track.gesture,
+                size: track.size * height,
+                player: 0,
             })
             .collect()
     }
@@ -405,7 +416,7 @@ impl Tracker {
                     None => target,
                 };
                 track.shown = Some(shown);
-                Cursor { id: track.id, x: shown.0 * height, y: shown.1 * height }
+                Cursor { player: 0, id: track.id, x: shown.0 * height, y: shown.1 * height }
             })
             .collect()
     }
