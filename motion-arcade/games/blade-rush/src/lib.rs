@@ -88,12 +88,36 @@ enum Phase {
     Over { previous_best: u32 },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    /// Spike balls fly among the fruit, and slicing one costs a life.
+    Classic,
+    /// Fruit only: no spike balls and no lives.
+    JustFruit,
+}
+
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Classic => "CLASSIC",
+            Mode::JustFruit => "JUST FRUIT",
+        }
+    }
+}
+
 pub struct BladeRush {
     phase: Phase,
+    /// The mode being played, or the one last played.
+    mode: Mode,
     rng: Rng,
-    scores: Scores,
+    /// One score list per mode: Classic, then Just fruit.
+    scores: [Scores; 2],
+    /// The start screen's Classic button.
     start: DwellButton,
+    just_fruit: DwellButton,
     again: DwellButton,
+    /// On the results: back to the start screen, to change mode.
+    modes: DwellButton,
     library: DwellButton,
     /// Sounds made this frame, each with the screen x it came from, if any.
     sounds: Vec<(Sfx, Option<f32>)>,
@@ -135,10 +159,13 @@ impl BladeRush {
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
             phase: Phase::Ready,
+            mode: Mode::Classic,
             rng: Rng::new(seed),
-            scores: Scores::load("blade-rush", saved),
+            scores: [Scores::load("blade-rush", saved), Scores::load("blade-rush-just-fruit", saved)],
             start: DwellButton::new(),
+            just_fruit: DwellButton::new(),
             again: DwellButton::new(),
+            modes: DwellButton::new(),
             library: DwellButton::new(),
             sounds: Vec::new(),
             last_tick: 0,
@@ -175,7 +202,12 @@ impl BladeRush {
         }
     }
 
-    fn begin(&mut self, players: u8) {
+    fn scores(&self) -> &Scores {
+        &self.scores[self.mode as usize]
+    }
+
+    fn begin(&mut self, mode: Mode, players: u8) {
+        self.mode = mode;
         self.phase = Phase::Playing;
         self.two = players == 2;
         (self.versus, self.versus_sliced) = ([0; 2], [0; 2]);
@@ -205,7 +237,7 @@ impl BladeRush {
             self.end_swipe(id);
         }
         // Two-player scores are not kept: the top-five list is for one player.
-        let previous_best = if self.two { 0 } else { self.scores.add(self.score) };
+        let previous_best = if self.two { 0 } else { self.scores[self.mode as usize].add(self.score) };
         let new_best = self.two || (self.score > previous_best && self.score > 0);
         self.sounds.extend(ui::sfx_round_over(new_best).into_iter().map(|s| (s, None)));
         self.fruit.clear();
@@ -260,7 +292,7 @@ impl BladeRush {
                 let kind = Kind::FRUIT[self.rng.below(Kind::FRUIT.len())];
                 self.pending.push((i as f32 * 0.14, kind));
             }
-            if self.elapsed > 6.0 && self.rng.unit() < 0.2 + 0.15 * progress {
+            if self.mode == Mode::Classic && self.elapsed > 6.0 && self.rng.unit() < 0.2 + 0.15 * progress {
                 let wait = self.rng.range(0.0, 0.3);
                 self.pending.push((wait, Kind::Hazard));
             }
@@ -508,7 +540,12 @@ impl BladeRush {
         self.fruit.iter().map(|f| (f.x, f.y, f.vx, f.vy, f.kind == Kind::Hazard)).collect()
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// For the test bot: the centre of the button that starts a round, if one
+    /// is showing. On the start screen that is the Classic button.
     pub fn button(&self) -> Option<(f32, f32)> {
         let b = match self.phase {
             Phase::Ready => &self.start,
@@ -629,7 +666,7 @@ impl BladeRush {
             ui::versus_scores(g, self.versus, None);
         } else {
             g.text(48.0 * u, 40.0 * u, 10.0 * u, &self.score.to_string(), rgb(PAPER, 1.0));
-            if let Some(best) = self.scores.best() {
+            if let Some(best) = self.scores().best() {
                 g.text(48.0 * u, 126.0 * u, 2.5 * u, &format!("BEST {best}"), rgb(MUTED, 1.0));
             }
         }
@@ -643,7 +680,11 @@ impl BladeRush {
         let seconds = self.time_left.ceil() as u32;
         g.text_centered(w / 2.0, 80.0 * u, 3.0 * u, &format!("{}:{:02}", seconds / 60, seconds % 60), rgb(PAPER, 1.0));
 
-        for i in (0..LIVES).filter(|_| !self.two) {
+        if self.mode == Mode::JustFruit {
+            g.text_centered(w / 2.0, 112.0 * u, 2.2 * u, "JUST FRUIT", rgb(MUTED, 1.0));
+        }
+        // Lives only count where there are spike balls to lose them to.
+        for i in (0..LIVES).filter(|_| !self.two && self.mode == Mode::Classic) {
             let x = w - 70.0 * u - (LIVES - 1 - i) as f32 * 58.0 * u;
             let color = if i < self.lives { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
             art::heart(g, x, 62.0 * u, 26.0 * u, color);
@@ -668,47 +709,46 @@ impl BladeRush {
             art::draw(g, *kind, x, 150.0 * u, kind.radius() * h * 0.95, tilt, false);
         }
         g.text_centered(w / 2.0, 250.0 * u, 16.0 * u, "BLADE RUSH", rgb(PAPER, 1.0));
-        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "SWEEP A HAND THROUGH THE FRUIT. DODGE THE SPIKES.", rgb(PAPER, 1.0));
-        g.text_centered(
-            w / 2.0,
-            446.0 * u,
-            2.5 * u,
-            if input.players == 2 {
-                "60 SECONDS   A SPIKE BALL COSTS 30 POINTS   3 FRUIT IN ONE SWIPE IS A COMBO"
-            } else {
-                "60 SECONDS   3 LIVES   3 FRUIT IN ONE SWIPE IS A COMBO"
-            },
-            rgb(MUTED, 1.0),
-        );
-        if input.players == 2 {
-            g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, "2 PLAYERS: LEFT HALF AGAINST RIGHT HALF", rgb(PAPER, 1.0));
-        } else if let Some(best) = self.scores.best() {
-            g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
-        }
-
-        self.start.draw(g, "START", CYAN, INK);
-        let hint = if input.cursors.is_empty() {
-            ("NO HAND IN VIEW. RAISE A HAND, OR PRESS RETURN.", AMBER)
+        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "SWEEP A HAND THROUGH THE FRUIT.", rgb(PAPER, 1.0));
+        let rules = if input.players == 2 {
+            "60 SECONDS   2 PLAYERS: LEFT HALF AGAINST RIGHT HALF   3 FRUIT IN ONE SWIPE IS A COMBO"
         } else {
-            ("HOLD YOUR HAND ON START, OR PRESS RETURN", MUTED)
+            "60 SECONDS   3 FRUIT IN ONE SWIPE IS A COMBO"
         };
-        g.text_centered(w / 2.0, 716.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
+        g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, rules, rgb(MUTED, 1.0));
+
+        self.start.draw(g, "CLASSIC", CYAN, INK);
+        self.just_fruit.draw(g, "JUST FRUIT", 0x7BD88F, 0x0B2A14);
+        let spikes = if input.players == 2 { "A SPIKE BALL COSTS 30 POINTS" } else { "DODGE THE SPIKE BALLS   3 LIVES" };
+        for (button, text, index) in [(&self.start, spikes, 0), (&self.just_fruit, "NO SPIKE BALLS   NO LIVES", 1)] {
+            let x = button.x + button.w / 2.0;
+            g.text_centered(x, button.y + button.h + 14.0 * u, 2.0 * u, text, rgb(MUTED, 1.0));
+            if let Some(best) = self.scores[index].best().filter(|_| input.players != 2) {
+                g.text_centered(x, button.y + button.h + 38.0 * u, 2.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
+            }
+        }
+        let hint = if input.cursors.is_empty() {
+            ("NO HAND IN VIEW. RAISE A HAND, OR PRESS 1 OR 2.", AMBER)
+        } else {
+            ("HOLD YOUR HAND ON A MODE, OR PRESS 1 OR 2", MUTED)
+        };
+        g.text_centered(w / 2.0, 722.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
         self.library.draw_quiet(g, "LIBRARY");
     }
 
     fn draw_over(&self, g: &mut Shapes, previous_best: u32) {
         if self.two {
             let rows = [("FRUIT SLICED", self.versus_sliced.map(|n| n.to_string()))];
-            ui::draw_versus(g, "BLADE RUSH   TWO PLAYERS   ROUND OVER", self.versus, &rows);
+            ui::draw_versus(g, &format!("BLADE RUSH   {}   TWO PLAYERS   ROUND OVER", self.mode.name()), self.versus, &rows);
             self.again.draw(g, "PLAY AGAIN", CYAN, INK);
-            self.library.draw_quiet(g, "LIBRARY");
+            self.modes.draw_quiet(g, "MODES");
             return;
         }
         let accuracy = if self.launched > 0 { self.sliced * 100 / self.launched } else { 0 };
         ui::draw_results(
             g,
             &ui::Results {
-                heading: "BLADE RUSH   ROUND OVER",
+                heading: &format!("BLADE RUSH   {}   ROUND OVER", self.mode.name()),
                 score: self.score,
                 previous_best,
                 stats: [
@@ -716,11 +756,11 @@ impl BladeRush {
                     ("BEST COMBO", if self.best_combo > 0 { format!("{}X", self.best_combo) } else { "-".into() }, AMBER),
                     ("FRUIT HIT", format!("{accuracy}%"), PAPER),
                 ],
-                top: self.scores.top(),
+                top: self.scores().top(),
             },
         );
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
-        self.library.draw_quiet(g, "LIBRARY");
+        self.modes.draw_quiet(g, "MODES");
     }
 }
 
@@ -730,24 +770,31 @@ impl Game for BladeRush {
         let u = h / 900.0;
         match self.phase {
             Phase::Ready => {
-                self.start.place(w / 2.0 - 180.0 * u, 590.0 * u, 360.0 * u, 110.0 * u);
-                self.library.place(w / 2.0 - 140.0 * u, 760.0 * u, 280.0 * u, 84.0 * u);
-                if self.start.update(input) || input.confirm {
-                    self.begin(input.players);
+                self.start.place(w / 2.0 - 400.0 * u, 510.0 * u, 380.0 * u, 130.0 * u);
+                self.just_fruit.place(w / 2.0 + 20.0 * u, 510.0 * u, 380.0 * u, 130.0 * u);
+                self.library.place(w / 2.0 - 140.0 * u, 762.0 * u, 280.0 * u, 84.0 * u);
+                // Return starts the mode played last.
+                if self.start.update(input) || input.typed == Some('1') || (input.confirm && self.mode == Mode::Classic) {
+                    self.begin(Mode::Classic, input.players);
+                } else if self.just_fruit.update(input) || input.typed == Some('2') || input.confirm {
+                    self.begin(Mode::JustFruit, input.players);
                 } else if self.library.update(input) {
                     out.leave = true;
                 }
             }
             Phase::Playing => self.play(input),
             Phase::Over { .. } => {
-                ui::place_results_buttons(&mut self.again, &mut self.library, w, h);
+                ui::place_results_buttons(&mut self.again, &mut self.modes, w, h);
                 // Let the last halves and drops fall behind the results.
                 self.fly(input.dt);
                 self.blades.clear();
                 if self.again.update(input) || input.confirm {
-                    self.begin(input.players);
-                } else if self.library.update(input) {
-                    out.leave = true;
+                    self.begin(self.mode, input.players);
+                } else if self.modes.update(input) {
+                    self.halves.clear();
+                    self.drops.clear();
+                    self.phase = Phase::Ready;
+                    self.sounds.extend(ui::sfx_select().map(|s| (s, None)));
                 }
             }
         }
@@ -863,5 +910,39 @@ mod tests {
         swipe(&mut game, 1, 1100.0, 400.0, 3.0);
         assert_eq!((game.versus, game.lives), ([POINTS_PER_FRUIT, 0], LIVES));
         assert_eq!(game.score, 0);
+    }
+
+    #[test]
+    fn just_fruit_has_no_spike_balls_and_classic_does() {
+        for (key, mode, spikes) in [('1', Mode::Classic, true), ('2', Mode::JustFruit, false)] {
+            let mut game = BladeRush::new(false, 4);
+            game.update(&Input { typed: Some(key), ..Default::default() }, W, H, &mut Out::default());
+            assert!(game.in_play());
+            assert_eq!(game.mode(), mode);
+            // A whole round with no hands.
+            let (mut seen, mut now) = (false, 0.0);
+            while game.in_play() {
+                now += 1.0 / 60.0;
+                game.update(&Input { now, dt: 1.0 / 60.0, ..Default::default() }, W, H, &mut Out::default());
+                seen |= game.targets().iter().any(|t| t.4);
+            }
+            assert_eq!(seen, spikes, "{mode:?}");
+            assert!(game.launched > 30);
+        }
+    }
+
+    #[test]
+    fn each_mode_keeps_its_own_scores_and_return_repeats_the_last_mode() {
+        let mut game = BladeRush::new(false, 4);
+        game.update(&Input { typed: Some('2'), ..Default::default() }, W, H, &mut Out::default());
+        game.score = 240;
+        game.finish();
+        assert_eq!((game.scores[0].best(), game.scores[1].best()), (None, Some(240)));
+        // MODES on the results goes back to the start screen; Return there
+        // starts Just fruit again, because it was played last.
+        game.phase = Phase::Ready;
+        game.update(&Input { confirm: true, ..Default::default() }, W, H, &mut Out::default());
+        assert!(game.in_play());
+        assert_eq!(game.mode(), Mode::JustFruit);
     }
 }

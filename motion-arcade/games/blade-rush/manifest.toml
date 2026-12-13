@@ -4,7 +4,7 @@ version = "1.0.0"
 sdk = "0.1.0"
 tagline = "Sweep a hand through fruit"
 players = { min = 1, max = 2 }
-scores = ["blade-rush"]
+scores = ["blade-rush", "blade-rush-just-fruit"]
 
 [tracking]
 hands = true

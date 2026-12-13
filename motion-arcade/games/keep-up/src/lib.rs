@@ -10,17 +10,17 @@ use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch,
 use arcade_sdk::ui::{self, AMBER, CYAN, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
-const GRAVITY: f32 = 1.5;
-/// How fast a ball leaves a palm, upwards. With `GRAVITY` this sends it 0.44
-/// of the screen high and gives about 1.5 seconds before it is back.
-const BOUNCE: f32 = 1.15;
+const GRAVITY: f32 = 0.8;
+/// How fast a ball leaves a palm, upwards. With `GRAVITY` this sends it 0.45
+/// of the screen high and gives about 2.1 seconds before it is back.
+const BOUNCE: f32 = 0.85;
 const BALL_RADIUS: f32 = 0.05;
 const PAD_RADIUS: f32 = 0.075;
 const LIVES: u32 = 3;
 /// A second ball joins after this many bounces in a round, then a third.
 const MORE_BALLS_AFTER: [u32; 2] = [10, 30];
 /// Everything runs this much faster by the time `FASTEST_AFTER` bounces are made.
-const FASTEST: f32 = 1.4;
+const FASTEST: f32 = 1.25;
 const FASTEST_AFTER: u32 = 80;
 /// Each ball's main and pale colour.
 const COLORS: [(u32, u32); 3] = [(0xFF6B6B, 0xFFE3E3), (0x4D8DFF, 0xDCE8FF), (0xFFD23F, 0xFFF6D6)];
@@ -244,7 +244,7 @@ impl Game for KeepUp {
             // Up it goes: steered by where on the palm it landed, and a
             // little by how the hand was moving.
             let off_centre = ((ball.x - hand.x) / reach).clamp(-1.0, 1.0);
-            ball.vx = (off_centre * 0.4 * h * pace[side] + hand.vx * 0.3).clamp(-0.8 * h, 0.8 * h);
+            ball.vx = (off_centre * 0.3 * h * pace[side] + hand.vx * 0.3).clamp(-0.8 * h, 0.8 * h);
             ball.vy = -(up + (-hand.vy).clamp(0.0, h) * 0.3);
             ball.rest = 0.3;
             hand.glow = 1.0;
@@ -470,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn a_second_ball_joins_after_ten_bounces() {
+    fn a_second_ball_joins_after_enough_bounces() {
         let mut game = KeepUp::new(false, 7);
         game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
         game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
@@ -492,7 +492,8 @@ mod tests {
         game.update(&frame(vec![palm], false), W, H, &mut Out::default());
         game.update(&frame(vec![palm], false), W, H, &mut Out::default());
         let ball = &game.balls[0];
-        assert!(ball.vy < -900.0, "the ball left at {} px/s", ball.vy);
+        // It leaves at about the set bounce speed, whatever speed it arrived at.
+        assert!(ball.vy < -BOUNCE * H * 0.95, "the ball left at {} px/s", ball.vy);
         assert!(ball.vx > 0.0, "a ball on the right of the palm should leave to the right");
     }
 

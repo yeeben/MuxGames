@@ -112,6 +112,7 @@ dependencies = [
  "goalie",
  "keep-up",
  "motion-arcade",
+ "whack-a-mole",
 ]
 
 [[package]]
@@ -2522,6 +2523,13 @@ dependencies = [
  "raw-window-handle",
  "static_assertions",
  "web-sys",
+]
+
+[[package]]
+name = "whack-a-mole"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
 ]
 
 [[package]]

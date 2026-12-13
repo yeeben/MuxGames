@@ -1,13 +1,15 @@
 # Motion Arcade
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
-front of the built-in camera, alone or two at a time. It comes with five games:
+front of the built-in camera, alone or two at a time. It comes with six games:
 
-- **Blade Rush:** sweep a hand through flying fruit to slice it.
+- **Blade Rush:** sweep a hand through flying fruit to slice it, with or
+  without spike balls to dodge.
 - **Bubble Pop:** pop rising bubbles with any part of a hand.
 - **Keep-up:** bounce balls off your palms and keep them in the air.
 - **Catch:** catch falling fruit in a basket that follows your palm.
 - **Goalie:** block shots at goal with both hands.
+- **Whack-a-Mole:** bop moles with a mallet as they pop out of their holes.
 
 ![The library screen](docs/0-library.png)
 
@@ -77,7 +79,7 @@ players out.
 - **An open palm means "back".** Hold an open palm still for 1 second. On a
   game's start or results screen it goes back to the library. During a round it
   pauses, except in the games you play with open palms (Keep-up, Catch, Goalie,
-  and Bubble Pop's Color match), where it would go off by accident. A ring fills
+  Whack-a-Mole and Bubble Pop's Color match), where it would go off by accident. A ring fills
   while you hold, so you can see it coming.
 - **Esc does the same** from the keyboard. On the pause screen, hold a hand on
   RESUME or LIBRARY, or press Return to resume or Esc to leave.
@@ -91,14 +93,16 @@ and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
 
-- **Blade Rush:** each slices on their own half. There are no lives; a spike
-  ball costs 30 points instead. Each blade's trail is its player's colour.
+- **Blade Rush:** each slices on their own half. There are no lives; in
+  Classic a spike ball costs 30 points instead, and Just fruit has none. Each
+  blade's trail is its player's colour.
 - **Bubble Pop:** player 1 pops blue bubbles on the left, player 2 pink ones on
   the right.
 - **Keep-up:** a wall down the middle. Each has their own balls and 3 lives,
   and the round runs until both are out.
 - **Catch:** the same fruit, coins and spikes fall on both halves.
 - **Goalie:** each guards half of the goal and has 3 lives.
+- **Whack-a-Mole:** six holes each, and the same moles pop up on both halves.
 
 A hand only counts on its own player's half.
 
@@ -106,6 +110,7 @@ A hand only counts on its own player's half.
 ![Two-player results](docs/26-blade-rush-2p-results.png)
 ![Keep-up with two players](docs/31-keep-up-2p.png)
 ![Goalie with two players](docs/37-goalie-2p.png)
+![Whack-a-Mole with two players](docs/46-whack-a-mole-2p.png)
 
 ## Blade Rush
 
@@ -118,13 +123,26 @@ movement: a flick of the wrist moves a fingertip a long way and the palm hardly
 at all. Press `P` while playing to swap between palm and index fingertip and
 compare. The design document describes a fingertip blade.
 
-- A round lasts 60 seconds, and you have 3 lives.
+There are two modes. Hold a hand on one on the start screen, or press `1` or
+`2`. Return starts the one you played last.
+
+- **Classic:** spike balls fly among the fruit. Slicing one costs one of your
+  3 lives; lose all 3 and the round ends early.
+- **Just fruit:** no spike balls and no lives. The round always runs its full
+  60 seconds.
+
+In both:
+
+- A round lasts 60 seconds.
 - Each fruit is worth 10 points.
 - Slice 3 or more fruit in one swipe for a combo: 10 bonus points per fruit.
-- Slicing a spiky ball costs a life. Lose all 3 and the round ends early.
 - A hand has to be moving to cut. Resting it on fruit does nothing.
 
+Each mode keeps its own top five. On the results, MODES goes back to the start
+screen to pick the other one.
+
 ![Blade Rush start screen](docs/1-start.png)
+![Just fruit](docs/41-blade-rush-just-fruit.png)
 ![A three-fruit combo](docs/4-combo.png)
 ![Round results](docs/6-results.png)
 
@@ -164,7 +182,8 @@ it off the floor. Both hands work.
 - Each bounce is worth 10 points for every ball in the air.
 - A second ball joins after 10 bounces and a third after 30.
 - A ball that reaches the floor costs one of your 3 lives.
-- Everything speeds up gradually, to 1.4 times the starting pace by 80 bounces.
+- Everything speeds up gradually, to 1.25 times the starting pace by 80 bounces.
+- The fall is slow: a ball is in the air for about 2 seconds between bounces.
 
 A bounce is not true physics: any touch sends the ball up at a set speed, and
 where it lands on your palm steers it left or right. That keeps the game
@@ -202,6 +221,22 @@ A hand that arrives up to a tenth of a second after the ball still saves it.
 
 ![Goalie](docs/18-goalie.png)
 
+## Whack-a-Mole
+
+Nine holes. Moles pop out of them, and a mallet follows the middle of your
+palm. Put the mallet on a mole while it is up to bop it. Both hands work.
+
+- A round lasts 60 seconds. There are no lives.
+- A mole is worth 10 points, plus 1 for every mole in a row before it, up to 10
+  extra. A mole that gets away ends the run.
+- A golden mole is worth 50, turns up rarely and ducks back sooner.
+- Moles stay up for 2 seconds at the start and 1.2 by the end. They come one at
+  a time for the first 12 seconds, then up to two at once.
+- A mole never comes up in a hole a hand is already resting on, so you have to
+  move to it.
+
+![Whack-a-Mole](docs/43-whack-a-mole.png)
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
@@ -209,7 +244,8 @@ files. Sounds play on the frame the hit lands and sit left or right according to
 where on screen it happened. In Blade Rush each fruit has its own pitch and a
 combo plays a rising run of notes. In Bubble Pop each pop in a chain steps up a
 five-note scale, so a quick run of pops plays a tune, and a rally in Keep-up
-does the same. In Goalie a save's note climbs with your run of saves.
+does the same. In Goalie a save's note climbs with your run of saves, and in
+Whack-a-Mole each bop in a run is a little higher than the last.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -277,7 +313,7 @@ camera_layer = "dim"
 
 The app looks for packages in three places, in this order:
 
-1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the five
+1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the six
    built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
@@ -356,8 +392,9 @@ camera or sound card: one-player rounds, two-player rounds, the framing check
 and the pause screens. It saves pictures (BMP files) of each screen and a sound
 recording (WAV file) of each round, which you can listen to. It fails if a
 stand-in hand scores nothing, a round never ends, a round's sound is silent or
-clips, the framing check enrols the wrong players, or the quicker of two
-scripted players does not win.
+clips, the framing check enrols the wrong players, the quicker of two scripted
+players does not win, or a spike ball ever appears in Blade Rush's Just fruit
+mode.
 
 With `--packages` it also loads every package in that folder the way the app
 does and plays a little of each through its library. Then it checks that
@@ -392,7 +429,7 @@ synthesiser, and the simulated noisy hand.
 | `src/render.rs` | Draws the camera picture and a game's shapes on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, the fruit drawings, the manifest reader and the export line |
-| `games/` | The five built-in games, one crate each, with their manifests |
+| `games/` | The six built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 
@@ -411,6 +448,8 @@ been played by a person yet. In particular:
   the library. The palm-pointer games invite an open hand, so this may go off
   by accident.
 - Nobody has listened to the sounds.
+- Keep-up's slower fall and Whack-a-Mole's timings (how long a mole stays up,
+  how close the mallet must be) are set by reasoning, not by play.
 
 ## Where it differs from the design document
 

@@ -19,6 +19,7 @@ use bubble_pop::{BubblePop, Mode};
 use catch::{Catch, What};
 use goalie::Goalie;
 use keep_up::KeepUp;
+use whack_a_mole::WhackAMole;
 use motion_arcade::app::entries;
 use motion_arcade::audio::{Mixer, write_wav};
 use motion_arcade::framing::{Framing, Outcome};
@@ -280,6 +281,7 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Keep-up", "Bounce balls off your palms", keep_up::cover),
         entry("Catch", "Catch fruit in a basket", catch::cover),
         entry("Goalie", "Block shots with both hands", goalie::cover),
+        entry("Whack-a-Mole", "Bop the moles as they pop up", whack_a_mole::cover),
     ]
 }
 
@@ -467,6 +469,17 @@ impl Scripted for Catch {
     fn result(&self) -> (u32, String) {
         let (caught, missed, spikes, best_streak, score) = self.progress();
         (caught, format!("score {score}, {caught} caught, {missed} missed, {spikes} spikes caught, best streak {best_streak}"))
+    }
+}
+
+impl Scripted for WhackAMole {
+    fn start_button(&self) -> Option<(f32, f32)> {
+        self.button()
+    }
+
+    fn result(&self) -> (u32, String) {
+        let (bopped, escaped, golden, best_streak, score) = self.progress();
+        (bopped, format!("score {score}, {bopped} moles bopped ({golden} golden), {escaped} got away, best streak {best_streak}"))
     }
 }
 
@@ -760,7 +773,7 @@ fn two_players(rec: &mut Recorder) -> Result<(), String> {
     // is too slow to keep that up for long.
     let mut game = KeepUp::new(false, 20261219);
     let line = h * 0.72;
-    let mut palms = TwoPalms::new(line, [1000.0, 260.0]);
+    let mut palms = TwoPalms::new(line, [1000.0, 150.0]);
     versus_round(rec, 30, "keep-up", &mut game, KeepUp::versus, |game, now| {
         let balls = game.targets();
         // Player 1 walks off after 40 seconds, so the round ends.
@@ -799,7 +812,76 @@ fn two_players(rec: &mut Recorder) -> Result<(), String> {
         // Both walk off after 45 seconds, so the round ends.
         (cursors.into_iter().filter(|_| now < 45.0).collect(), Vec::new())
     })?;
-    let _ = w;
+
+    // Whack-a-Mole: each mallet goes to the nearest mole on its half.
+    let mut game = WhackAMole::new(false, 20261224);
+    let mut palms = TwoPalms::new(h * 0.5, [800.0, 330.0]);
+    versus_round(rec, 45, "whack-a-mole", &mut game, WhackAMole::versus, |game, _| {
+        let moles = game.targets(w, h);
+        let cursors = palms.step(|player, at| {
+            moles
+                .iter()
+                .filter(|m| m.2 == player)
+                .min_by(|a, b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1)))
+                .map(|m| (m.0, m.1))
+        });
+        (cursors, Vec::new())
+    })
+}
+
+/// Whack-a-Mole: one palm goes from mole to mole at an unhurried pace, so
+/// some get away late in the round when they come two at a time.
+fn whack_a_mole(rec: &mut Recorder) -> Result<(), String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut game = WhackAMole::new(false, 20261222);
+    let mut palm = (w / 2.0, h * 0.5);
+    shell_round(rec, 42, "whack-a-mole", &mut game, 25, |game, _| {
+        let nearest = game
+            .targets(w, h)
+            .into_iter()
+            .min_by(|a, b| (a.0 - palm.0).hypot(a.1 - palm.1).total_cmp(&(b.0 - palm.0).hypot(b.1 - palm.1)));
+        if let Some((x, y, ..)) = nearest {
+            palm = towards(palm, (x, y), 700.0 * DT);
+        }
+        vec![Cursor { player: 0, id: 1, x: palm.0, y: palm.1 }]
+    })
+}
+
+/// Blade Rush's Just fruit mode: key 2 starts it, the same stand-in hand
+/// plays it, and no spike ball may ever appear.
+fn just_fruit(rec: &mut Recorder) -> Result<(), String> {
+    println!("Blade Rush, just fruit");
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut game = BladeRush::new(false, 20261223);
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.typed = Some('2');
+    game.update(&input, w, h, &mut Out::default());
+    if !game.in_play() || game.mode() != blade_rush::Mode::JustFruit {
+        return Err("Blade Rush: key 2 on the start screen did not start a Just fruit round.".into());
+    }
+    let mut bot = Bot { x: 0.0, y: 0.0, visible: false, path: Vec::new(), rest_until: 0.0 };
+    let mut now = 0.0f64;
+    while game.in_play() {
+        now += DT as f64;
+        if now > 90.0 {
+            return Err("Blade Rush, just fruit: the round never ended.".into());
+        }
+        bot.step(&game, now);
+        let cursors = if bot.visible { vec![Cursor { player: 0, id: 1, x: bot.x, y: bot.y }] } else { Vec::new() };
+        let input = frame(now, cursors, Vec::new());
+        game.update(&input, w, h, &mut Out::default());
+        if game.targets().iter().any(|t| t.4) {
+            return Err("Blade Rush, just fruit: a spike ball appeared.".into());
+        }
+        if (now - 30.0).abs() < DT as f64 / 2.0 {
+            rec.shoot("41-blade-rush-just-fruit", 0x15181D, |g| game.render(g, &input))?;
+        }
+    }
+    let (sliced, combos, lives, score) = game.progress();
+    println!("  round over after {now:.0} s: score {score}, {sliced} fruit sliced, {combos} combos");
+    if sliced < 30 || lives != 3 {
+        return Err(format!("Blade Rush, just fruit: {sliced} fruit sliced and {lives} lives left; expected at least 30 and all 3."));
+    }
     Ok(())
 }
 
@@ -1039,12 +1121,14 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     keep_up(&mut rec)?;
     catch(&mut rec)?;
     goalie(&mut rec)?;
+    whack_a_mole(&mut rec)?;
+    just_fruit(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }
-    println!("{} pictures and 6 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 7 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 
