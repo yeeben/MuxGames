@@ -166,7 +166,7 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
         g.text_right(px0 + panel_w - 34.0 * u, text_y, 3.0 * u, &score.to_string(), rgb(if mine { INK } else { PAPER }, 1.0));
     }
 
-    g.text(x0, 760.0 * u, 2.0 * u, "HOLD A FINGER ON A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+    g.text(x0, 760.0 * u, 2.0 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
 /// A button was selected.

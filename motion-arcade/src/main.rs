@@ -35,7 +35,7 @@ use capture::{Camera, Shared};
 use clock::host_now;
 use library::{Choice, Library};
 use render::{CamRect, Renderer, Shapes, rgb};
-use sdk::{Game, Input, Out};
+use sdk::{Game, Input, Out, Pointer};
 use tracker::Tracker;
 
 const USAGE: &str = "\
@@ -51,6 +51,7 @@ Keys
   1 and 2           pick a game, or a mode in Bubble Pop
   Return or Space   press the main button on screen
   M                 sound on or off
+  P                 swap what the pointer follows: palm or index fingertip
   - and =           less or more smoothing of hand movement
   [ and ]           less or more prediction of hand movement
   `                 show tracking numbers
@@ -115,6 +116,8 @@ struct App {
     game: Option<Box<dyn Game>>,
     audio: Audio,
     typed: Option<char>,
+    /// Follow the other part of the hand from the one the screen asks for.
+    swap_pointer: bool,
     t_start: f64,
     t_last_frame: Option<f64>,
     frame_times: VecDeque<f64>,
@@ -145,6 +148,12 @@ impl App {
         let (w, h) = renderer.size();
         let cam = &self.camera.info;
         let cam_rect = CamRect::fill(w, h, cam.width as f32 / cam.height.max(1) as f32);
+        // Each screen says which part of the hand its pointer follows.
+        let asked = self.game.as_ref().map_or(Pointer::Fingertip, |game| game.pointer());
+        self.tracker.set_pointer(match (asked, self.swap_pointer) {
+            (Pointer::Palm, false) | (Pointer::Fingertip, true) => Pointer::Palm,
+            _ => Pointer::Fingertip,
+        });
         if let Some(snapshot) = &snapshot {
             self.tracker.ingest(snapshot, now, h, |x, y| cam_rect.to_screen(x, y));
         }
@@ -197,12 +206,16 @@ impl App {
                 format!("SMOOTHING  {:.0} MS   ( - AND = CHANGE IT )", self.tracker.smoothing * 1000.0),
                 format!("PREDICTION  {:.0}%   ( [ AND ] CHANGE IT )", self.tracker.lead * 100.0),
                 format!("READINGS HELD BACK AS MISREAD  {}", self.tracker.held_back),
+                format!(
+                    "POINTER FOLLOWS THE {}   ( P SWAPS IT )",
+                    if self.tracker.pointer() == Pointer::Palm { "PALM" } else { "INDEX FINGERTIP" }
+                ),
                 format!("HANDS {}   {:.0} FPS   DISPLAY {:.0} HZ", self.tracker.hands(), input.fps, self.refresh_hz),
                 format!("CAMERA {}X{}  {:.0} FPS", cam.width, cam.height, cam.fps),
                 format!("SOUND  {}", self.audio.status.to_uppercase()),
             ];
             let y0 = h / 2.0 - 60.0 * u;
-            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 190.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
+            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 214.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
             for (i, line) in lines.iter().enumerate() {
                 shapes.text(52.0 * u, y0 + i as f32 * 24.0 * u, 2.0 * u, line, rgb(0xF5F7FA, 1.0));
             }
@@ -234,6 +247,7 @@ impl App {
                     self.shared.want_pixels.store(self.show_camera, Ordering::Relaxed);
                 }
                 "m" | "M" => self.audio.toggle_mute(),
+                "p" | "P" => self.swap_pointer = !self.swap_pointer,
                 other => self.typed = other.chars().next().map(|c| c.to_ascii_lowercase()),
             },
             _ => {}
@@ -357,6 +371,7 @@ fn main() {
         game,
         audio,
         typed: None,
+        swap_pointer: false,
         t_start: host_now(),
         t_last_frame: None,
         frame_times: VecDeque::new(),

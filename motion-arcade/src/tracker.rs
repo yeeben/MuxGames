@@ -14,7 +14,7 @@
 //!      instead of snapping to it each time a camera frame arrives.
 
 use crate::capture::{INDEX_TIP, Snapshot};
-use crate::sdk::{Cursor, Gesture, HandPose};
+use crate::sdk::{Cursor, Gesture, HandPose, Pointer};
 
 /// How much of the measured delay to predict across. 1.0 hides it all but
 /// overshoots when a hand stops; 0 is raw tracking.
@@ -31,6 +31,10 @@ const MAX_LEAD_SECONDS: f64 = 0.16;
 const FORGET_SECONDS: f64 = 0.3;
 
 type Point = (f32, f32);
+
+/// A hand's trackable parts are its five fingertips, numbered as the camera
+/// gives them, and then its palm.
+const PALM: usize = 5;
 
 fn distance(a: Point, b: Point) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
@@ -110,9 +114,9 @@ struct Track {
     /// Screen heights per second.
     vel: (f32, f32),
     t_capture: f64,
-    /// Where the index fingertip sits relative to each other fingertip, so a
-    /// neighbour can stand in for it when Vision loses it in motion blur.
-    offsets: [Option<(f32, f32)>; 5],
+    /// Where the followed part sits relative to each other part of the hand, so
+    /// a neighbour can stand in for it when Vision loses it in motion blur.
+    offsets: [Option<(f32, f32)>; 6],
     /// A reading that jumped too far, waiting for the next frame to confirm it.
     doubted: Option<(f32, f32)>,
     /// Where the cursor was last drawn.
@@ -133,6 +137,7 @@ pub struct Tracker {
     tracks: Vec<Track>,
     next_id: u32,
     last_seq: u64,
+    pointer: Pointer,
     pub lead: f32,
     pub smoothing: f32,
     /// One Euro settings, for positions in screen heights.
@@ -156,6 +161,7 @@ impl Tracker {
             tracks: Vec::new(),
             next_id: 1,
             last_seq: 0,
+            pointer: Pointer::Fingertip,
             lead: DEFAULT_LEAD,
             smoothing: DEFAULT_SMOOTHING,
             min_cutoff: 1.0,
@@ -171,6 +177,20 @@ impl Tracker {
         self.tracks.len()
     }
 
+    pub fn pointer(&self) -> Pointer {
+        self.pointer
+    }
+
+    /// Chooses the part of each hand that cursors follow. Changing it starts
+    /// every hand's track afresh, so a cursor does not slide from one part of
+    /// the hand to the other.
+    pub fn set_pointer(&mut self, pointer: Pointer) {
+        if pointer != self.pointer {
+            self.pointer = pointer;
+            self.tracks.clear();
+        }
+    }
+
     /// Takes in a camera frame's hands, if it is one not seen before. `to_screen`
     /// maps a Vision point to screen pixels; `height` is the screen height.
     pub fn ingest(&mut self, snapshot: &Snapshot, now: f64, height: f32, to_screen: impl Fn(f32, f32) -> (f32, f32)) {
@@ -183,13 +203,20 @@ impl Tracker {
             self.latency_ms = if self.latency_ms == 0.0 { age_ms } else { self.latency_ms * 0.9 + age_ms * 0.1 };
         }
 
-        // Each hand's fingertips in screen heights. Its anchor, used to tell hands
-        // apart, is the index fingertip or the next best one.
-        const ORDER: [usize; 5] = [INDEX_TIP, 2, 3, 0, 4];
+        // The followed part first, then the parts that can stand in for it,
+        // nearest relatives first.
+        let order: [usize; 6] = match self.pointer {
+            Pointer::Fingertip => [INDEX_TIP, 2, 3, 0, 4, PALM],
+            Pointer::Palm => [PALM, 2, INDEX_TIP, 3, 4, 0],
+        };
+        // Each hand in screen heights. Its anchor, used to tell hands apart, is
+        // the followed part or the next best one.
         struct Seen {
             tips: [Option<Point>; 5],
             wrist: Option<Point>,
             middle_base: Option<Point>,
+            /// The five fingertips, then the palm.
+            parts: [Option<Point>; 6],
             anchor: Point,
             center: Point,
         }
@@ -203,15 +230,15 @@ impl Tracker {
             .filter_map(|hand| {
                 let tips = hand.tips.map(|tip| tip.map(place));
                 let (wrist, middle_base) = (hand.wrist.map(place), hand.middle_base.map(place));
-                let anchor = ORDER.iter().find_map(|&i| tips[i])?;
-                let center = match (wrist, middle_base) {
-                    (Some(w), Some(b)) => ((w.0 + b.0) / 2.0, (w.1 + b.1) / 2.0),
-                    _ => {
-                        let seen: Vec<Point> = tips.iter().flatten().copied().collect();
-                        (seen.iter().map(|p| p.0).sum::<f32>() / seen.len() as f32, seen.iter().map(|p| p.1).sum::<f32>() / seen.len() as f32)
-                    }
-                };
-                Some(Seen { tips, wrist, middle_base, anchor, center })
+                // The palm is halfway from the wrist to the base of the middle finger.
+                let palm = wrist.zip(middle_base).map(|(w, b)| ((w.0 + b.0) / 2.0, (w.1 + b.1) / 2.0));
+                let parts = [tips[0], tips[1], tips[2], tips[3], tips[4], palm];
+                let anchor = order.iter().find_map(|&i| parts[i])?;
+                let center = palm.unwrap_or_else(|| {
+                    let seen: Vec<Point> = tips.iter().flatten().copied().collect();
+                    (seen.iter().map(|p| p.0).sum::<f32>() / seen.len() as f32, seen.iter().map(|p| p.1).sum::<f32>() / seen.len() as f32)
+                });
+                Some(Seen { tips, wrist, middle_base, parts, anchor, center })
             })
             .collect();
 
@@ -250,25 +277,26 @@ impl Tracker {
 
             let dt = ((snapshot.t_capture - track.t_capture) as f32).clamp(0.005, 0.2);
 
-            // The index fingertip, or a neighbour shifted to where the index
-            // fingertip usually sits relative to it.
-            let point = match tips[INDEX_TIP] {
-                Some(index) => {
-                    for i in ORDER.into_iter().skip(1) {
-                        if let Some(tip) = tips[i] {
-                            let fresh = (index.0 - tip.0, index.1 - tip.1);
+            // The followed part, or a neighbour shifted to where the followed
+            // part usually sits relative to it.
+            let parts = &hands[h].parts;
+            let point = match parts[order[0]] {
+                Some(followed) => {
+                    for i in order.into_iter().skip(1) {
+                        if let Some(part) = parts[i] {
+                            let fresh = (followed.0 - part.0, followed.1 - part.1);
                             let kept = track.offsets[i].unwrap_or(fresh);
                             track.offsets[i] = Some((kept.0 + (fresh.0 - kept.0) * 0.2, kept.1 + (fresh.1 - kept.1) * 0.2));
                         }
                     }
-                    index
+                    followed
                 }
-                None => ORDER
+                None => order
                     .into_iter()
                     .skip(1)
                     .find_map(|i| {
-                        let (tip, offset) = (tips[i]?, track.offsets[i].unwrap_or((0.0, 0.0)));
-                        Some((tip.0 + offset.0, tip.1 + offset.1))
+                        let (part, offset) = (parts[i]?, track.offsets[i].unwrap_or((0.0, 0.0)));
+                        Some((part.0 + offset.0, part.1 + offset.1))
                     })
                     .unwrap_or(hands[h].anchor),
             };
@@ -320,7 +348,7 @@ impl Tracker {
                     raw: *anchor,
                     vel: (0.0, 0.0),
                     t_capture: snapshot.t_capture,
-                    offsets: [None; 5],
+                    offsets: [None; 6],
                     doubted: None,
                     shown: None,
                     trust: 1.0,
@@ -560,6 +588,81 @@ mod tests {
 
         // With no wrist in view there is nothing to measure against.
         assert_eq!(read_gesture(&open.0, None, open.2, Gesture::None), Gesture::None);
+    }
+
+    /// A camera frame holding one upright hand whose palm is at `palm`, with
+    /// the wrist and each fingertip in view or not.
+    fn frame_with_hand(seq: u64, palm: Point, wrist_seen: bool, tips_seen: bool) -> Snapshot {
+        let tip = |dx: f32, dy: f32| tips_seen.then_some(Tip { x: palm.0 + dx, y: palm.1 + dy });
+        let t = seq as f64 / CAMERA_FPS;
+        Snapshot {
+            seq,
+            t_capture: t,
+            t_callback: t,
+            t_vision_done: t,
+            hands: vec![Hand {
+                tips: [tip(-0.07, -0.05), tip(-0.03, -0.15), tip(0.0, -0.16), tip(0.03, -0.15), tip(0.06, -0.11)],
+                wrist: wrist_seen.then_some(Tip { x: palm.0, y: palm.1 + 0.04 }),
+                middle_base: Some(Tip { x: palm.0, y: palm.1 - 0.04 }),
+            }],
+        }
+    }
+
+    /// Feeds frames to a tracker and returns where the cursor ends up, in screen heights.
+    fn cursor_after(tracker: &mut Tracker, frames: &[Snapshot]) -> Point {
+        let mut cursor = (0.0, 0.0);
+        for frame in frames {
+            tracker.ingest(frame, frame.t_capture + DELAY, H, |x, y| (x * H, y * H));
+            // Several display frames per camera frame, so the glide settles.
+            for _ in 0..4 {
+                let c = tracker.cursors(frame.t_capture + DELAY, (1.0 / DISPLAY_HZ) as f32, H);
+                cursor = (c[0].x / H, c[0].y / H);
+            }
+        }
+        cursor
+    }
+
+    #[test]
+    fn the_cursor_follows_the_part_of_the_hand_asked_for() {
+        let palm = (0.8, 0.5);
+        let frames: Vec<Snapshot> = (1..=20).map(|seq| frame_with_hand(seq, palm, true, true)).collect();
+
+        let mut tracker = Tracker::new();
+        let at = cursor_after(&mut tracker, &frames);
+        assert!(distance(at, (palm.0 - 0.03, palm.1 - 0.15)) < 0.005, "fingertip cursor at {at:?}");
+
+        let mut tracker = Tracker::new();
+        tracker.set_pointer(Pointer::Palm);
+        let at = cursor_after(&mut tracker, &frames);
+        assert!(distance(at, palm) < 0.005, "palm cursor at {at:?}");
+    }
+
+    #[test]
+    fn a_palm_cursor_stays_put_when_the_wrist_or_the_fingers_drop_out() {
+        let palm = (0.8, 0.5);
+        let mut tracker = Tracker::new();
+        tracker.set_pointer(Pointer::Palm);
+        let mut frames: Vec<Snapshot> = (1..=20).map(|seq| frame_with_hand(seq, palm, true, true)).collect();
+        // Without the wrist there is no palm to read: the fingertips stand in.
+        frames.extend((21..=24).map(|seq| frame_with_hand(seq, palm, false, true)));
+        let at = cursor_after(&mut tracker, &frames);
+        assert!(distance(at, palm) < 0.01, "with the wrist lost the cursor went to {at:?}");
+        // With every fingertip blurred away, the palm alone still tracks.
+        let frames: Vec<Snapshot> = (25..=30).map(|seq| frame_with_hand(seq, palm, true, false)).collect();
+        let at = cursor_after(&mut tracker, &frames);
+        assert!(distance(at, palm) < 0.01, "with the fingers lost the cursor went to {at:?}");
+        assert_eq!(tracker.hands(), 1);
+    }
+
+    #[test]
+    fn changing_what_the_cursor_follows_starts_tracking_afresh() {
+        let mut tracker = Tracker::new();
+        cursor_after(&mut tracker, &[frame_with_hand(1, (0.8, 0.5), true, true)]);
+        assert_eq!(tracker.hands(), 1);
+        tracker.set_pointer(Pointer::Fingertip);
+        assert_eq!(tracker.hands(), 1, "asking for the same part should change nothing");
+        tracker.set_pointer(Pointer::Palm);
+        assert_eq!(tracker.hands(), 0);
     }
 
     // The limits below sit a little above what the current tuning measures. The

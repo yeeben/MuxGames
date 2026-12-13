@@ -22,7 +22,8 @@ every option.
 Stand or sit so the camera can see your hands, about an arm's length or more
 from the screen.
 
-To choose anything on screen, hold a fingertip on it for 0.8 seconds. The keys
+To choose anything on screen, hold a fingertip on it for 0.8 seconds (in Blade
+Rush, your palm). The keys
 below do the same without a hand.
 
 | Key | What it does |
@@ -30,6 +31,7 @@ below do the same without a hand.
 | 1 and 2 | Pick a game in the library, or a mode in Bubble Pop |
 | Return or Space | Presses the main button on screen (start, play again) |
 | M | Sound on or off |
+| P | Swaps what the pointer follows: palm or index fingertip |
 | `-` and `=` | Less or more smoothing of hand movement |
 | `[` and `]` | Less or more prediction of hand movement |
 | `` ` `` | Shows tracking and sound numbers |
@@ -40,14 +42,20 @@ Scores are kept in `~/Library/Application Support/MotionArcade/`.
 
 ## Blade Rush
 
-Fruit arcs up from the bottom of the screen. Swipe through it with an index
-finger to slice it. Both hands work.
+Fruit arcs up from the bottom of the screen. Sweep a hand through it to slice
+it. Both hands work.
+
+The blade follows the middle of your palm, not a fingertip. The camera holds on
+to a palm better when a hand moves fast, at the cost of needing a bigger
+movement: a flick of the wrist moves a fingertip a long way and the palm hardly
+at all. Press `P` while playing to swap between palm and index fingertip and
+compare. The design document describes a fingertip blade.
 
 - A round lasts 60 seconds, and you have 3 lives.
 - Each fruit is worth 10 points.
 - Slice 3 or more fruit in one swipe for a combo: 10 bonus points per fruit.
 - Slicing a spiky ball costs a life. Lose all 3 and the round ends early.
-- A fingertip has to be moving to cut. Resting a finger on fruit does nothing.
+- A hand has to be moving to cut. Resting it on fruit does nothing.
 
 ![Blade Rush start screen](docs/1-start.png)
 ![A three-fruit combo](docs/4-combo.png)
@@ -143,7 +151,7 @@ Pop's popping rules, the sound synthesiser, and the simulated noisy hand.
 | --- | --- |
 | `src/main.rs` | The host: window, frame loop, keys, switching between screens |
 | `src/capture.rs` | Camera and Apple Vision hand tracking (from the M0 spike) |
-| `src/tracker.rs` | Smooths and predicts fingertips into cursors; reads gestures |
+| `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; reads gestures |
 | `src/render.rs` | Draws the camera picture, flat shapes and text on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `src/sdk.rs` | What a game sees: cursors, hands and keys in; shapes and sounds out |

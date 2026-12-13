@@ -4,13 +4,24 @@
 
 use crate::render::{Shapes, rgb};
 
-/// One hand's pointer, in screen pixels: its index fingertip, smoothed and predicted.
+/// One hand's pointer, in screen pixels: its index fingertip or palm (the game
+/// chooses with `Game::pointer`), smoothed and predicted.
 #[derive(Clone, Copy, Debug)]
 pub struct Cursor {
     /// Stays the same for as long as the host keeps track of this hand.
     pub id: u32,
     pub x: f32,
     pub y: f32,
+}
+
+/// The part of a hand that a `Cursor` follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pointer {
+    /// The index fingertip: precise, good for pointing at buttons, but the
+    /// camera loses it more easily on a fast hand.
+    Fingertip,
+    /// The middle of the palm: steadier on a fast hand, for broad sweeps.
+    Palm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +144,10 @@ pub trait Game {
     fn render(&self, g: &mut Shapes, input: &Input);
     /// How bright the camera layer is behind the game, 0 to 1.
     fn camera_brightness(&self) -> f32;
+    /// The part of each hand this game's cursors should follow.
+    fn pointer(&self) -> Pointer {
+        Pointer::Fingertip
+    }
 }
 
 /// A small deterministic random number generator (xorshift), so a game needs no

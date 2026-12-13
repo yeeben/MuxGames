@@ -1,5 +1,6 @@
 //! Blade Rush: fruit arcs up from the bottom of the screen and you slice it
-//! with your index fingertips. 60 seconds, three lives, combos for three or
+//! by sweeping a hand through it. The blade follows your palm, which the
+//! camera holds on to better than a fingertip when a hand moves fast. 60 seconds, three lives, combos for three or
 //! more fruit in one swipe. Slicing a spiky ball costs a life.
 
 pub mod art;
@@ -7,7 +8,7 @@ pub mod art;
 use std::collections::{HashMap, VecDeque};
 
 use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, Game, Input, Out, Rng, Sfx, Wave, draw_pointer, note};
+use crate::sdk::{DwellButton, Game, Input, Out, Pointer, Rng, Sfx, Wave, draw_pointer, note};
 use crate::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Scores};
 use art::Kind;
 
@@ -21,10 +22,11 @@ const COMBO_GAP: f64 = 0.3;
 /// Downward pull, in screen heights per second squared. Gentle, so a fruit
 /// stays in the air for over two seconds.
 pub const GRAVITY: f32 = 1.1;
-/// A fingertip must move at least this fast to cut, in screen heights per
-/// second. The design doc starts at 1.5 screen widths; that is too strict for a
-/// 30 fps camera, so this starts lower. Tune it in playtests.
-const SLICE_SPEED: f32 = 0.9;
+/// A hand must move at least this fast to cut, in screen heights per second.
+/// The design doc starts at 1.5 screen widths for a fingertip. That is too
+/// strict for a 30 fps camera, and a palm moves slower than the fingertip at
+/// the end of it, so this starts much lower. Tune it in playtests.
+const SLICE_SPEED: f32 = 0.7;
 /// How long the ribbon behind a fingertip lasts.
 const RIBBON_SECONDS: f64 = 0.18;
 
@@ -615,7 +617,7 @@ impl BladeRush {
             art::draw(g, *kind, x, 150.0 * u, kind.radius() * h * 0.95, tilt, false);
         }
         g.text_centered(w / 2.0, 250.0 * u, 16.0 * u, "BLADE RUSH", rgb(PAPER, 1.0));
-        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "SLICE THE FRUIT. DODGE THE SPIKES.", rgb(PAPER, 1.0));
+        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "SWEEP A HAND THROUGH THE FRUIT. DODGE THE SPIKES.", rgb(PAPER, 1.0));
         g.text_centered(
             w / 2.0,
             446.0 * u,
@@ -631,7 +633,7 @@ impl BladeRush {
         let hint = if input.cursors.is_empty() {
             ("NO HAND IN VIEW. RAISE A HAND, OR PRESS RETURN.", AMBER)
         } else {
-            ("HOLD YOUR FINGER ON START, OR PRESS RETURN", MUTED)
+            ("HOLD YOUR HAND ON START, OR PRESS RETURN", MUTED)
         };
         g.text_centered(w / 2.0, 716.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
         self.library.draw_quiet(g, "LIBRARY");
@@ -712,6 +714,10 @@ impl Game for BladeRush {
                 input.cursors.iter().for_each(|c| draw_pointer(g, c));
             }
         }
+    }
+
+    fn pointer(&self) -> Pointer {
+        Pointer::Palm
     }
 
     fn camera_brightness(&self) -> f32 {
