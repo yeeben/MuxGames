@@ -1,0 +1,401 @@
+//! Catch: fruit falls from the top of the screen and you catch it in a basket
+//! that follows your palm. Spike balls fall too; keep the basket away from
+//! those. There are no lives, so it suits young players.
+
+use crate::blade_rush::art::{self, Kind};
+use crate::render::{Shapes, rgb};
+use crate::sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
+use crate::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
+
+// Distances are in screen heights, times in seconds.
+const ROUND_SECONDS: f32 = 60.0;
+/// Half the width of the basket's mouth.
+const BASKET_HALF: f32 = 0.1;
+const FRUIT_POINTS: u32 = 10;
+const COIN_POINTS: u32 = 50;
+const SPIKE_COST: u32 = 20;
+/// Each catch in a row without a miss is worth one more point, up to this many.
+const MOST_STREAK_BONUS: u32 = 10;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum What {
+    Fruit(Kind),
+    /// Catching one costs points and ends the streak.
+    Spike,
+    /// Rare, fast, and worth five fruit.
+    Coin,
+}
+
+struct Item {
+    what: What,
+    x: f32,
+    y: f32,
+    vy: f32,
+    turn: f32,
+    spin: f32,
+}
+
+pub struct Catch {
+    shell: Shell,
+    rng: Rng,
+    items: Vec<Item>,
+    popups: Popups,
+    /// How brightly each hand's basket rim is lit after a catch, by hand id.
+    glows: Vec<(u32, f32)>,
+    time_left: f32,
+    spawn_in: f32,
+    last_x: f32,
+    score: u32,
+    caught: u32,
+    missed: u32,
+    spikes: u32,
+    streak: u32,
+    best_streak: u32,
+    flash: f32,
+}
+
+impl Catch {
+    /// With `saved` false, scores are not read from or written to disk.
+    pub fn new(saved: bool, seed: u64) -> Self {
+        Self {
+            shell: Shell::new("catch", saved),
+            rng: Rng::new(seed),
+            items: Vec::new(),
+            popups: Popups::default(),
+            glows: Vec::new(),
+            time_left: ROUND_SECONDS,
+            spawn_in: 0.6,
+            last_x: 0.5,
+            score: 0,
+            caught: 0,
+            missed: 0,
+            spikes: 0,
+            streak: 0,
+            best_streak: 0,
+            flash: 0.0,
+        }
+    }
+
+    fn begin(&mut self) {
+        self.items.clear();
+        self.popups.clear();
+        (self.time_left, self.spawn_in, self.flash) = (ROUND_SECONDS, 0.6, 0.0);
+        (self.score, self.caught, self.missed, self.spikes, self.streak, self.best_streak) = (0, 0, 0, 0, 0, 0);
+    }
+
+    /// For the test bot: each falling thing as (x, y, what it is).
+    pub fn targets(&self) -> Vec<(f32, f32, What)> {
+        self.items.iter().map(|i| (i.x, i.y, i.what)).collect()
+    }
+
+    /// For the test bot: the centre of the button that starts a round, if one is showing.
+    pub fn button(&self) -> Option<(f32, f32)> {
+        self.shell.button()
+    }
+
+    /// For the test bot: (fruit and coins caught, fruit missed, spikes caught, best streak, score).
+    pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
+        (self.caught, self.missed, self.spikes, self.best_streak, self.score)
+    }
+
+    fn drop_one(&mut self, what: What, x: f32, speed: f32, h: f32) {
+        let fast = if what == What::Coin { 1.35 } else { 1.0 };
+        self.items.push(Item {
+            what,
+            x,
+            y: -0.08 * h,
+            vy: speed * fast * self.rng.range(0.9, 1.15) * h,
+            turn: self.rng.range(0.0, 6.0),
+            spin: self.rng.range(-2.5, 2.5),
+        });
+    }
+
+    fn spawn(&mut self, progress: f32, w: f32, h: f32) {
+        // Not directly above the last one, and never more than half a screen
+        // from it, so a hand can get there.
+        let mut x = self.rng.range(0.08, 0.92);
+        if (x - self.last_x).abs() < 0.1 {
+            x = if self.last_x < 0.5 { self.last_x + 0.2 } else { self.last_x - 0.2 };
+        }
+        x = x.clamp(self.last_x - 0.45, self.last_x + 0.45);
+        self.last_x = x;
+
+        let roll = self.rng.unit();
+        // No spikes in the first few seconds; then more as the round goes on.
+        let spike_chance = if progress < 0.08 { 0.0 } else { 0.1 + 0.16 * progress };
+        let what = if roll < spike_chance {
+            What::Spike
+        } else if roll < spike_chance + 0.06 {
+            What::Coin
+        } else {
+            What::Fruit(Kind::FRUIT[self.rng.below(Kind::FRUIT.len())])
+        };
+        self.drop_one(what, x * w, 0.26 + 0.22 * progress, h);
+    }
+
+    fn glow(&self, id: u32) -> f32 {
+        self.glows.iter().find(|g| g.0 == id).map_or(0.0, |g| g.1)
+    }
+}
+
+impl Game for Catch {
+    fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        if self.shell.menus(input, w, h, out) {
+            self.begin();
+        }
+        self.popups.update(input.dt, h);
+        self.flash = (self.flash - input.dt * 2.5).max(0.0);
+        self.glows.iter_mut().for_each(|g| g.1 -= input.dt * 4.0);
+        self.glows.retain(|g| g.1 > 0.0);
+        if !self.shell.playing() {
+            return;
+        }
+        let dt = input.dt.min(0.05);
+        let u = h / 900.0;
+
+        let seconds_before = self.time_left.ceil();
+        self.time_left -= dt;
+        if self.time_left <= 0.0 {
+            self.items.clear();
+            self.shell.finish(self.score, out);
+            return;
+        }
+        if self.time_left.ceil() < seconds_before && self.time_left < 5.0 {
+            out.play(ui::sfx_tick());
+        }
+        let progress = 1.0 - self.time_left / ROUND_SECONDS;
+
+        self.spawn_in -= dt;
+        if self.spawn_in <= 0.0 {
+            self.spawn(progress, w, h);
+            self.spawn_in = 0.95 - 0.5 * progress + self.rng.range(0.0, 0.2);
+        }
+
+        let mut items = std::mem::take(&mut self.items);
+        items.retain_mut(|item| {
+            item.y += item.vy * dt;
+            item.turn += item.spin * dt;
+            // In the basket: over its mouth and just below its rim. The rim
+            // is at the palm.
+            let basket = input.cursors.iter().find(|c| {
+                (item.x - c.x).abs() < BASKET_HALF * h && item.y > c.y - 0.03 * h && item.y < c.y + 0.07 * h
+            });
+            if let Some(basket) = basket {
+                let (x, y) = (basket.x, basket.y - 70.0 * u);
+                match item.what {
+                    What::Spike => {
+                        self.score = self.score.saturating_sub(SPIKE_COST);
+                        self.spikes += 1;
+                        self.streak = 0;
+                        self.flash = 1.0;
+                        self.popups.add(x, y, format!("-{SPIKE_COST}"), 0xFF6B81);
+                        out.play_at(Sfx::new(Wave::Square, 150.0, 70.0, 0.3, 0.2), item.x, w);
+                        out.play_at(Sfx::new(Wave::Noise, 400.0, 150.0, 0.25, 0.3), item.x, w);
+                    }
+                    What::Fruit(_) | What::Coin => {
+                        let bonus = self.streak.min(MOST_STREAK_BONUS);
+                        let points = bonus + if item.what == What::Coin { COIN_POINTS } else { FRUIT_POINTS };
+                        self.score += points;
+                        self.caught += 1;
+                        self.streak += 1;
+                        self.best_streak = self.best_streak.max(self.streak);
+                        self.popups.add(x, y, format!("+{points}"), if item.what == What::Coin { AMBER } else { PAPER });
+                        self.glows.retain(|g| g.0 != basket.id);
+                        self.glows.push((basket.id, 1.0));
+                        if let What::Fruit(kind) = item.what {
+                            // A soft drop into the basket, pitched by the fruit.
+                            let pitch = kind.pitch() - 12.0;
+                            out.play_at(Sfx::new(Wave::Sine, note(pitch + 7.0), note(pitch), 0.12, 0.34), item.x, w);
+                            out.play_at(Sfx::new(Wave::Noise, 500.0, 250.0, 0.05, 0.16), item.x, w);
+                        } else {
+                            for (i, step) in [12.0, 16.0, 19.0, 24.0].into_iter().enumerate() {
+                                let ring = Sfx::new(Wave::Triangle, note(step), note(step), 0.14, 0.2).after(0.06 * i as f32);
+                                out.play_at(ring, item.x, w);
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+            if item.y > h + 0.1 * h {
+                if matches!(item.what, What::Fruit(_)) {
+                    self.missed += 1;
+                    self.streak = 0;
+                }
+                return false;
+            }
+            true
+        });
+        self.items = items;
+    }
+
+    fn render(&self, g: &mut Shapes, input: &Input) {
+        let (w, h, u) = (g.w, g.h, g.unit());
+        match self.shell.phase {
+            Phase::Ready => {
+                let front = Front {
+                    title: "CATCH",
+                    tagline: "CATCH THE FRUIT IN YOUR BASKET. LEAVE THE SPIKES.",
+                    rules: "60 SECONDS   NO LIVES   A GOLD COIN IS WORTH FIVE FRUIT",
+                };
+                self.shell.draw_ready(g, input, &front);
+                for (kind, dx, dy, tilt) in [(Kind::Apple, -250.0, 110.0, 0.3), (Kind::Lemon, -120.0, 170.0, -0.2), (Kind::Pear, 250.0, 120.0, 0.2)] {
+                    art::draw(g, kind, w / 2.0 + dx * u, dy * u, kind.radius() * h * 0.8, tilt, false);
+                }
+                draw_coin(g, w / 2.0 + 130.0 * u, 100.0 * u, 30.0 * u, 0.4);
+                art::draw(g, Kind::Orange, w / 2.0, 96.0 * u, Kind::Orange.radius() * h * 0.8, 0.0, false);
+                draw_basket(g, w / 2.0, 150.0 * u, 78.0 * u, 0.0);
+            }
+            Phase::Playing => {
+                for item in &self.items {
+                    match item.what {
+                        What::Fruit(kind) => art::draw(g, kind, item.x, item.y, kind.radius() * h * 0.85, item.turn, false),
+                        What::Spike => art::draw(g, Kind::Hazard, item.x, item.y, Kind::Hazard.radius() * h * 0.85, item.turn, false),
+                        What::Coin => draw_coin(g, item.x, item.y, 0.042 * h, item.turn),
+                    }
+                }
+                // Baskets go on top, so fruit drops in behind the rim.
+                for c in &input.cursors {
+                    draw_basket(g, c.x, c.y, BASKET_HALF * h, self.glow(c.id));
+                }
+                ui::hurt_flash(g, self.flash);
+                self.popups.draw(g);
+                self.shell.draw_score(g, self.score);
+                ui::timer_bar(g, self.time_left, ROUND_SECONDS);
+                if self.streak >= 3 {
+                    g.text_centered(w / 2.0, 126.0 * u, 4.0 * u, &format!("STREAK {}", self.streak), rgb(AMBER, 1.0));
+                } else if input.cursors.is_empty() {
+                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
+                } else if self.caught == 0 {
+                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "THE BASKET FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
+                }
+                ui::tracking_chip(g, input);
+                ui::chip(g, true, "ESC = LIBRARY", None);
+            }
+            Phase::Over { .. } => {
+                let dropped = self.caught + self.missed;
+                let share = if dropped > 0 { self.caught * 100 / dropped } else { 0 };
+                let stats = [
+                    ("CAUGHT", format!("{} ({share}%)", self.caught), PAPER),
+                    ("BEST STREAK", self.best_streak.to_string(), AMBER),
+                    ("SPIKES CAUGHT", self.spikes.to_string(), if self.spikes > 0 { 0xFF6B81 } else { PAPER }),
+                ];
+                self.shell.draw_over(g, input, "CATCH   ROUND OVER", self.score, stats);
+            }
+        }
+    }
+
+    fn camera_brightness(&self) -> f32 {
+        if self.shell.playing() { 0.6 } else { 0.2 }
+    }
+
+    fn pointer(&self) -> Pointer {
+        Pointer::Palm
+    }
+}
+
+/// A woven basket whose rim is centred on (`x`, `y`). `half` is half the
+/// width of its mouth; `glow` lights the rim after a catch.
+pub fn draw_basket(g: &mut Shapes, x: f32, y: f32, half: f32, glow: f32) {
+    let depth = half * 1.05;
+    let (straw, dark) = (rgb(0xB5732E, 1.0), rgb(0x8A5320, 1.0));
+    // Narrower towards the bottom.
+    g.rrect(x - half * 0.92, y, half * 1.84, depth * 0.6, half * 0.1, straw);
+    g.rrect(x - half * 0.78, y + depth * 0.3, half * 1.56, depth * 0.7, half * 0.32, straw);
+    for row in 1..4 {
+        let inset = half * (0.8 - 0.03 * row as f32);
+        g.rect(x - inset, y + depth * (0.06 + 0.23 * row as f32), inset * 2.0, depth * 0.05, dark);
+    }
+    for column in -2..=2 {
+        g.rect(x + half * 0.3 * column as f32 - half * 0.025, y + depth * 0.1, half * 0.05, depth * 0.8, dark);
+    }
+    let rim = half * 0.22;
+    g.rrect(x - half, y - rim / 2.0, half * 2.0, rim, rim / 2.0, rgb(0xE0A458, 1.0));
+    if glow > 0.0 {
+        g.rrect(x - half, y - rim / 2.0, half * 2.0, rim, rim / 2.0, rgb(0xFFFFFF, 0.7 * glow));
+    }
+}
+
+/// A gold coin, spinning about its upright axis as `turn` grows.
+fn draw_coin(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32) {
+    let squash = turn.cos().abs().max(0.22);
+    g.ellipse(x, y, r * squash, r, 0.0, rgb(0xD99A00, 1.0));
+    g.ellipse(x, y, r * 0.8 * squash, r * 0.8, 0.0, rgb(0xFFD23F, 1.0));
+    g.ellipse(x - r * 0.25 * squash, y - r * 0.2, r * 0.12 * squash, r * 0.34, 0.0, rgb(0xFFF6D6, 0.9));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sdk::Cursor;
+
+    const W: f32 = 1440.0;
+    const H: f32 = 900.0;
+    const DT: f32 = 1.0 / 120.0;
+
+    fn frame(cursors: Vec<Cursor>, confirm: bool) -> Input {
+        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0 }
+    }
+
+    /// A round that has started and has nothing falling yet.
+    fn started() -> Catch {
+        let mut game = Catch::new(false, 11);
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        game.items.clear();
+        game.spawn_in = 1000.0;
+        game
+    }
+
+    fn run(game: &mut Catch, seconds: f32, basket: Option<(f32, f32)>) {
+        for _ in 0..(seconds / DT) as usize {
+            let cursors = basket.map(|(x, y)| Cursor { id: 1, x, y }).into_iter().collect();
+            game.update(&frame(cursors, false), W, H, &mut Out::default());
+        }
+    }
+
+    #[test]
+    fn fruit_that_falls_into_the_basket_scores_and_builds_a_streak() {
+        let mut game = started();
+        for _ in 0..3 {
+            game.drop_one(What::Fruit(Kind::Apple), 600.0, 0.5, H);
+            run(&mut game, 2.5, Some((600.0, 650.0)));
+        }
+        let (caught, missed, spikes, best_streak, score) = game.progress();
+        assert_eq!((caught, missed, spikes, best_streak), (3, 0, 0, 3));
+        // 10, then 11, then 12.
+        assert_eq!(score, 33);
+    }
+
+    #[test]
+    fn fruit_beside_the_basket_is_missed_and_ends_the_streak() {
+        let mut game = started();
+        game.drop_one(What::Fruit(Kind::Pear), 600.0, 0.5, H);
+        run(&mut game, 2.5, Some((600.0, 650.0)));
+        game.drop_one(What::Fruit(Kind::Pear), 900.0, 0.5, H);
+        run(&mut game, 3.0, Some((600.0, 650.0)));
+        let (caught, missed, ..) = game.progress();
+        assert_eq!((caught, missed, game.streak), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_spike_costs_points_but_never_takes_the_score_below_zero() {
+        let mut game = started();
+        game.drop_one(What::Spike, 600.0, 0.5, H);
+        run(&mut game, 2.5, Some((600.0, 650.0)));
+        assert_eq!(game.progress(), (0, 0, 1, 0, 0));
+        game.drop_one(What::Coin, 600.0, 0.5, H);
+        game.drop_one(What::Spike, 600.0, 0.3, H);
+        run(&mut game, 4.5, Some((600.0, 650.0)));
+        let (caught, _, spikes, _, score) = game.progress();
+        assert_eq!((caught, spikes, score), (1, 2, COIN_POINTS - SPIKE_COST));
+    }
+
+    #[test]
+    fn the_round_ends_after_sixty_seconds() {
+        let mut game = started();
+        run(&mut game, 59.0, None);
+        assert!(game.shell.playing());
+        run(&mut game, 1.5, None);
+        assert!(matches!(game.shell.phase, Phase::Over { .. }));
+    }
+}

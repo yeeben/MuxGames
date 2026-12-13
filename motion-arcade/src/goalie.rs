@@ -1,0 +1,443 @@
+//! Goalie: balls are kicked at the goal from far away and you block them with
+//! your hands. A ring shows where each one will arrive, well before it does,
+//! so the game is about getting a hand there in time, not about reflexes the
+//! camera's delay would spoil. Three goals let in and the round is over.
+
+use crate::render::{Shapes, rgb};
+use crate::sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
+use crate::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
+
+// Distances are in screen heights, times in seconds.
+const LIVES: u32 = 3;
+/// The ball's size when it reaches the goal line.
+const BALL_RADIUS: f32 = 0.065;
+const GLOVE_SIZE: f32 = 0.07;
+/// A palm this close to where the ball arrives saves it.
+const REACH: f32 = 0.125;
+/// A ball waits this long on the goal line for a hand that is a touch late.
+const GRACE: f32 = 0.1;
+/// Seconds a shot takes to arrive: at the start, and at its quickest.
+const FLIGHT: (f32, f32) = (1.7, 0.75);
+/// Seconds between shots: at the start, and at its shortest.
+const GAP: (f32, f32) = (1.9, 0.6);
+/// From this many shots faced, two can come at once, one for each hand.
+const DOUBLES_FROM: u32 = 8;
+const STREAK_BONUS_MOST: u32 = 10;
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Coming,
+    /// Knocked away by a hand, flying off at this speed.
+    Saved { vx: f32, vy: f32 },
+    /// Past the hands and into the net.
+    In,
+}
+
+struct Shot {
+    from: (f32, f32),
+    to: (f32, f32),
+    flight: f32,
+    age: f32,
+    state: State,
+    /// Since it was saved or went in.
+    since: f32,
+    /// Where it is while flying off after a save.
+    at: (f32, f32),
+    turn: f32,
+}
+
+impl Shot {
+    /// Where the ball is drawn and how big, while it is coming.
+    fn place(&self, h: f32) -> (f32, f32, f32) {
+        let p = (self.age / self.flight).min(1.0);
+        // Something coming straight at you seems to speed up as it nears.
+        let near = p * p;
+        let x = self.from.0 + (self.to.0 - self.from.0) * near;
+        let y = self.from.1 + (self.to.1 - self.from.1) * near - 4.0 * p * (1.0 - p) * 0.09 * h;
+        (x, y, (0.012 + (BALL_RADIUS - 0.012) * near) * h)
+    }
+}
+
+/// The goal mouth: left, right, top and bottom, in pixels.
+fn mouth(w: f32, h: f32) -> (f32, f32, f32, f32) {
+    let half = (w * 0.44).min(h * 0.74);
+    (w / 2.0 - half, w / 2.0 + half, 0.21 * h, 0.87 * h)
+}
+
+pub struct Goalie {
+    shell: Shell,
+    rng: Rng,
+    shots: Vec<Shot>,
+    popups: Popups,
+    /// How brightly each hand's glove is lit after a save, by hand id.
+    glows: Vec<(u32, f32)>,
+    next_in: f32,
+    score: u32,
+    lives: u32,
+    faced: u32,
+    saves: u32,
+    streak: u32,
+    best_streak: u32,
+    flash: f32,
+}
+
+impl Goalie {
+    /// With `saved` false, scores are not read from or written to disk.
+    pub fn new(saved: bool, seed: u64) -> Self {
+        Self {
+            shell: Shell::new("goalie", saved),
+            rng: Rng::new(seed),
+            shots: Vec::new(),
+            popups: Popups::default(),
+            glows: Vec::new(),
+            next_in: 1.2,
+            score: 0,
+            lives: LIVES,
+            faced: 0,
+            saves: 0,
+            streak: 0,
+            best_streak: 0,
+            flash: 0.0,
+        }
+    }
+
+    fn begin(&mut self) {
+        self.shots.clear();
+        self.popups.clear();
+        (self.next_in, self.flash) = (1.2, 0.0);
+        (self.score, self.lives, self.faced, self.saves, self.streak, self.best_streak) = (0, LIVES, 0, 0, 0, 0);
+    }
+
+    /// For the test bot: each ball still coming as (x and y where it will
+    /// arrive, seconds until it does).
+    pub fn targets(&self) -> Vec<(f32, f32, f32)> {
+        self.shots
+            .iter()
+            .filter(|s| s.state == State::Coming)
+            .map(|s| (s.to.0, s.to.1, s.flight - s.age))
+            .collect()
+    }
+
+    /// For the test bot: the centre of the button that starts a round, if one is showing.
+    pub fn button(&self) -> Option<(f32, f32)> {
+        self.shell.button()
+    }
+
+    /// For the test bot: (saves, best streak, shots faced, lives, score).
+    pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
+        (self.saves, self.best_streak, self.faced, self.lives, self.score)
+    }
+
+    fn kick(&mut self, to: (f32, f32), flight: f32, w: f32, h: f32, out: &mut Out) {
+        let (_, _, top, bottom) = mouth(w, h);
+        let from = (w / 2.0 + self.rng.range(-0.08, 0.08) * h, top + (bottom - top) * 0.45);
+        self.shots.push(Shot { from, to, flight, age: 0.0, state: State::Coming, since: 0.0, at: to, turn: 0.0 });
+        self.faced += 1;
+        out.play_at(Sfx::new(Wave::Sine, 160.0, 60.0, 0.12, 0.32), to.0, w);
+        out.play_at(Sfx::new(Wave::Noise, 700.0, 300.0, 0.05, 0.16), to.0, w);
+    }
+
+    /// Kicks the next shot, or two at once later in a round.
+    fn launch(&mut self, w: f32, h: f32, out: &mut Out) {
+        let (left, right, top, bottom) = mouth(w, h);
+        let r = BALL_RADIUS * h;
+        let faced = self.faced as f32;
+        let flight = (FLIGHT.0 - 0.03 * faced).max(FLIGHT.1);
+        let double = self.faced >= DOUBLES_FROM && self.rng.unit() < (0.15 + 0.03 * (faced - DOUBLES_FROM as f32)).min(0.5);
+        let middle = (left + right) / 2.0;
+        if double {
+            // One in each half of the goal, so each hand can take one.
+            for (x0, x1) in [(left + r, middle - 2.0 * r), (middle + 2.0 * r, right - r)] {
+                let to = (self.rng.range(x0, x1), self.rng.range(top + r, bottom - r));
+                self.kick(to, flight + 0.15, w, h, out);
+            }
+        } else {
+            let to = (self.rng.range(left + r, right - r), self.rng.range(top + r, bottom - r));
+            self.kick(to, flight, w, h, out);
+        }
+        self.next_in = (GAP.0 - 0.045 * faced).max(GAP.1) + self.rng.range(0.0, 0.3) + if double { 0.3 } else { 0.0 };
+    }
+
+    fn glow(&self, id: u32) -> f32 {
+        self.glows.iter().find(|g| g.0 == id).map_or(0.0, |g| g.1)
+    }
+}
+
+impl Game for Goalie {
+    fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        if self.shell.menus(input, w, h, out) {
+            self.begin();
+        }
+        self.popups.update(input.dt, h);
+        self.flash = (self.flash - input.dt * 2.5).max(0.0);
+        self.glows.iter_mut().for_each(|g| g.1 -= input.dt * 3.0);
+        self.glows.retain(|g| g.1 > 0.0);
+        if !self.shell.playing() {
+            return;
+        }
+        let dt = input.dt.min(0.05);
+        let u = h / 900.0;
+
+        self.next_in -= dt;
+        if self.next_in <= 0.0 {
+            self.launch(w, h, out);
+        }
+
+        let mut shots = std::mem::take(&mut self.shots);
+        for shot in &mut shots {
+            shot.turn += dt * 7.0;
+            match shot.state {
+                State::Coming => {
+                    shot.age += dt;
+                    if shot.age < shot.flight {
+                        continue;
+                    }
+                    let blocker = input.cursors.iter().find(|c| (c.x - shot.to.0).hypot(c.y - shot.to.1) < REACH * h);
+                    if let Some(hand) = blocker {
+                        // Knocked away from the hand, and upwards.
+                        let (dx, dy) = (shot.to.0 - hand.x, shot.to.1 - hand.y);
+                        let away = if dx.abs() + dy.abs() > 1.0 { dx.signum() } else { self.rng.range(-1.0, 1.0) };
+                        shot.state = State::Saved { vx: away * 0.5 * h, vy: -0.7 * h };
+                        self.saves += 1;
+                        let points = 10 + self.streak.min(STREAK_BONUS_MOST);
+                        self.streak += 1;
+                        self.best_streak = self.best_streak.max(self.streak);
+                        self.score += points;
+                        self.popups.add(shot.to.0, shot.to.1 - 110.0 * u, format!("+{points}"), PAPER);
+                        self.glows.retain(|g| g.0 != hand.id);
+                        self.glows.push((hand.id, 1.0));
+                        // A slap, and a note that climbs with the streak.
+                        let pitch = (self.streak.min(12) as f32 - 1.0) - 5.0;
+                        out.play_at(Sfx::new(Wave::Noise, 1800.0, 500.0, 0.08, 0.34), shot.to.0, w);
+                        out.play_at(Sfx::new(Wave::Triangle, note(pitch), note(pitch + 5.0), 0.14, 0.24), shot.to.0, w);
+                    } else if shot.age >= shot.flight + GRACE {
+                        shot.state = State::In;
+                        self.lives = self.lives.saturating_sub(1);
+                        self.streak = 0;
+                        self.flash = 1.0;
+                        self.popups.add(shot.to.0, shot.to.1 - 110.0 * u, "GOAL", 0xFF6B81);
+                        // The referee's whistle, and a thud in the net.
+                        out.play(Sfx::new(Wave::Square, 1900.0, 1850.0, 0.32, 0.1));
+                        out.play_at(Sfx::new(Wave::Sine, 120.0, 50.0, 0.4, 0.34), shot.to.0, w);
+                    }
+                }
+                State::Saved { vx, vy } => {
+                    shot.since += dt;
+                    shot.at = (shot.at.0 + vx * dt, shot.at.1 + vy * dt);
+                    shot.state = State::Saved { vx, vy: vy + 2.2 * h * dt };
+                }
+                State::In => shot.since += dt,
+            }
+        }
+        shots.retain(|shot| shot.since < 0.6);
+        self.shots = shots;
+
+        if self.lives == 0 {
+            self.shots.clear();
+            self.shell.finish(self.score, out);
+        }
+    }
+
+    fn render(&self, g: &mut Shapes, input: &Input) {
+        let (w, h, u) = (g.w, g.h, g.unit());
+        match self.shell.phase {
+            Phase::Ready => {
+                let front = Front {
+                    title: "GOALIE",
+                    tagline: "BLOCK EVERY SHOT WITH YOUR HANDS.",
+                    rules: "A RING SHOWS WHERE EACH BALL WILL ARRIVE   3 GOALS AND YOU ARE OUT",
+                };
+                self.shell.draw_ready(g, input, &front);
+                draw_glove(g, w / 2.0 - 190.0 * u, 150.0 * u, 58.0 * u, 0.0);
+                draw_soccer_ball(g, w / 2.0, 140.0 * u, 62.0 * u, 0.3, 1.0);
+                draw_glove(g, w / 2.0 + 190.0 * u, 150.0 * u, 58.0 * u, 0.0);
+            }
+            Phase::Playing => {
+                draw_goal(g);
+                // Balls still far away go behind the gloves; the rings go under everything.
+                for shot in self.shots.iter().filter(|s| s.state == State::Coming) {
+                    let p = (shot.age / shot.flight).min(1.0);
+                    let r = BALL_RADIUS * h;
+                    g.circle(shot.to.0, shot.to.1, r, rgb(AMBER, 0.14));
+                    g.arc(shot.to.0, shot.to.1, r * (1.0 + 1.6 * (1.0 - p)), 6.0 * u, 1.0, rgb(AMBER, 0.95));
+                    g.arc(shot.to.0, shot.to.1, r, 3.0 * u, 1.0, rgb(PAPER, 0.5));
+                }
+                for shot in &self.shots {
+                    let fade = 1.0 - (shot.since / 0.6).clamp(0.0, 1.0);
+                    match shot.state {
+                        State::Coming => {
+                            let (x, y, r) = shot.place(h);
+                            draw_soccer_ball(g, x, y, r, shot.turn, 1.0);
+                        }
+                        State::Saved { .. } => draw_soccer_ball(g, shot.at.0, shot.at.1, BALL_RADIUS * h, shot.turn, fade),
+                        // Into the net: smaller and fainter.
+                        State::In => draw_soccer_ball(g, shot.to.0, shot.to.1, BALL_RADIUS * h * (0.6 + 0.4 * fade), shot.turn, fade),
+                    }
+                }
+                for c in &input.cursors {
+                    draw_glove(g, c.x, c.y, GLOVE_SIZE * h, self.glow(c.id));
+                }
+                ui::hurt_flash(g, self.flash);
+                self.popups.draw(g);
+                self.shell.draw_score(g, self.score);
+                ui::hearts(g, self.lives, LIVES);
+                if self.streak >= 3 {
+                    g.text_centered(w / 2.0, 40.0 * u, 5.0 * u, &format!("{} SAVES IN A ROW", self.streak), rgb(AMBER, 1.0));
+                } else if input.cursors.is_empty() {
+                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "RAISE YOUR HANDS", rgb(AMBER, 1.0));
+                } else if self.saves == 0 {
+                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "GET A HAND TO THE RING BEFORE THE BALL", rgb(MUTED, 1.0));
+                }
+                ui::tracking_chip(g, input);
+                ui::chip(g, true, "ESC = LIBRARY", None);
+            }
+            Phase::Over { .. } => {
+                let stats = [
+                    ("SAVES", self.saves.to_string(), PAPER),
+                    ("BEST RUN", self.best_streak.to_string(), AMBER),
+                    ("SHOTS FACED", self.faced.to_string(), PAPER),
+                ];
+                self.shell.draw_over(g, input, "GOALIE   ROUND OVER", self.score, stats);
+            }
+        }
+    }
+
+    fn camera_brightness(&self) -> f32 {
+        if self.shell.playing() { 0.55 } else { 0.2 }
+    }
+
+    fn pointer(&self) -> Pointer {
+        Pointer::Palm
+    }
+}
+
+/// The goal: a faint net, two posts, a crossbar and the goal line.
+fn draw_goal(g: &mut Shapes) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    let (left, right, top, bottom) = mouth(w, h);
+    let step = 0.085 * h;
+    let net = rgb(0xFFFFFF, 0.03);
+    let mut x = left + step;
+    while x < right - step * 0.5 {
+        g.rect(x - 1.5 * u, top, 3.0 * u, bottom - top, net);
+        x += step;
+    }
+    let mut y = top + step;
+    while y < bottom - step * 0.5 {
+        g.rect(left, y - 1.5 * u, right - left, 3.0 * u, net);
+        y += step;
+    }
+    let post = 14.0 * u;
+    let white = rgb(0xF5F7FA, 0.9);
+    g.rrect(left - post, top - post, post, bottom - top + post, post / 2.0, white);
+    g.rrect(right, top - post, post, bottom - top + post, post / 2.0, white);
+    g.rrect(left - post, top - post, right - left + post * 2.0, post, post / 2.0, white);
+    g.rect(left - post * 3.0, bottom, right - left + post * 6.0, 4.0 * u, rgb(0xF5F7FA, 0.45));
+}
+
+/// A football: white with dark patches that turn with `turn`.
+pub fn draw_soccer_ball(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32, alpha: f32) {
+    let dark = rgb(0x1B2028, alpha);
+    g.circle(x, y, r, dark);
+    g.circle(x, y, r * 0.93, rgb(0xF5F7FA, alpha));
+    g.circle(x, y, r * 0.27, dark);
+    for i in 0..5 {
+        let angle = turn + i as f32 * std::f32::consts::TAU / 5.0;
+        g.circle(x + angle.cos() * r * 0.68, y + angle.sin() * r * 0.68, r * 0.19, dark);
+    }
+}
+
+/// A goalkeeper's glove with its palm centred on (`x`, `y`). `glow` lights it after a save.
+pub fn draw_glove(g: &mut Shapes, x: f32, y: f32, s: f32, glow: f32) {
+    if glow > 0.0 {
+        g.circle(x, y - s * 0.2, s * 1.7, rgb(0xFFFFFF, 0.22 * glow));
+    }
+    let (main, pale, cuff) = (rgb(0xFFC53D, 1.0), rgb(0xFFE08A, 1.0), rgb(0xE5383B, 1.0));
+    for finger in 0..4 {
+        let fx = x + (finger as f32 - 1.5) * s * 0.42;
+        // The middle fingers are longer.
+        let length = if finger == 1 || finger == 2 { 1.0 } else { 0.86 };
+        g.rrect(fx - s * 0.18, y - s * (0.4 + 0.75 * length), s * 0.36, s * length, s * 0.18, main);
+    }
+    g.rrect(x - s * 0.84, y - s * 0.5, s * 1.68, s * 1.2, s * 0.3, main);
+    g.rrect(x - s * 0.5, y - s * 0.22, s, s * 0.62, s * 0.2, pale);
+    g.rrect(x - s * 0.7, y + s * 0.74, s * 1.4, s * 0.3, s * 0.1, cuff);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sdk::Cursor;
+
+    const W: f32 = 1440.0;
+    const H: f32 = 900.0;
+    const DT: f32 = 1.0 / 120.0;
+
+    fn frame(cursors: Vec<Cursor>, confirm: bool) -> Input {
+        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0 }
+    }
+
+    /// Starts a round and plays `seconds` of it. With `block`, a palm goes
+    /// straight to wherever the next ball will arrive.
+    fn play(game: &mut Goalie, seconds: f32, block: bool) {
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        for _ in 0..(seconds / DT) as usize {
+            let next = game.targets().into_iter().min_by(|a, b| a.2.total_cmp(&b.2));
+            let cursors = match next {
+                Some((x, y, _)) if block => vec![Cursor { id: 1, x, y }],
+                _ => Vec::new(),
+            };
+            game.update(&frame(cursors, false), W, H, &mut Out::default());
+        }
+    }
+
+    #[test]
+    fn a_hand_where_the_ball_arrives_saves_it() {
+        let mut game = Goalie::new(false, 5);
+        play(&mut game, 12.0, true);
+        let (saves, best_streak, faced, lives, score) = game.progress();
+        assert!(saves >= 4, "only {saves} saves in 12 seconds");
+        assert_eq!(lives, LIVES);
+        assert_eq!(best_streak, saves);
+        assert!(faced >= saves);
+        // 10 for the first, then one more for each save in the run.
+        assert_eq!(score, (0..saves).map(|i| 10 + i.min(STREAK_BONUS_MOST)).sum::<u32>());
+    }
+
+    #[test]
+    fn with_no_hands_three_goals_end_the_round() {
+        let mut game = Goalie::new(false, 5);
+        play(&mut game, 12.0, false);
+        let (saves, _, faced, lives, score) = game.progress();
+        assert_eq!((saves, lives, score), (0, 0, 0));
+        assert!((3..=4).contains(&faced), "{faced} shots faced");
+        assert!(matches!(game.shell.phase, Phase::Over { .. }));
+    }
+
+    #[test]
+    fn a_hand_far_from_the_ring_lets_the_goal_in() {
+        let mut game = Goalie::new(false, 5);
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        game.next_in = 1000.0;
+        game.kick((400.0, 400.0), 1.0, W, H, &mut Out::default());
+        let far = Cursor { id: 1, x: 400.0 + REACH * H + 20.0, y: 400.0 };
+        for _ in 0..(1.5 / DT) as usize {
+            game.update(&frame(vec![far], false), W, H, &mut Out::default());
+        }
+        assert_eq!(game.progress(), (0, 0, 1, LIVES - 1, 0));
+    }
+
+    #[test]
+    fn a_hand_that_arrives_a_touch_late_still_saves() {
+        let mut game = Goalie::new(false, 5);
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        game.next_in = 1000.0;
+        game.kick((400.0, 400.0), 1.0, W, H, &mut Out::default());
+        for step in 0..(1.5 / DT) as usize {
+            // The hand gets there 0.05 seconds after the ball.
+            let cursors = if step as f32 * DT > 1.05 { vec![Cursor { id: 1, x: 400.0, y: 400.0 }] } else { Vec::new() };
+            game.update(&frame(cursors, false), W, H, &mut Out::default());
+        }
+        assert_eq!(game.progress().0, 1);
+    }
+}

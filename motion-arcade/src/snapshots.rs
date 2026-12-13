@@ -9,9 +9,12 @@ use std::path::Path;
 use crate::audio::{Mixer, write_wav};
 use crate::blade_rush::{BladeRush, GRAVITY};
 use crate::bubble_pop::{BubblePop, Mode};
+use crate::catch::{Catch, What};
+use crate::goalie::Goalie;
+use crate::keep_up::KeepUp;
 use crate::library::{Choice, Library};
 use crate::render::{Renderer, Shapes, rgb};
-use crate::sdk::{Cursor, Game, Gesture, HandPose, Input, Out};
+use crate::sdk::{Cursor, Game, Gesture, HandPose, Input, Out, distance_to_stretch};
 
 const WIDTH: u32 = 1440;
 const HEIGHT: u32 = 900;
@@ -31,14 +34,6 @@ struct Bot {
     /// The swipe in progress: points still to pass through, in order.
     path: Vec<(f32, f32)>,
     rest_until: f64,
-}
-
-/// Distance from point `p` to the stretch from `a` to `b`.
-fn distance_to_stretch(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let length_squared = dx * dx + dy * dy;
-    let k = if length_squared > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length_squared).clamp(0.0, 1.0) } else { 0.0 };
-    (p.0 - a.0 - dx * k).hypot(p.1 - a.1 - dy * k)
 }
 
 impl Bot {
@@ -263,7 +258,7 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
     // Rest a fingertip on the second game until it is chosen.
     let (x, y) = library.card(Choice::BubblePop);
-    let cursor = Cursor { id: 1, x: x + 120.0, y: y + 150.0 };
+    let cursor = Cursor { id: 1, x: x + 150.0, y: y - 100.0 };
     let mut now = 0.0;
     let mut chosen = None;
     while now < 3.0 && chosen.is_none() {
@@ -412,6 +407,206 @@ fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
     Ok(())
 }
 
+/// What a scripted round needs from the games built on `ui::Shell`.
+trait Scripted: Game {
+    /// The centre of the button that starts a round, while a start or
+    /// results screen is showing.
+    fn start_button(&self) -> Option<(f32, f32)>;
+    /// The number the round is judged by, and a line saying how it went.
+    fn result(&self) -> (u32, String);
+}
+
+impl Scripted for KeepUp {
+    fn start_button(&self) -> Option<(f32, f32)> {
+        self.button()
+    }
+
+    fn result(&self) -> (u32, String) {
+        let (bounces, best_rally, most_balls, _, score) = self.progress();
+        (bounces, format!("score {score}, {bounces} bounces, best rally {best_rally}, up to {most_balls} balls at once"))
+    }
+}
+
+impl Scripted for Catch {
+    fn start_button(&self) -> Option<(f32, f32)> {
+        self.button()
+    }
+
+    fn result(&self) -> (u32, String) {
+        let (caught, missed, spikes, best_streak, score) = self.progress();
+        (caught, format!("score {score}, {caught} caught, {missed} missed, {spikes} spikes caught, best streak {best_streak}"))
+    }
+}
+
+impl Scripted for Goalie {
+    fn start_button(&self) -> Option<(f32, f32)> {
+        self.button()
+    }
+
+    fn result(&self) -> (u32, String) {
+        let (saves, best_streak, faced, _, score) = self.progress();
+        (saves, format!("score {score}, {saves} saves from {faced} shots, best run {best_streak}"))
+    }
+}
+
+/// Moves `from` towards `to` by at most `step` pixels.
+fn towards(from: (f32, f32), to: (f32, f32), step: f32) -> (f32, f32) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let gap = dx.hypot(dy);
+    if gap <= step { to } else { (from.0 + dx / gap * step, from.1 + dy / gap * step) }
+}
+
+/// Plays one round of a game with stand-in hands. `hands` says where the
+/// palms are, given the game and the seconds played so far. Saves pictures
+/// numbered from `number` (start screen, play, results) and the round's sound.
+/// Fails if the round's result is under `need` or the round never ends.
+fn shell_round<G: Scripted>(
+    rec: &mut Recorder,
+    number: usize,
+    slug: &str,
+    game: &mut G,
+    need: u32,
+    mut hands: impl FnMut(&G, f64) -> Vec<Cursor>,
+) -> Result<(), String> {
+    println!("{slug}");
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    // Stands in for the camera picture at the brightness these games use.
+    let backdrop = 0x3A4250;
+    let mut now = 0.0f64;
+    let mut shots: Vec<(String, f64)> = vec![(format!("{number}-{slug}-start"), 0.5)];
+    let (mut was_playing, mut round_start, mut over) = (false, 0.0, false);
+    while now < 240.0 {
+        let cursors = match game.start_button() {
+            // Off-centre, so the ring does not cover the label in pictures.
+            Some((x, y)) => vec![Cursor { id: 1, x: x + 140.0, y: y + 30.0 }],
+            None => hands(game, now - round_start),
+        };
+        let input = frame(now, cursors, Vec::new());
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+
+        let playing = game.start_button().is_none();
+        if playing && !was_playing {
+            round_start = now;
+            shots.push((format!("{}-{slug}", number + 1), now + 20.0));
+        }
+        if was_playing && !playing {
+            let (result, line) = game.result();
+            println!("  round over after {:.0} s: {line}", now - round_start);
+            if result < need {
+                return Err(format!("{slug}: the scripted hands managed only {result}; expected at least {need}."));
+            }
+            over = true;
+            shots.retain(|shot| shot.1 <= now);
+            shots.push((format!("{}-{slug}-results", number + 2), now + 0.6));
+        }
+        was_playing = playing;
+
+        let due: Vec<String> = shots.iter().filter(|s| s.1 <= now).map(|s| s.0.clone()).collect();
+        shots.retain(|s| s.1 > now);
+        for name in due {
+            rec.shoot(&name, backdrop, |g| game.render(g, &input))?;
+        }
+        if over && shots.is_empty() {
+            break;
+        }
+        now += DT as f64;
+    }
+    if !over {
+        return Err(format!("{slug}: the round never ended."));
+    }
+    rec.save_sound(slug)
+}
+
+/// Keep-up: one palm slides under whichever ball will come down soonest. After
+/// a minute it drops out of view, so the balls fall and the round ends.
+fn keep_up(rec: &mut Recorder) -> Result<(), String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut game = KeepUp::new(false, 20261214);
+    let line = h * 0.72;
+    let mut palm = (w / 2.0, line);
+    shell_round(rec, 11, "keep-up", &mut game, 15, |game, seconds| {
+        if seconds > 60.0 {
+            return Vec::new();
+        }
+        let gravity = game.gravity(h);
+        let soonest = game
+            .targets()
+            .into_iter()
+            .filter(|ball| ball.1 < line)
+            .map(|(x, y, vx, vy)| {
+                let fall = (-vy + (vy * vy + 2.0 * gravity * (line - y)).sqrt()) / gravity;
+                // Allow for one bounce off a side wall on the way down.
+                let mut land = x + vx * fall;
+                if land < 45.0 {
+                    land = 90.0 - land;
+                } else if land > w - 45.0 {
+                    land = 2.0 * (w - 45.0) - land;
+                }
+                (fall, land)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, land)) = soonest {
+            // A little off-centre, so the ball travels instead of going straight up.
+            let aim = land + 30.0 * (seconds as f32 * 1.3).sin();
+            palm = towards(palm, (aim, line), 1000.0 * DT);
+        }
+        vec![Cursor { id: 1, x: palm.0, y: palm.1 }]
+    })
+}
+
+/// Catch: one palm carries the basket under the lowest fruit, and steps aside
+/// from a spike ball about to land in it.
+fn catch(rec: &mut Recorder) -> Result<(), String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut game = Catch::new(false, 20261215);
+    let line = h * 0.74;
+    let mut palm = (w / 2.0, line);
+    shell_round(rec, 14, "catch", &mut game, 25, |game, _| {
+        let things = game.targets();
+        let lowest = things.iter().filter(|t| t.2 != What::Spike && t.1 < line - 10.0).max_by(|a, b| a.1.total_cmp(&b.1));
+        let mut aim = lowest.map_or(palm.0, |t| t.0);
+        let spike = things
+            .iter()
+            .find(|t| t.2 == What::Spike && t.1 > line - 0.22 * h && t.1 < line + 0.08 * h && (t.0 - palm.0).abs() < 0.15 * h);
+        if let Some(spike) = spike {
+            aim = if palm.0 >= spike.0 { spike.0 + 0.2 * h } else { spike.0 - 0.2 * h };
+        }
+        palm = towards(palm, (aim, line), 700.0 * DT);
+        vec![Cursor { id: 1, x: palm.0, y: palm.1 }]
+    })
+}
+
+/// Goalie: two palms; the nearer free one goes to each ball's ring. After 75
+/// seconds they drop out of view, so three goals go in and the round ends.
+fn goalie(rec: &mut Recorder) -> Result<(), String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut game = Goalie::new(false, 20261216);
+    let home = [(w * 0.36, h * 0.6), (w * 0.64, h * 0.6)];
+    let mut palms = home;
+    shell_round(rec, 17, "goalie", &mut game, 15, |game, seconds| {
+        if seconds > 75.0 {
+            return Vec::new();
+        }
+        let mut coming = game.targets();
+        coming.sort_by(|a, b| a.2.total_cmp(&b.2));
+        let mut free = [true, true];
+        for (x, y, _) in coming.into_iter().take(2) {
+            let reach = |i: &usize| (palms[*i].0 - x).hypot(palms[*i].1 - y);
+            let Some(nearest) = (0..2).filter(|i| free[*i]).min_by(|a, b| reach(a).total_cmp(&reach(b))) else { break };
+            free[nearest] = false;
+            palms[nearest] = towards(palms[nearest], (x, y), 1100.0 * DT);
+        }
+        for i in 0..2 {
+            if free[i] {
+                palms[i] = towards(palms[i], home[i], 400.0 * DT);
+            }
+        }
+        vec![Cursor { id: 1, x: palms[0].0, y: palms[0].1 }, Cursor { id: 2, x: palms[1].0, y: palms[1].1 }]
+    })
+}
+
 pub fn run(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mut rec = Recorder {
@@ -427,6 +622,9 @@ pub fn run(dir: &Path) -> Result<(), String> {
     rec.sounds = 0;
     blade_rush(&mut rec)?;
     bubble_pop(&mut rec)?;
-    println!("{} pictures and 3 sound files in {}", rec.pictures, dir.display());
+    keep_up(&mut rec)?;
+    catch(&mut rec)?;
+    goalie(&mut rec)?;
+    println!("{} pictures and 6 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }

@@ -1,0 +1,407 @@
+//! Keep-up: bounce balls off your palms and keep them in the air. More balls
+//! join as the round goes on, and a ball that reaches the floor costs a life.
+//!
+//! A bounce is deliberately not true physics. Any touch sends the ball back
+//! up at a set speed, steered by where on the palm it landed, so the game
+//! stays playable with a camera that sees the hand a tenth of a second late.
+
+use crate::render::{Shapes, rgb};
+use crate::sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch, note};
+use crate::ui::{self, AMBER, CYAN, Front, MUTED, PAPER, Phase, Popups, Shell};
+
+// Distances are in screen heights, times in seconds.
+const GRAVITY: f32 = 1.5;
+/// How fast a ball leaves a palm, upwards. With `GRAVITY` this sends it 0.44
+/// of the screen high and gives about 1.5 seconds before it is back.
+const BOUNCE: f32 = 1.15;
+const BALL_RADIUS: f32 = 0.05;
+const PAD_RADIUS: f32 = 0.075;
+const LIVES: u32 = 3;
+/// A second ball joins after this many bounces in a round, then a third.
+const MORE_BALLS_AFTER: [u32; 2] = [10, 30];
+/// Everything runs this much faster by the time `FASTEST_AFTER` bounces are made.
+const FASTEST: f32 = 1.4;
+const FASTEST_AFTER: u32 = 80;
+/// Each ball's main and pale colour.
+const COLORS: [(u32, u32); 3] = [(0xFF6B6B, 0xFFE3E3), (0x4D8DFF, 0xDCE8FF), (0xFFD23F, 0xFFF6D6)];
+
+struct Ball {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    turn: f32,
+    /// Seconds until it drops in. Until then a marker shows where.
+    wait: f32,
+    /// Seconds until a palm can bounce it again.
+    rest: f32,
+    color: usize,
+}
+
+struct Hand {
+    id: u32,
+    x: f32,
+    y: f32,
+    /// Where it was on the previous frame.
+    from: (f32, f32),
+    vx: f32,
+    vy: f32,
+    glow: f32,
+}
+
+pub struct KeepUp {
+    shell: Shell,
+    rng: Rng,
+    balls: Vec<Ball>,
+    hands: Vec<Hand>,
+    popups: Popups,
+    score: u32,
+    lives: u32,
+    bounces: u32,
+    rally: u32,
+    best_rally: u32,
+    most_balls: u32,
+    flash: f32,
+    colors_used: usize,
+}
+
+impl KeepUp {
+    /// With `saved` false, scores are not read from or written to disk.
+    pub fn new(saved: bool, seed: u64) -> Self {
+        Self {
+            shell: Shell::new("keep-up", saved),
+            rng: Rng::new(seed),
+            balls: Vec::new(),
+            hands: Vec::new(),
+            popups: Popups::default(),
+            score: 0,
+            lives: LIVES,
+            bounces: 0,
+            rally: 0,
+            best_rally: 0,
+            most_balls: 0,
+            flash: 0.0,
+            colors_used: 0,
+        }
+    }
+
+    fn begin(&mut self) {
+        self.balls.clear();
+        self.popups.clear();
+        (self.score, self.lives, self.bounces, self.rally, self.best_rally, self.most_balls) = (0, LIVES, 0, 0, 0, 0);
+        (self.flash, self.colors_used) = (0.0, 0);
+    }
+
+    /// How much faster than at the start everything moves.
+    fn pace(&self) -> f32 {
+        1.0 + (FASTEST - 1.0) * self.bounces.min(FASTEST_AFTER) as f32 / FASTEST_AFTER as f32
+    }
+
+    /// For the test bot: gravity now, in pixels per second squared.
+    pub fn gravity(&self, h: f32) -> f32 {
+        GRAVITY * h * self.pace() * self.pace()
+    }
+
+    /// For the test bot: each ball in play as (x, y, x speed, y speed).
+    pub fn targets(&self) -> Vec<(f32, f32, f32, f32)> {
+        self.balls.iter().map(|b| (b.x, b.y, b.vx, b.vy)).collect()
+    }
+
+    /// For the test bot: the centre of the button that starts a round, if one is showing.
+    pub fn button(&self) -> Option<(f32, f32)> {
+        self.shell.button()
+    }
+
+    /// For the test bot: (bounces, best rally, most balls at once, lives, score).
+    pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
+        (self.bounces, self.best_rally, self.most_balls, self.lives, self.score)
+    }
+
+    fn track_hands(&mut self, input: &Input, h: f32) {
+        let dt = input.dt.max(1e-4);
+        let hands = input
+            .cursors
+            .iter()
+            .map(|c| {
+                // A hand that jumps most of the way across the screen was
+                // lost and found again; it did not sweep through the gap.
+                match self.hands.iter().find(|old| old.id == c.id && (old.x - c.x).hypot(old.y - c.y) < 0.3 * h) {
+                    Some(old) => Hand {
+                        id: c.id,
+                        x: c.x,
+                        y: c.y,
+                        from: (old.x, old.y),
+                        vx: old.vx + ((c.x - old.x) / dt - old.vx) * 0.3,
+                        vy: old.vy + ((c.y - old.y) / dt - old.vy) * 0.3,
+                        glow: (old.glow - dt * 4.0).max(0.0),
+                    },
+                    None => Hand { id: c.id, x: c.x, y: c.y, from: (c.x, c.y), vx: 0.0, vy: 0.0, glow: 0.0 },
+                }
+            })
+            .collect();
+        self.hands = hands;
+    }
+
+    fn add_ball(&mut self, w: f32, h: f32, out: &mut Out) {
+        let x = w * self.rng.range(0.3, 0.7);
+        self.balls.push(Ball {
+            x,
+            y: -BALL_RADIUS * h,
+            vx: self.rng.range(-0.08, 0.08) * h,
+            vy: 0.0,
+            turn: 0.0,
+            wait: 1.0,
+            rest: 0.0,
+            color: self.colors_used,
+        });
+        self.colors_used += 1;
+        out.play_at(Sfx::new(Wave::Triangle, note(7.0), note(7.0), 0.1, 0.2), x, w);
+        out.play_at(Sfx::new(Wave::Triangle, note(12.0), note(12.0), 0.16, 0.2).after(0.1), x, w);
+    }
+}
+
+impl Game for KeepUp {
+    fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        if self.shell.menus(input, w, h, out) {
+            self.begin();
+        }
+        self.track_hands(input, h);
+        self.popups.update(input.dt, h);
+        self.flash = (self.flash - input.dt * 2.5).max(0.0);
+        if !self.shell.playing() {
+            return;
+        }
+        let dt = input.dt.min(0.05);
+        let pace = self.pace();
+        let (gravity, up) = (GRAVITY * h * pace * pace, BOUNCE * h * pace);
+        let (ball_r, reach) = (BALL_RADIUS * h, (BALL_RADIUS + PAD_RADIUS) * h);
+        let in_play = self.balls.len() as u32;
+
+        for ball in &mut self.balls {
+            if ball.wait > 0.0 {
+                ball.wait -= dt;
+                continue;
+            }
+            ball.vy += gravity * dt;
+            ball.x += ball.vx * dt;
+            ball.y += ball.vy * dt;
+            ball.turn += ball.vx / ball_r * dt;
+            // The side walls and the ceiling send it back.
+            if ball.x < ball_r {
+                (ball.x, ball.vx) = (ball_r, ball.vx.abs() * 0.85);
+            } else if ball.x > w - ball_r {
+                (ball.x, ball.vx) = (w - ball_r, -ball.vx.abs() * 0.85);
+            }
+            if ball.y < ball_r && ball.vy < 0.0 {
+                (ball.y, ball.vy) = (ball_r, -ball.vy * 0.5);
+            }
+            ball.rest -= dt;
+            if ball.rest > 0.0 {
+                continue;
+            }
+            let at = (ball.x, ball.y);
+            let Some(hand) = self.hands.iter_mut().find(|hand| distance_to_stretch(at, hand.from, (hand.x, hand.y)) < reach) else {
+                continue;
+            };
+            // Up it goes: steered by where on the palm it landed, and a
+            // little by how the hand was moving.
+            let off_centre = ((ball.x - hand.x) / reach).clamp(-1.0, 1.0);
+            ball.vx = (off_centre * 0.4 * h * pace + hand.vx * 0.3).clamp(-0.8 * h, 0.8 * h);
+            ball.vy = -(up + (-hand.vy).clamp(0.0, h) * 0.3);
+            ball.rest = 0.3;
+            hand.glow = 1.0;
+
+            self.bounces += 1;
+            self.rally += 1;
+            self.best_rally = self.best_rally.max(self.rally);
+            let points = 10 * in_play.max(1);
+            self.score += points;
+            self.popups.add(ball.x, ball.y - ball_r - 50.0 * h / 900.0, format!("+{points}"), PAPER);
+            // A rising five-note scale, so a long rally plays a tune.
+            let step = (self.rally - 1) as usize;
+            let pitch = [0.0, 2.0, 4.0, 7.0, 9.0][step % 5] + 12.0 * ((step / 5) % 2) as f32 - 5.0;
+            out.play_at(Sfx::new(Wave::Sine, note(pitch - 5.0), note(pitch), 0.16, 0.3), ball.x, w);
+            out.play_at(Sfx::new(Wave::Noise, 900.0, 500.0, 0.04, 0.14), ball.x, w);
+        }
+
+        // Balls that reached the floor.
+        let mut dropped = Vec::new();
+        self.balls.retain(|ball| {
+            let gone = ball.y > h + ball_r * 2.0;
+            if gone {
+                dropped.push(ball.x);
+            }
+            !gone
+        });
+        for x in dropped {
+            self.lives = self.lives.saturating_sub(1);
+            self.rally = 0;
+            self.flash = 1.0;
+            self.popups.add(x.clamp(0.1 * w, 0.9 * w), h - 150.0 * h / 900.0, "DROPPED", 0xFF6B81);
+            out.play_at(Sfx::new(Wave::Triangle, 220.0, 70.0, 0.45, 0.35), x, w);
+        }
+        if self.lives == 0 {
+            self.balls.clear();
+            self.shell.finish(self.score, out);
+            return;
+        }
+
+        let wanted = 1 + MORE_BALLS_AFTER.iter().filter(|&&after| self.bounces >= after).count();
+        if self.balls.len() < wanted {
+            self.add_ball(w, h, out);
+        }
+        self.most_balls = self.most_balls.max(self.balls.iter().filter(|b| b.wait <= 0.0).count() as u32);
+    }
+
+    fn render(&self, g: &mut Shapes, input: &Input) {
+        let (w, h, u) = (g.w, g.h, g.unit());
+        match self.shell.phase {
+            Phase::Ready => {
+                let front = Front {
+                    title: "KEEP-UP",
+                    tagline: "BOUNCE THE BALLS OFF YOUR PALMS.",
+                    rules: "3 LIVES   MORE BALLS JOIN AS YOU GO   A DROPPED BALL COSTS A LIFE",
+                };
+                self.shell.draw_ready(g, input, &front);
+                for (i, (dx, dy)) in [(-170.0, 150.0), (0.0, 120.0), (170.0, 160.0)].into_iter().enumerate() {
+                    draw_ball(g, w / 2.0 + dx * u, dy * u, 52.0 * u, 0.4 * i as f32, i);
+                }
+            }
+            Phase::Playing => {
+                for ball in &self.balls {
+                    if ball.wait > 0.0 {
+                        // Where the next ball will drop in.
+                        let pulse = 0.5 + 0.5 * (ball.wait * 12.0).sin();
+                        let (main, _) = COLORS[ball.color % COLORS.len()];
+                        g.arc(ball.x, 70.0 * u, BALL_RADIUS * h, 5.0 * u, 1.0, rgb(main, 0.35 + 0.5 * pulse));
+                        g.line(ball.x - 16.0 * u, 62.0 * u, ball.x, 80.0 * u, 6.0 * u, rgb(main, 1.0));
+                        g.line(ball.x + 16.0 * u, 62.0 * u, ball.x, 80.0 * u, 6.0 * u, rgb(main, 1.0));
+                    } else {
+                        draw_ball(g, ball.x, ball.y, BALL_RADIUS * h, ball.turn, ball.color);
+                    }
+                }
+                for hand in &self.hands {
+                    let r = PAD_RADIUS * h;
+                    g.circle(hand.x, hand.y, r, rgb(CYAN, 0.16 + 0.3 * hand.glow));
+                    g.arc(hand.x, hand.y, r, 6.0 * u, 1.0, rgb(CYAN, 0.95));
+                    g.circle(hand.x, hand.y, 7.0 * u, rgb(PAPER, 1.0));
+                }
+                ui::hurt_flash(g, self.flash);
+                self.popups.draw(g);
+                self.shell.draw_score(g, self.score);
+                ui::hearts(g, self.lives, LIVES);
+                if self.rally >= 3 {
+                    g.text_centered(w / 2.0, 40.0 * u, 5.0 * u, &format!("RALLY {}", self.rally), rgb(AMBER, 1.0));
+                } else if input.cursors.is_empty() {
+                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
+                } else if self.bounces == 0 {
+                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "GET A PALM UNDER THE BALL", rgb(MUTED, 1.0));
+                }
+                ui::tracking_chip(g, input);
+                ui::chip(g, true, "ESC = LIBRARY", None);
+            }
+            Phase::Over { .. } => {
+                let stats = [
+                    ("BOUNCES", self.bounces.to_string(), PAPER),
+                    ("BEST RALLY", self.best_rally.to_string(), AMBER),
+                    ("MOST BALLS", self.most_balls.to_string(), PAPER),
+                ];
+                self.shell.draw_over(g, input, "KEEP-UP   ROUND OVER", self.score, stats);
+            }
+        }
+    }
+
+    fn camera_brightness(&self) -> f32 {
+        if self.shell.playing() { 0.6 } else { 0.2 }
+    }
+
+    fn pointer(&self) -> Pointer {
+        Pointer::Palm
+    }
+}
+
+/// A ball with a pale band round it. `turn` spins the band; `color` picks
+/// one of three colours.
+pub fn draw_ball(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32, color: usize) {
+    let (main, pale) = COLORS[color % COLORS.len()];
+    g.circle(x, y, r, rgb(main, 1.0));
+    g.ellipse(x, y, r * 0.96, r * 0.36, turn, rgb(pale, 1.0));
+    g.ellipse(x, y, r * 0.96, r * 0.12, turn, rgb(main, 1.0));
+    g.ellipse(x - r * 0.4, y - r * 0.52, r * 0.2, r * 0.1, -0.6, rgb(0xFFFFFF, 0.6));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sdk::Cursor;
+
+    const W: f32 = 1440.0;
+    const H: f32 = 900.0;
+    const DT: f32 = 1.0 / 120.0;
+
+    fn frame(cursors: Vec<Cursor>, confirm: bool) -> Input {
+        Input { now: 0.0, dt: DT, cursors, hands: Vec::new(), confirm, typed: None, fps: 120.0, latency_ms: 85.0 }
+    }
+
+    /// Starts a round and plays `seconds` of it. With `follow`, a palm stays
+    /// under the lowest ball.
+    fn play(game: &mut KeepUp, seconds: f32, follow: bool) {
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        for _ in 0..(seconds / DT) as usize {
+            let lowest = game.targets().into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
+            let cursors = match lowest {
+                Some((x, ..)) if follow => vec![Cursor { id: 1, x, y: H * 0.7 }],
+                _ => Vec::new(),
+            };
+            game.update(&frame(cursors, false), W, H, &mut Out::default());
+        }
+    }
+
+    #[test]
+    fn a_palm_under_the_ball_keeps_it_up_and_scores() {
+        let mut game = KeepUp::new(false, 7);
+        play(&mut game, 8.0, true);
+        let (bounces, best_rally, _, lives, score) = game.progress();
+        assert!(bounces >= 3, "only {bounces} bounces in 8 seconds");
+        assert_eq!(best_rally, bounces);
+        assert_eq!(lives, LIVES);
+        assert_eq!(score, bounces * 10);
+        assert!(game.shell.playing());
+    }
+
+    #[test]
+    fn with_no_hand_three_balls_drop_and_the_round_ends() {
+        let mut game = KeepUp::new(false, 7);
+        play(&mut game, 12.0, false);
+        let (bounces, _, _, lives, score) = game.progress();
+        assert_eq!((bounces, lives, score), (0, 0, 0));
+        assert!(matches!(game.shell.phase, Phase::Over { .. }));
+    }
+
+    #[test]
+    fn a_second_ball_joins_after_ten_bounces() {
+        let mut game = KeepUp::new(false, 7);
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
+        assert_eq!(game.balls.len(), 1);
+        game.bounces = MORE_BALLS_AFTER[0];
+        game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
+        assert_eq!(game.balls.len(), 2);
+    }
+
+    #[test]
+    fn a_bounce_always_sends_the_ball_upwards() {
+        let mut game = KeepUp::new(false, 7);
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
+        // A ball falling fast onto the edge of a palm.
+        let ball = &mut game.balls[0];
+        (ball.x, ball.y, ball.vx, ball.vy, ball.wait) = (700.0, 500.0, 0.0, 1200.0, 0.0);
+        let palm = Cursor { id: 1, x: 640.0, y: 560.0 };
+        game.update(&frame(vec![palm], false), W, H, &mut Out::default());
+        game.update(&frame(vec![palm], false), W, H, &mut Out::default());
+        let ball = &game.balls[0];
+        assert!(ball.vy < -900.0, "the ball left at {} px/s", ball.vy);
+        assert!(ball.vx > 0.0, "a ball on the right of the palm should leave to the right");
+    }
+}

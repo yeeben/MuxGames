@@ -8,7 +8,10 @@ mod audio;
 mod blade_rush;
 mod bubble_pop;
 mod capture;
+mod catch;
 mod clock;
+mod goalie;
+mod keep_up;
 mod library;
 mod render;
 mod sdk;
@@ -41,14 +44,15 @@ use tracker::Tracker;
 const USAGE: &str = "\
 motion-arcade [options]
   --windowed        run in a window (fullscreen is the default)
-  --game NAME       start in a game: blade-rush or bubble-pop
+  --game NAME       start in a game: blade-rush, bubble-pop, keep-up, catch
+                    or goalie
   --no-sound        run silently
   --seconds N       quit after N seconds
   --snapshots DIR   play scripted rounds of every game with no camera or
                     window, save pictures and sound to DIR, then quit
 
 Keys
-  1 and 2           pick a game, or a mode in Bubble Pop
+  1 to 5            pick a game (1 and 2 pick a mode in Bubble Pop)
   Return or Space   press the main button on screen
   M                 sound on or off
   P                 swap what the pointer follows: palm or index fingertip
@@ -79,7 +83,14 @@ impl Opts {
                     o.game = Some(match value("--game")?.as_str() {
                         "blade-rush" => Choice::BladeRush,
                         "bubble-pop" => Choice::BubblePop,
-                        other => return Err(format!("Unknown game {other}. Use blade-rush or bubble-pop.")),
+                        "keep-up" => Choice::KeepUp,
+                        "catch" => Choice::Catch,
+                        "goalie" => Choice::Goalie,
+                        other => {
+                            return Err(format!(
+                                "Unknown game {other}. Use blade-rush, bubble-pop, keep-up, catch or goalie."
+                            ));
+                        }
                     })
                 }
                 "--seconds" => o.seconds = Some(value("--seconds")?.parse().map_err(|_| "--seconds needs a number")?),
@@ -100,6 +111,9 @@ fn start_game(choice: Choice) -> Box<dyn Game> {
     match choice {
         Choice::BladeRush => Box::new(BladeRush::new(true, seed)),
         Choice::BubblePop => Box::new(BubblePop::new(true, seed)),
+        Choice::KeepUp => Box::new(keep_up::KeepUp::new(true, seed)),
+        Choice::Catch => Box::new(catch::Catch::new(true, seed)),
+        Choice::Goalie => Box::new(goalie::Goalie::new(true, seed)),
     }
 }
 

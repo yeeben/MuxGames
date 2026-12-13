@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, Input, Sfx, Wave, note};
+use crate::sdk::{DwellButton, Input, Out, Sfx, Wave, note};
 
 pub const CYAN: u32 = 0x3DD9FF;
 pub const AMBER: u32 = 0xFFB020;
@@ -191,4 +191,203 @@ pub fn sfx_round_over(new_best: bool) -> Vec<Sfx> {
 /// One second passing near the end of a round.
 pub fn sfx_tick() -> Sfx {
     Sfx::new(Wave::Sine, 880.0, 880.0, 0.06, 0.28)
+}
+
+/// Where a game is in its round.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Phase {
+    Ready,
+    Playing,
+    Over { previous_best: u32 },
+}
+
+/// The words on a game's start screen.
+pub struct Front<'a> {
+    pub title: &'a str,
+    pub tagline: &'a str,
+    pub rules: &'a str,
+}
+
+/// The start screen, results screen and saved scores that wrap a round. A
+/// game owns one, plays its round while `playing()`, and calls `finish` with
+/// the score when the round ends.
+pub struct Shell {
+    pub phase: Phase,
+    pub scores: Scores,
+    start: DwellButton,
+    again: DwellButton,
+    library: DwellButton,
+}
+
+impl Shell {
+    /// `name` picks the scores file. With `saved` false, scores stay in memory.
+    pub fn new(name: &str, saved: bool) -> Self {
+        Self {
+            phase: Phase::Ready,
+            scores: Scores::load(name, saved),
+            start: DwellButton::new(),
+            again: DwellButton::new(),
+            library: DwellButton::new(),
+        }
+    }
+
+    pub fn playing(&self) -> bool {
+        self.phase == Phase::Playing
+    }
+
+    /// Runs the start and results screens' buttons. Returns true on the frame
+    /// a round should begin; the phase is then already `Playing`.
+    pub fn menus(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) -> bool {
+        let u = h / 900.0;
+        let go = match self.phase {
+            Phase::Playing => return false,
+            Phase::Ready => {
+                self.start.place(w / 2.0 - 180.0 * u, 590.0 * u, 360.0 * u, 110.0 * u);
+                self.library.place(w / 2.0 - 140.0 * u, 760.0 * u, 280.0 * u, 84.0 * u);
+                self.start.update(input)
+            }
+            Phase::Over { .. } => {
+                place_results_buttons(&mut self.again, &mut self.library, w, h);
+                self.again.update(input)
+            }
+        };
+        if go || input.confirm {
+            self.phase = Phase::Playing;
+            out.sounds.extend(sfx_select());
+            return true;
+        }
+        if self.library.update(input) {
+            out.leave = true;
+            out.sounds.extend(sfx_select());
+        }
+        false
+    }
+
+    /// Ends the round: records the score and shows the results.
+    pub fn finish(&mut self, score: u32, out: &mut Out) {
+        let previous_best = self.scores.add(score);
+        out.sounds.extend(sfx_round_over(score > previous_best && score > 0));
+        self.phase = Phase::Over { previous_best };
+    }
+
+    /// For the test bots: the centre of the button that starts a round, while
+    /// a start or results screen is showing.
+    pub fn button(&self) -> Option<(f32, f32)> {
+        let b = match self.phase {
+            Phase::Ready => &self.start,
+            Phase::Over { .. } => &self.again,
+            Phase::Playing => return None,
+        };
+        Some((b.x + b.w / 2.0, b.y + b.h / 2.0))
+    }
+
+    /// The start screen. The game draws its own picture above the title
+    /// afterwards, around 150 design units from the top.
+    pub fn draw_ready(&self, g: &mut Shapes, input: &Input, front: &Front) {
+        let (w, h, u) = (g.w, g.h, g.unit());
+        g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.45));
+        let title_px = (16.0f32).min(1300.0 / (front.title.len() as f32 * 6.0)) * u;
+        g.text_centered(w / 2.0, 250.0 * u, title_px, front.title, rgb(PAPER, 1.0));
+        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, front.tagline, rgb(PAPER, 1.0));
+        g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, front.rules, rgb(MUTED, 1.0));
+        if let Some(best) = self.scores.best() {
+            g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
+        }
+        self.start.draw(g, "START", CYAN, INK);
+        let hint = if input.cursors.is_empty() {
+            ("NO HAND IN VIEW. RAISE A HAND, OR PRESS RETURN.", AMBER)
+        } else {
+            ("HOLD YOUR HAND ON START, OR PRESS RETURN", MUTED)
+        };
+        g.text_centered(w / 2.0, 716.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
+        self.library.draw_quiet(g, "LIBRARY");
+        input.cursors.iter().for_each(|c| crate::sdk::draw_pointer(g, c));
+    }
+
+    /// The results screen, if the round is over.
+    pub fn draw_over(&self, g: &mut Shapes, input: &Input, heading: &str, score: u32, stats: [(&str, String, u32); 3]) {
+        let Phase::Over { previous_best } = self.phase else { return };
+        draw_results(g, &Results { heading, score, previous_best, stats, top: self.scores.top() });
+        self.again.draw(g, "PLAY AGAIN", CYAN, INK);
+        self.library.draw_quiet(g, "LIBRARY");
+        input.cursors.iter().for_each(|c| crate::sdk::draw_pointer(g, c));
+    }
+
+    /// The score, top left, on a dark panel with the best score under it.
+    pub fn draw_score(&self, g: &mut Shapes, score: u32) {
+        let u = g.unit();
+        let text = score.to_string();
+        let width = Shapes::text_width(10.0 * u, &text).max(150.0 * u);
+        g.rrect(28.0 * u, 24.0 * u, width + 40.0 * u, 134.0 * u, 20.0 * u, rgb(PANEL, 0.72));
+        g.text(48.0 * u, 40.0 * u, 10.0 * u, &text, rgb(PAPER, 1.0));
+        let best = self.scores.best().map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
+        g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
+    }
+}
+
+/// The round's time left as a bar and a clock, top centre.
+pub fn timer_bar(g: &mut Shapes, time_left: f32, total: f32) {
+    let (w, u) = (g.w, g.unit());
+    let (bar_w, bar_h) = (500.0 * u, 14.0 * u);
+    let bar_x = w / 2.0 - bar_w / 2.0;
+    g.rrect(bar_x - 20.0 * u, 34.0 * u, bar_w + 40.0 * u, 78.0 * u, 20.0 * u, rgb(PANEL, 0.6));
+    g.rrect(bar_x, 52.0 * u, bar_w, bar_h, bar_h / 2.0, rgb(0xFFFFFF, 0.1));
+    let color = if time_left < 10.0 { 0xFF6B81 } else { CYAN };
+    let left = (time_left / total).clamp(0.0, 1.0);
+    g.rrect(bar_x, 52.0 * u, (bar_w * left).max(bar_h), bar_h, bar_h / 2.0, rgb(color, 1.0));
+    let seconds = time_left.ceil().max(0.0) as u32;
+    g.text_centered(w / 2.0, 80.0 * u, 3.0 * u, &format!("{}:{:02}", seconds / 60, seconds % 60), rgb(PAPER, 1.0));
+}
+
+/// Lives as hearts, top right. Lost ones are greyed out.
+pub fn hearts(g: &mut Shapes, lives: u32, of: u32) {
+    let (w, u) = (g.w, g.unit());
+    g.rrect(w - 70.0 * u - (of - 1) as f32 * 58.0 * u - 36.0 * u, 26.0 * u, of as f32 * 58.0 * u + 14.0 * u, 74.0 * u, 20.0 * u, rgb(PANEL, 0.6));
+    for i in 0..of {
+        let x = w - 70.0 * u - (of - 1 - i) as f32 * 58.0 * u;
+        let color = if i < lives { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
+        crate::blade_rush::art::heart(g, x, 62.0 * u, 26.0 * u, color);
+    }
+}
+
+/// Short messages that rise and fade where something happened, like "+10".
+#[derive(Default)]
+pub struct Popups {
+    list: Vec<(f32, f32, String, u32, f32)>,
+}
+
+impl Popups {
+    pub fn add(&mut self, x: f32, y: f32, text: impl Into<String>, color: u32) {
+        self.list.push((x, y, text.into(), color, 0.0));
+    }
+
+    pub fn clear(&mut self) {
+        self.list.clear();
+    }
+
+    pub fn update(&mut self, dt: f32, h: f32) {
+        for popup in &mut self.list {
+            popup.4 += dt;
+            popup.1 -= 55.0 * h / 900.0 * dt;
+        }
+        self.list.retain(|popup| popup.4 < 0.9);
+    }
+
+    pub fn draw(&self, g: &mut Shapes) {
+        let u = g.unit();
+        for (x, y, text, color, age) in &self.list {
+            let alpha = (0.9 - age).clamp(0.0, 0.3) / 0.3;
+            let px = 4.0 * u;
+            let width = Shapes::text_width(px, text) + 20.0 * u;
+            g.rrect(x - width / 2.0, y - 8.0 * u, width, 7.0 * px + 16.0 * u, 10.0 * u, rgb(PANEL, 0.7 * alpha));
+            g.text_centered(*x, *y, px, text, rgb(*color, alpha));
+        }
+    }
+}
+
+/// A red flash over the whole screen, for losing a life. `amount` fades from 1.
+pub fn hurt_flash(g: &mut Shapes, amount: f32) {
+    if amount > 0.0 {
+        g.rect(0.0, 0.0, g.w, g.h, rgb(0xFF3B3B, 0.14 * amount));
+    }
 }

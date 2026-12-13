@@ -1,9 +1,13 @@
 # Motion Arcade
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
-front of the built-in camera. It has two games: **Blade Rush**, where you slice
-fruit with fast fingertips, and **Bubble Pop**, where you pop bubbles with any
-part of a hand.
+front of the built-in camera. It has five games:
+
+- **Blade Rush:** sweep a hand through flying fruit to slice it.
+- **Bubble Pop:** pop rising bubbles with any part of a hand.
+- **Keep-up:** bounce balls off your palms and keep them in the air.
+- **Catch:** catch falling fruit in a basket that follows your palm.
+- **Goalie:** block shots at goal with both hands.
 
 ![The library screen](docs/0-library.png)
 
@@ -22,13 +26,14 @@ every option.
 Stand or sit so the camera can see your hands, about an arm's length or more
 from the screen.
 
-To choose anything on screen, hold a fingertip on it for 0.8 seconds (in Blade
-Rush, your palm). The keys
+To choose anything on screen, hold a fingertip on it for 0.8 seconds. In every
+game but Bubble Pop the pointer follows your palm, so there you hold your palm
+on it. The keys
 below do the same without a hand.
 
 | Key | What it does |
 | --- | --- |
-| 1 and 2 | Pick a game in the library, or a mode in Bubble Pop |
+| 1 to 5 | Pick a game in the library (1 and 2 pick a mode in Bubble Pop) |
 | Return or Space | Presses the main button on screen (start, play again) |
 | M | Sound on or off |
 | P | Swaps what the pointer follows: palm or index fingertip |
@@ -83,13 +88,60 @@ bubbles.
 The pictures on this page come from the scripted test rounds described below,
 so they show a plain background where the camera picture would be.
 
+## Keep-up
+
+A ball drops in from the top. Get a palm under it and it bounces back up; keep
+it off the floor. Both hands work.
+
+- Each bounce is worth 10 points for every ball in the air.
+- A second ball joins after 10 bounces and a third after 30.
+- A ball that reaches the floor costs one of your 3 lives.
+- Everything speeds up gradually, to 1.4 times the starting pace by 80 bounces.
+
+A bounce is not true physics: any touch sends the ball up at a set speed, and
+where it lands on your palm steers it left or right. That keeps the game
+playable even though the camera sees your hand slightly late.
+
+![Keep-up](docs/12-keep-up.png)
+
+## Catch
+
+Fruit falls from the top and a basket follows your palm. With two hands in
+view you get two baskets.
+
+- A round lasts 60 seconds. There are no lives, which suits young players.
+- Each fruit is worth 10 points, plus one more for every catch in a row without
+  a miss, up to 10 extra.
+- A gold coin is rare, falls faster and is worth 50.
+- A spike ball in the basket costs 20 points and ends the streak.
+
+![Catch](docs/15-catch.png)
+
+## Goalie
+
+You stand in goal. Balls are kicked from far away, and an amber ring shows where
+each one will arrive, closing in as the ball gets nearer. Have a palm on the
+ring when the ball gets there.
+
+- A save is worth 10 points, plus one more for every save in a row, up to 10
+  extra.
+- Shots start slow (1.7 seconds in the air) and get quicker, down to 0.75
+  seconds.
+- From the 8th shot on, two can come at once, one on each side of the goal.
+- Three goals let in ends the round.
+
+A hand that arrives up to a tenth of a second after the ball still saves it.
+
+![Goalie](docs/18-goalie.png)
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
 files. Sounds play on the frame the hit lands and sit left or right according to
 where on screen it happened. In Blade Rush each fruit has its own pitch and a
 combo plays a rising run of notes. In Bubble Pop each pop in a chain steps up a
-five-note scale, so a quick run of pops plays a tune.
+five-note scale, so a quick run of pops plays a tune, and a rally in Keep-up
+does the same. In Goalie a save's note climbs with your run of saves.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -132,7 +184,7 @@ to tune are at the top of
 cargo run --release -- --snapshots /tmp/arcade-shots
 ```
 
-This plays scripted rounds of both games with stand-in hands, with no window,
+This plays scripted rounds of every game with stand-in hands, with no window,
 camera or sound card. It saves pictures (BMP files) of each screen and a sound
 recording (WAV file) of each round, which you can listen to. It fails if a
 stand-in hand scores nothing, a round never ends, or a round's sound is silent
@@ -142,8 +194,9 @@ or clips.
 cargo test --release
 ```
 
-This runs the rules and tracking tests: gestures read from hand shapes, Bubble
-Pop's popping rules, the sound synthesiser, and the simulated noisy hand.
+This runs the rules and tracking tests: the rules of Bubble Pop, Keep-up, Catch
+and Goalie, gestures read from hand shapes, the sound synthesiser, and the
+simulated noisy hand.
 
 ## What is here
 
@@ -155,18 +208,22 @@ Pop's popping rules, the sound synthesiser, and the simulated noisy hand.
 | `src/render.rs` | Draws the camera picture, flat shapes and text on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `src/sdk.rs` | What a game sees: cursors, hands and keys in; shapes and sounds out |
-| `src/ui.rs` | Pieces the games share: results screen, saved scores, menu sounds |
+| `src/ui.rs` | Pieces the games share: start and results screens, saved scores, score and timer displays |
 | `src/library.rs` | The screen where you pick a game |
 | `src/blade_rush/` | Blade Rush's rules and fruit drawings |
 | `src/bubble_pop.rs` | Bubble Pop |
+| `src/keep_up.rs` | Keep-up |
+| `src/catch.rs` | Catch |
+| `src/goalie.rs` | Goalie |
 | `src/snapshots.rs` | The scripted test rounds |
 
 ## Not in this version
 
-- Two-player mode, in either game.
+- Two-player mode, in any game. Two people can share Keep-up, Catch or Goalie
+  with a hand each, but there is one score.
 - Popping bubbles with body movement rather than hands (the design document's
   motion grid). Bubbles react to fingertips and palms only.
 - Pausing when you step away, and an open palm as "back".
 - The framing check before a round.
-- Loading games as separate packages. Both games are built into the app, behind
+- Loading games as separate packages. All five games are built into the app, behind
   the same kind of interface the design document describes.

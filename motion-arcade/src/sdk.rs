@@ -256,3 +256,12 @@ pub fn draw_pointer(g: &mut Shapes, cursor: &Cursor) {
     g.arc(cursor.x, cursor.y, 20.0 * u, 4.0 * u, 1.0, rgb(0x3DD9FF, 1.0));
     g.circle(cursor.x, cursor.y, 7.0 * u, rgb(0xFFFFFF, 1.0));
 }
+
+/// Distance from point `p` to the stretch from `a` to `b`. Games use it to
+/// catch a fast hand that passes over something between two frames.
+pub fn distance_to_stretch(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length_squared = dx * dx + dy * dy;
+    let k = if length_squared > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length_squared).clamp(0.0, 1.0) } else { 0.0 };
+    (p.0 - a.0 - dx * k).hypot(p.1 - a.1 - dy * k)
+}
