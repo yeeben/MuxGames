@@ -95,6 +95,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcade"
+version = "0.1.0"
+dependencies = [
+ "arcade-sdk",
+]
+
+[[package]]
+name = "arcade-check"
+version = "0.1.0"
+dependencies = [
+ "arcade-sdk",
+ "blade-rush",
+ "bubble-pop",
+ "catch",
+ "goalie",
+ "keep-up",
+ "motion-arcade",
+]
+
+[[package]]
+name = "arcade-sdk"
+version = "0.1.0"
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -161,6 +185,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "blade-rush"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
+]
+
+[[package]]
 name = "block2"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -176,6 +207,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "bubble-pop"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
 ]
 
 [[package]]
@@ -234,6 +272,13 @@ dependencies = [
  "rustix 0.38.44",
  "wayland-backend",
  "wayland-client",
+]
+
+[[package]]
+name = "catch"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
 ]
 
 [[package]]
@@ -581,6 +626,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "goalie"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
+]
+
+[[package]]
 name = "gpu-allocator"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -722,6 +774,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "keep-up"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -844,10 +903,10 @@ dependencies = [
 
 [[package]]
 name = "motion-arcade"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "arcade-sdk",
  "block2 0.6.2",
- "bytemuck",
  "cpal",
  "dispatch2",
  "libc",

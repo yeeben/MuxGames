@@ -15,7 +15,7 @@
 //! lanes are simply the two halves of the screen, because that is also where
 //! each player's part of a game is drawn.
 
-use crate::sdk::{Cursor, HandPose};
+use arcade_sdk::{Cursor, HandPose};
 
 /// A hand under this share of its player's enrolled size is someone further back.
 const SMALLEST: f32 = 0.55;
@@ -73,7 +73,7 @@ impl Players {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sdk::Gesture;
+    use arcade_sdk::Gesture;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;

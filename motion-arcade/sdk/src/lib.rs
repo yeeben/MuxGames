@@ -1,8 +1,19 @@
-//! What a game sees of the host. A first cut of the design doc's `arcade-sdk`:
-//! a game reads cursors and draws shapes, and knows nothing about the camera,
-//! Vision or the GPU.
+//! What a game sees of the host: the design doc's `arcade-sdk`. A game reads
+//! cursors, hands and movement, draws shapes and asks for sounds. It knows
+//! nothing about the camera, Vision or the GPU.
+//!
+//! A game is a crate built as a dynamic library against this one, with one
+//! `export_game!` line (see `abi`) and a `manifest.toml` beside it (see
+//! `manifest`). `ui` has the screens and pieces the built-in games share,
+//! and `fruit` their fruit drawings.
 
-use crate::render::{Shapes, rgb};
+pub mod abi;
+pub mod fruit;
+pub mod manifest;
+mod shapes;
+pub mod ui;
+
+pub use shapes::{Shapes, Vertex, rgb};
 
 /// One hand's pointer, in screen pixels: its index fingertip or palm (the game
 /// chooses with `Game::pointer`), smoothed and predicted.
@@ -235,6 +246,17 @@ pub trait Game {
     fn wants_motion(&self) -> bool {
         false
     }
+    /// Everything needed to carry on from here, as bytes in a form of the
+    /// game's own. When the game's library changes on disk while it is
+    /// running, the host calls this, loads the new library, and hands the
+    /// bytes to the new game's `restore_state`. Leave it empty to start again
+    /// at the start screen instead.
+    fn save_state(&self) -> Vec<u8> {
+        Vec::new()
+    }
+    /// Picks up where `save_state` left off. The bytes may come from an
+    /// older build of the game, so anything unexpected should be ignored.
+    fn restore_state(&mut self, _state: &[u8]) {}
 }
 
 /// A small deterministic random number generator (xorshift), so a game needs no

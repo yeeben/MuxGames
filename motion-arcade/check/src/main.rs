@@ -1,22 +1,31 @@
-//! Plays scripted rounds of every game with stand-in hands and saves pictures
-//! and sound, with no window, camera or sound card. This is how the games'
-//! rules, drawing and sound are checked without a person in front of the Mac:
+//! Plays scripted rounds of every built-in game with stand-in hands and
+//! saves pictures and sound, with no window, camera or sound card. This is
+//! how the games' rules, drawing and sound are checked without a person in
+//! front of the Mac:
 //!
-//!   motion-arcade --snapshots DIR
+//!   arcade-check DIR
+//!
+//! The games are linked straight in here, so the stand-in hands can see where
+//! the fruit is. To check the packages the app really loads, add the folder
+//! they were packed into:
+//!
+//!   arcade-check DIR --packages target/games
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::audio::{Mixer, write_wav};
-use crate::blade_rush::{BladeRush, GRAVITY};
-use crate::bubble_pop::{BubblePop, Mode};
-use crate::catch::{Catch, What};
-use crate::framing::{Framing, Outcome};
-use crate::pause::{Pauser, Step};
-use crate::goalie::Goalie;
-use crate::keep_up::KeepUp;
-use crate::library::{Choice, Library};
-use crate::render::{Renderer, Shapes, rgb};
-use crate::sdk::{Cursor, Game, Gesture, HandPose, Input, Out, distance_to_stretch};
+use arcade_sdk::{Cursor, Game, Gesture, HandPose, Input, Out, Shapes, distance_to_stretch, rgb};
+use blade_rush::{BladeRush, GRAVITY};
+use bubble_pop::{BubblePop, Mode};
+use catch::{Catch, What};
+use goalie::Goalie;
+use keep_up::KeepUp;
+use motion_arcade::app::entries;
+use motion_arcade::audio::{Mixer, write_wav};
+use motion_arcade::framing::{Framing, Outcome};
+use motion_arcade::library::{Entry, Library};
+use motion_arcade::packages::{Packages, State};
+use motion_arcade::pause::{Pauser, Step};
+use motion_arcade::render::Renderer;
 
 const WIDTH: u32 = 1440;
 const HEIGHT: u32 = 900;
@@ -168,8 +177,8 @@ impl PopBot {
         let Some((x, y, _, tint)) = nearest else { return };
         if game.mode() == Mode::ColorMatch {
             self.gesture = match tint {
-                crate::bubble_pop::Tint::Blue => Gesture::Pinch,
-                crate::bubble_pop::Tint::Pink => Gesture::OpenPalm,
+                bubble_pop::Tint::Blue => Gesture::Pinch,
+                bubble_pop::Tint::Pink => Gesture::OpenPalm,
             };
         }
         let (dx, dy) = (x - self.x, y + 40.0 - self.y);
@@ -255,13 +264,32 @@ fn frame(now: f64, cursors: Vec<Cursor>, hands: Vec<HandPose>) -> Input {
     Input { now, dt: DT, cursors, hands, confirm: false, typed: None, fps: 120.0, latency_ms: 85.0, ..Default::default() }
 }
 
+/// The library's cards for the five built-in games, linked in.
+fn built_in_entries() -> Vec<Entry> {
+    let entry = |title: &str, tagline: &str, cover: fn(&mut Shapes, f32, f32, f32)| Entry {
+        title: title.into(),
+        tagline: tagline.into(),
+        scores: Vec::new(),
+        players: (1, 2),
+        cover: Some(Box::new(cover)),
+        problem: None,
+    };
+    vec![
+        entry("Blade Rush", "Sweep a hand through fruit", blade_rush::cover),
+        entry("Bubble Pop", "Pop bubbles with your hands", bubble_pop::cover),
+        entry("Keep-up", "Bounce balls off your palms", keep_up::cover),
+        entry("Catch", "Catch fruit in a basket", catch::cover),
+        entry("Goalie", "Block shots with both hands", goalie::cover),
+    ]
+}
+
 fn library(rec: &mut Recorder) -> Result<(), String> {
     println!("Library");
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
-    let mut library = Library::new(false);
+    let mut library = Library::new(built_in_entries(), false);
     library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
     // Rest a fingertip on the second game until it is chosen.
-    let (x, y) = library.card(Choice::BubblePop);
+    let (x, y) = library.card(1);
     let cursor = Cursor { player: 0, id: 1, x: x + 150.0, y: y - 100.0 };
     let mut now = 0.0;
     let mut chosen = None;
@@ -275,8 +303,8 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
         }
         now += DT as f64;
     }
-    if chosen != Some(Choice::BubblePop) {
-        return Err(format!("Resting a fingertip on Bubble Pop chose {chosen:?}."));
+    if chosen != Some(1) {
+        return Err(format!("Resting a fingertip on the second card, Bubble Pop, chose {chosen:?}."));
     }
     Ok(())
 }
@@ -874,7 +902,126 @@ fn host_screens(rec: &mut Recorder) -> Result<(), String> {
     Ok(())
 }
 
-pub fn run(dir: &Path) -> Result<(), String> {
+/// Copies a package folder's files.
+fn copy_package(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
+    for name in ["manifest.toml", "game.dylib"] {
+        std::fs::copy(from.join(name), to.join(name)).map_err(|e| format!("Could not copy {name} from {}: {e}", from.display()))?;
+    }
+    Ok(())
+}
+
+/// Loads every package in `folder` the way the app does and plays a little
+/// of each through its library. Then checks that packages the app must not
+/// run are caught: one for another SDK, one whose library is another game's,
+/// and one whose library is not a library.
+fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
+    println!("Packages in {}", folder.display());
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let found = Packages::new(vec![folder.to_path_buf()]);
+    if found.list.is_empty() {
+        return Err(format!("No packages in {}. Pack the games first:  arcade pack blade-rush", folder.display()));
+    }
+    for package in &found.list {
+        println!("  {}", package.describe());
+        let Some(loaded) = package.loaded() else {
+            return Err(format!("{} did not load.", package.dir.display()));
+        };
+        // The start screen, Return to begin, then two seconds of a round
+        // with a hand sweeping about, drawing every frame.
+        let mut game = loaded.create(false, 7);
+        let mut drawn = 0;
+        for step in 0..360 {
+            let now = step as f64 * DT as f64;
+            let (x, y) = (w * (0.5 + 0.4 * (now * 5.0).sin() as f32), h * (0.5 + 0.3 * (now * 7.0).cos() as f32));
+            let (cursor, pose) = open_hand(1, 0, x, y, 60.0);
+            let mut input = frame(now, vec![cursor], vec![pose]);
+            input.confirm = step == 60;
+            game.update(&input, w, h, &mut Out::default());
+            let mut shapes = Shapes::new(w, h);
+            game.render(&mut shapes, &input);
+            drawn += shapes.len();
+            if step == 61 && !game.in_play() {
+                return Err(format!("{}: Return on the start screen did not start a round.", package.id()));
+            }
+        }
+        if drawn == 0 {
+            return Err(format!("{}: the game drew nothing.", package.id()));
+        }
+        // What a hot reload does: a new game takes over the old one's state.
+        let mut fresh = loaded.create(false, 8);
+        fresh.restore_state(&game.save_state());
+        fresh.update(&frame(4.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
+    }
+
+    let mut library = Library::new(entries(&found), false);
+    let input = frame(0.0, Vec::new(), Vec::new());
+    library.update(&input, w, h, &mut Out::default());
+    rec.shoot("39-library-from-packages", 0x15181D, |g| library.render(g, &input, "ON"))?;
+
+    // Three packages that must be turned away, made from the first good one.
+    let good = &found.list[0];
+    let id = good.id().to_string();
+    let other = found.list.iter().find(|package| package.id() != id);
+    let bad = rec.dir.join("bad-packages");
+    let _ = std::fs::remove_dir_all(&bad);
+    let manifest = std::fs::read_to_string(good.dir.join("manifest.toml")).map_err(|e| format!("manifest.toml: {e}"))?;
+    let sdk_line = format!("sdk = \"{}\"", arcade_sdk::abi::VERSION);
+
+    let older = bad.join("a-older-sdk.mgame");
+    copy_package(&good.dir, &older)?;
+    std::fs::write(older.join("manifest.toml"), manifest.replace(&sdk_line, "sdk = \"0.0.1\"").replace(&format!("id = \"{id}\""), "id = \"older-sdk\"")).map_err(|e| e.to_string())?;
+
+    let garbage = bad.join("b-not-a-library.mgame");
+    copy_package(&good.dir, &garbage)?;
+    std::fs::write(garbage.join("manifest.toml"), manifest.replace(&format!("id = \"{id}\""), "id = \"not-a-library\"")).map_err(|e| e.to_string())?;
+    std::fs::write(garbage.join("game.dylib"), b"this is not a library").map_err(|e| e.to_string())?;
+
+    let unreadable = bad.join("c-no-manifest.mgame");
+    copy_package(&good.dir, &unreadable)?;
+    std::fs::write(unreadable.join("manifest.toml"), "name = Missing Quotes").map_err(|e| e.to_string())?;
+
+    if let Some(other) = other {
+        let swapped = bad.join("d-wrong-game.mgame");
+        copy_package(&good.dir, &swapped)?;
+        std::fs::copy(other.dir.join("game.dylib"), swapped.join("game.dylib")).map_err(|e| e.to_string())?;
+    }
+
+    let turned_away = Packages::new(vec![bad.clone()]);
+    for package in &turned_away.list {
+        println!("  {}", package.describe());
+    }
+    let state = |folder: &str| turned_away.list.iter().find(|package| package.dir.ends_with(folder)).map(|package| &package.state);
+    if !matches!(state("a-older-sdk.mgame"), Some(State::RebuildNeeded(_))) {
+        return Err("A package made for another SDK was not marked as needing a rebuild.".into());
+    }
+    for folder in ["b-not-a-library.mgame", "c-no-manifest.mgame"] {
+        if !matches!(state(folder), Some(State::Broken(_))) {
+            return Err(format!("{folder} was not marked as broken."));
+        }
+    }
+    if other.is_some() && !matches!(state("d-wrong-game.mgame"), Some(State::Broken(_))) {
+        return Err("A package holding another game's library was not marked as broken.".into());
+    }
+
+    // The library with good and bad packages together; picking a bad one explains it.
+    let mut both = Packages::new(vec![folder.to_path_buf(), bad.clone()]);
+    both.list.truncate(9);
+    let mut library = Library::new(entries(&both), false);
+    let Some(needs_rebuild) = both.list.iter().position(|package| matches!(package.state, State::RebuildNeeded(_))) else {
+        return Err("The package needing a rebuild is missing from the combined library.".into());
+    };
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.typed = char::from_digit(needs_rebuild as u32 + 1, 10);
+    if library.update(&input, w, h, &mut Out::default()).is_some() {
+        return Err("A package that needs rebuilding could be started.".into());
+    }
+    rec.shoot("40-library-rebuild-needed", 0x15181D, |g| library.render(g, &input, "ON"))?;
+    motion_arcade::packages::clean_up();
+    Ok(())
+}
+
+fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mut rec = Recorder {
         dir,
@@ -894,6 +1041,25 @@ pub fn run(dir: &Path) -> Result<(), String> {
     goalie(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
+    if let Some(folder) = packed {
+        packages(&mut rec, folder)?;
+    }
     println!("{} pictures and 6 sound files in {}", rec.pictures, dir.display());
     Ok(())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (dir, packed) = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [dir] => (PathBuf::from(dir), None),
+        [dir, "--packages", folder] => (PathBuf::from(dir), Some(PathBuf::from(folder))),
+        _ => {
+            eprintln!("arcade-check DIR [--packages FOLDER]\n  Plays scripted rounds of the built-in games and saves pictures and sound to DIR.\n  With --packages, also loads and tries every game package in FOLDER.");
+            std::process::exit(2);
+        }
+    };
+    if let Err(e) = run(&dir, packed.as_deref()) {
+        eprintln!("Check failed: {e}");
+        std::process::exit(1);
+    }
 }

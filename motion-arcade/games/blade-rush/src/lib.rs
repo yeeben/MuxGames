@@ -3,14 +3,13 @@
 //! camera holds on to better than a fingertip when a hand moves fast. 60 seconds, three lives, combos for three or
 //! more fruit in one swipe. Slicing a spiky ball costs a life.
 
-pub mod art;
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, Game, Input, Out, Pointer, Rng, Sfx, Wave, draw_pointer, note};
-use crate::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Scores};
-use art::Kind;
+use arcade_sdk::{Shapes, rgb};
+use arcade_sdk::{DwellButton, Game, Input, Out, Pointer, Rng, Sfx, Wave, draw_pointer, note};
+use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Scores};
+use arcade_sdk::fruit::{self as art, Kind};
 
 const ROUND_SECONDS: f32 = 60.0;
 const LIVES: u32 = 3;
@@ -798,10 +797,19 @@ impl Game for BladeRush {
     }
 }
 
+arcade_sdk::export_game!(blade_rush, BladeRush, cover);
+
+/// The picture on this game's library card.
+pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
+    for (kind, dx, tilt) in [(Kind::Apple, -110.0, 0.2), (Kind::Watermelon, 0.0, -0.1), (Kind::Orange, 110.0, 0.15)] {
+        art::draw(g, kind, cx + dx * u, cy, kind.radius() * 900.0 * u * 0.72, tilt, false);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sdk::Cursor;
+    use arcade_sdk::Cursor;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;

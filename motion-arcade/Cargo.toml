@@ -1,13 +1,19 @@
+[workspace]
+members = ["sdk", "games/*", "check", "cli"]
+resolver = "3"
+
+# The host: the app itself. The games are not linked into it; it loads them
+# from packages when it starts.
 [package]
 name = "motion-arcade"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.87"
 publish = false
 
 [dependencies]
+arcade-sdk = { path = "sdk" }
 block2 = "0.6.2"
-bytemuck = { version = "1.25.2", features = ["derive"] }
 cpal = "0.18.2"
 dispatch2 = "0.3.1"
 libc = "0.2.191"

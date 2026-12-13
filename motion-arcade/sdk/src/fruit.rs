@@ -3,7 +3,7 @@
 //! Each fruit is described in its own space: the origin is its centre, 1.0 is
 //! its radius, y points down. The colours match the SVGs in mockups/assets/fruit.
 
-use crate::render::{Shapes, rgb};
+use crate::{Shapes, rgb};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {

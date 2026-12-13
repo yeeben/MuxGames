@@ -1,7 +1,7 @@
 # Motion Arcade
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
-front of the built-in camera. It has five games:
+front of the built-in camera, alone or two at a time. It comes with five games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it.
 - **Bubble Pop:** pop rising bubbles with any part of a hand.
@@ -10,6 +10,10 @@ front of the built-in camera. It has five games:
 - **Goalie:** block shots at goal with both hands.
 
 ![The library screen](docs/0-library.png)
+
+Each game is a separate package that the app loads when it starts. You can
+write another and install it without rebuilding the app: see
+[Games are packages](#games-are-packages).
 
 ## Run it
 
@@ -21,7 +25,8 @@ You need a Mac with Apple Silicon and Rust 1.87 or newer.
 
 The first run asks for camera access. The app runs fullscreen and opens on the
 library. `./run.sh --windowed` runs it in a window, and `./run.sh --help` lists
-every option.
+every option. The script builds the app and the games, and puts the games
+inside the app as packages.
 
 Stand or sit so the camera can see your hands, about an arm's length or more
 from the screen.
@@ -33,17 +38,74 @@ below do the same without a hand.
 
 | Key | What it does |
 | --- | --- |
-| 1 to 5 | Pick a game in the library (1 and 2 pick a mode in Bubble Pop) |
-| Return or Space | Presses the main button on screen (start, play again) |
+| 1 to 9 | Pick a game in the library (1 and 2 pick the number of players at the framing check, and a mode in Bubble Pop) |
+| Return or Space | Presses the main button on screen (start, play again, resume); skips the framing check |
 | M | Sound on or off |
 | P | Swaps what the pointer follows: palm or index fingertip |
 | `-` and `=` | Less or more smoothing of hand movement |
 | `[` and `]` | Less or more prediction of hand movement |
 | `` ` `` | Shows tracking and sound numbers |
 | C | Camera picture on or off |
-| Esc | Back to the library; from the library, quit |
+| Esc | Back one step: pauses a round, leaves a game or the framing check; from the library, quits |
 
 Scores are kept in `~/Library/Application Support/MotionArcade/`.
+
+## Before a round: the framing check
+
+Picking a game opens a check that the camera can see you. Raise both hands
+inside the dashed area. A checklist says what is missing: hands in view, the
+right distance from the camera, enough light. When everything is ticked a
+3-second count starts the game. Return skips the check.
+
+If the game takes two players, choose 1 or 2 here, by holding a hand on the
+button or pressing the key. With 2, player 1 stands on the left and player 2
+on the right, and each raises both hands in their own half.
+
+The check also notes how big each player's hands look to the camera. During
+the game, hands that look much smaller are taken to be someone standing
+further back and are ignored, and each player keeps their two nearest hands.
+The camera follows up to six hands so that bystanders cannot crowd the
+players out.
+
+![The framing check counting down for two players, with a bystander ignored](docs/21-framing-counting.png)
+
+## Pausing and going back
+
+- **Step away and the round pauses.** When a player's hands have been out of
+  view for 2 seconds the round stops, and says who it is waiting for. It counts
+  back in from 2 seconds when the hands return.
+- **An open palm means "back".** Hold an open palm still for 1 second. On a
+  game's start or results screen it goes back to the library. During a round it
+  pauses, except in the games you play with open palms (Keep-up, Catch, Goalie,
+  and Bubble Pop's Color match), where it would go off by accident. A ring fills
+  while you hold, so you can see it coming.
+- **Esc does the same** from the keyboard. On the pause screen, hold a hand on
+  RESUME or LIBRARY, or press Return to resume or Esc to leave.
+
+![The pause screen](docs/23-paused-menu.png)
+
+## Two players
+
+Every built-in game has a two-player round. Each player has half of the screen
+and their own score, and whatever the game throws at one half it throws at the
+other as a mirror image, so both get the same round. The results screen names
+the winner. Two-player scores are not added to the top-five lists.
+
+- **Blade Rush:** each slices on their own half. There are no lives; a spike
+  ball costs 30 points instead. Each blade's trail is its player's colour.
+- **Bubble Pop:** player 1 pops blue bubbles on the left, player 2 pink ones on
+  the right.
+- **Keep-up:** a wall down the middle. Each has their own balls and 3 lives,
+  and the round runs until both are out.
+- **Catch:** the same fruit, coins and spikes fall on both halves.
+- **Goalie:** each guards half of the goal and has 3 lives.
+
+A hand only counts on its own player's half.
+
+![Blade Rush with two players](docs/25-blade-rush-2p.png)
+![Two-player results](docs/26-blade-rush-2p-results.png)
+![Keep-up with two players](docs/31-keep-up-2p.png)
+![Goalie with two players](docs/37-goalie-2p.png)
 
 ## Blade Rush
 
@@ -81,6 +143,12 @@ bubbles.
 - **Color match:** a pinch (thumb and index fingertips together) pops blue
   bubbles, and an open palm pops pink ones. The wrong gesture makes a bubble
   shiver and stay. Each hand shows the gesture the game reads from it.
+- **Any movement pops bubbles** in Zen and in two-player rounds, not only
+  tracked hands: wave an arm through a cluster and they all go. The app splits
+  the camera picture into a 64 by 36 grid and measures how much each cell is
+  changing; a bubble pops when the cells under it are changing enough. Color
+  match leaves this out, because movement has no gesture. Press `` ` `` to see
+  the grid.
 
 ![Bubble Pop, Zen](docs/8-bubble-pop-zen.png)
 ![Bubble Pop, Color match](docs/9-bubble-pop-color-match.png)
@@ -175,55 +243,191 @@ These are first guesses. Press `` ` `` while playing to see the current
 settings. `cargo test --release -- --nocapture` runs a simulated noisy hand
 through the tracker and prints how jumpy and how late the cursor is. The numbers
 to tune are at the top of
-[src/blade_rush/mod.rs](src/blade_rush/mod.rs) and
+[games/blade-rush/src/lib.rs](games/blade-rush/src/lib.rs) and
 [src/tracker.rs](src/tracker.rs).
+
+## Games are packages
+
+The app has no games built into it. Each game is a package: a folder ending in
+`.mgame` that holds the game as a library and a short description of it.
+
+```text
+blade-rush.mgame/
+    manifest.toml    its name, how many can play, what it needs
+    game.dylib       the game, built against the SDK in sdk/
+    assets/          anything else it ships (optional)
+```
+
+```toml
+id = "blade-rush"
+name = "Blade Rush"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Sweep a hand through fruit"
+players = { min = 1, max = 2 }
+scores = ["blade-rush"]
+
+[tracking]
+hands = true
+motion_grid = false
+
+[display]
+camera_layer = "dim"
+```
+
+The app looks for packages in three places, in this order:
+
+1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the five
+   built-in games;
+2. `~/Library/Application Support/MotionArcade/games`, where you install your
+   own;
+3. any folder given with `--games DIR`.
+
+A package found later replaces an earlier one with the same id. The app looks
+again about once a second, so a game installed while it is running shows up in
+the library by itself. `./run.sh --list` says what it found.
+
+A package's code runs with everything the app is allowed to do, the camera
+included. Only install games you trust.
+
+### Rebuild needed
+
+The app and a game pass data straight to each other, which only works when both
+were built from the same SDK by the same compiler. Each game library carries a
+fingerprint: the SDK's version, the compiler's version and a hash of the SDK's
+source. The app reads it before running anything else in the library. If it
+differs from the app's own, the game's card says REBUILD NEEDED, picking it
+explains why, and it cannot be started. Rebuild the game with `arcade install`
+to fix it.
+
+![A library with packages that cannot be played](docs/40-library-rebuild-needed.png)
+
+### Making a game
+
+The `arcade` tool makes, builds and installs games. `run.sh` builds it at
+`target/release/arcade`.
+
+```bash
+target/release/arcade new dot-tap
+```
+
+```bash
+target/release/arcade dev dot-tap
+```
+
+The first command makes `games/dot-tap`: a small working game (touch each dot
+as it appears) with its manifest. The second builds it, installs its package
+where the app looks, then rebuilds and reinstalls whenever you save a change.
+If the app is running the game, it swaps to the new build where it stands. A
+game that implements `save_state` and `restore_state`, as the template does,
+carries on mid-round with its score.
+
+| Command | What it does |
+| --- | --- |
+| `arcade new NAME` | Starts a new game from the template in `games/NAME`, or in `--dir DIR` |
+| `arcade pack GAME` | Builds a game and writes its package to `target/games`, or to `--to DIR` |
+| `arcade install GAME` | Builds a game and puts its package in `~/Library/Application Support/MotionArcade/games`, or in `--to DIR` |
+| `arcade dev GAME` | Installs, then rebuilds and reinstalls on every change |
+
+`GAME` is the game's folder, or the name of one in `games/`. To remove an
+installed game, delete its `.mgame` folder.
+
+A game is one type that implements the SDK's `Game` trait, a function that
+draws the picture for its library card, and one line that exports both:
+
+```rust
+arcade_sdk::export_game!(dot_tap, DotTap, cover);
+```
+
+[sdk/src/lib.rs](sdk/src/lib.rs) is the whole interface: what a game is given
+each frame (pointers, hands, the motion grid, the number of players) and what
+it can ask for (shapes, text, sounds). `sdk/src/ui.rs` has the start and
+results screens, saved scores and the two-player displays the built-in games
+share.
 
 ## Checking it without a camera
 
 ```bash
-cargo run --release -- --snapshots /tmp/arcade-shots
+cargo run --release -p arcade-check -- runs/check --packages target/games
 ```
 
 This plays scripted rounds of every game with stand-in hands, with no window,
-camera or sound card. It saves pictures (BMP files) of each screen and a sound
+camera or sound card: one-player rounds, two-player rounds, the framing check
+and the pause screens. It saves pictures (BMP files) of each screen and a sound
 recording (WAV file) of each round, which you can listen to. It fails if a
-stand-in hand scores nothing, a round never ends, or a round's sound is silent
-or clips.
+stand-in hand scores nothing, a round never ends, a round's sound is silent or
+clips, the framing check enrols the wrong players, or the quicker of two
+scripted players does not win.
+
+With `--packages` it also loads every package in that folder the way the app
+does and plays a little of each through its library. Then it checks that
+packages the app must not run are turned away: one made for another SDK, one
+holding another game's library, one whose library is not a library, and one
+with an unreadable manifest. Pack the games first with
+`target/release/arcade pack blade-rush`, and so on.
 
 ```bash
-cargo test --release
+cargo test --release --workspace
 ```
 
-This runs the rules and tracking tests: the rules of Bubble Pop, Keep-up, Catch
-and Goalie, gestures read from hand shapes, the sound synthesiser, and the
-simulated noisy hand.
+This runs the unit tests: each game's rules for one and two players, the pause
+and framing rules, telling players from bystanders, the motion grid, the
+manifest reader, the library screen, gestures read from hand shapes, the sound
+synthesiser, and the simulated noisy hand.
 
 ## What is here
 
-| File | What it does |
+| Folder or file | What it does |
 | --- | --- |
-| `src/main.rs` | The host: window, frame loop, keys, switching between screens |
+| `src/` | The app (the host). It has no games in it |
+| `src/app.rs` | Window, frame loop, keys, switching between screens, hot reload |
+| `src/packages.rs` | Finds game packages, checks their fingerprints, loads them |
+| `src/library.rs` | The screen where you pick a game |
+| `src/framing.rs` | The framing check before a round |
+| `src/pause.rs` | Pausing when players step away; open palm and Esc as "back" |
+| `src/players.rs` | Which hands belong to which player, and which to ignore |
+| `src/motion.rs` | The motion grid |
 | `src/capture.rs` | Camera and Apple Vision hand tracking (from the M0 spike) |
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; reads gestures |
-| `src/render.rs` | Draws the camera picture, flat shapes and text on the GPU |
+| `src/render.rs` | Draws the camera picture and a game's shapes on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
-| `src/sdk.rs` | What a game sees: cursors, hands and keys in; shapes and sounds out |
-| `src/ui.rs` | Pieces the games share: start and results screens, saved scores, score and timer displays |
-| `src/library.rs` | The screen where you pick a game |
-| `src/blade_rush/` | Blade Rush's rules and fruit drawings |
-| `src/bubble_pop.rs` | Bubble Pop |
-| `src/keep_up.rs` | Keep-up |
-| `src/catch.rs` | Catch |
-| `src/goalie.rs` | Goalie |
-| `src/snapshots.rs` | The scripted test rounds |
+| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, the fruit drawings, the manifest reader and the export line |
+| `games/` | The five built-in games, one crate each, with their manifests |
+| `cli/` | The `arcade` tool and the template for a new game |
+| `check/` | `arcade-check`, the scripted test rounds |
 
-## Not in this version
+## Not tried with real hands
 
-- Two-player mode, in any game. Two people can share Keep-up, Catch or Goalie
-  with a hand each, but there is one score.
-- Popping bubbles with body movement rather than hands (the design document's
-  motion grid). Bubbles react to fingertips and palms only.
-- Pausing when you step away, and an open palm as "back".
-- The framing check before a round.
-- Loading games as separate packages. All five games are built into the app, behind
-  the same kind of interface the design document describes.
+Everything on this page was checked by unit tests, by scripted rounds with
+stand-in hands, and by running the real app with nobody in front of the camera
+(it starts every game from its package and drops no frames). None of it has
+been played by a person yet. In particular:
+
+- The framing check's limits for "too near", "too far" and "too dark" are
+  guesses.
+- So is how much movement pops a bubble, and how much smaller a bystander's
+  hand must look to be ignored.
+- An open palm held still for a second on a game's start screen goes back to
+  the library. The palm-pointer games invite an open hand, so this may go off
+  by accident.
+- Nobody has listened to the sounds.
+
+## Where it differs from the design document
+
+- The motion grid is worked out on the CPU from the camera picture, not in a
+  GPU pass.
+- A game's library card picture is drawn by the game's own code. There is no
+  `cover.png`.
+- The manifest is read by a small reader of its own that understands only the
+  parts of TOML shown above.
+- The fingerprint includes a hash of the SDK's source as well as its version
+  and the compiler's, so any change to the SDK means rebuilding the games.
+  `run.sh` does that for the built-in ones.
+- A game's code decides how bright the camera picture is behind it from moment
+  to moment. Of the manifest's `camera_layer` values only `"off"` changes
+  anything. `hands` is read and not used: every game gets hand tracking.
+- At most two players are enrolled.
+- When a game is hot-reloaded, the old build stays in memory until the app
+  quits.
+- A crash inside a game ends the app.
+- `arcade` has no command to list or remove installed games.

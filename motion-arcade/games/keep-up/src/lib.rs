@@ -5,9 +5,9 @@
 //! up at a set speed, steered by where on the palm it landed, so the game
 //! stays playable with a camera that sees the hand a tenth of a second late.
 
-use crate::render::{Shapes, rgb};
-use crate::sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch, note};
-use crate::ui::{self, AMBER, CYAN, Front, MUTED, PAPER, Phase, Popups, Shell};
+use arcade_sdk::{Shapes, rgb};
+use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch, note};
+use arcade_sdk::ui::{self, AMBER, CYAN, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
 const GRAVITY: f32 = 1.5;
@@ -412,10 +412,19 @@ pub fn draw_ball(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32, color: usize
     g.ellipse(x - r * 0.4, y - r * 0.52, r * 0.2, r * 0.1, -0.6, rgb(0xFFFFFF, 0.6));
 }
 
+arcade_sdk::export_game!(keep_up, KeepUp, cover);
+
+/// The picture on this game's library card.
+pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
+    for (n, (dx, dy)) in [(-100.0, 10.0), (0.0, -8.0), (100.0, 14.0)].into_iter().enumerate() {
+        draw_ball(g, cx + dx * u, cy + dy * u, 40.0 * u, 0.4 * n as f32, n);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sdk::Cursor;
+    use arcade_sdk::Cursor;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;

@@ -1,0 +1,12 @@
+[package]
+name = "__ID__"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+# A dynamic library for Motion Arcade to load.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arcade-sdk = { path = "__SDK_PATH__" }

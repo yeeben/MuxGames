@@ -2,10 +2,10 @@
 //! that follows your palm. Spike balls fall too; keep the basket away from
 //! those. There are no lives, so it suits young players.
 
-use crate::blade_rush::art::{self, Kind};
-use crate::render::{Shapes, rgb};
-use crate::sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
-use crate::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
+use arcade_sdk::fruit::{self as art, Kind};
+use arcade_sdk::{Shapes, rgb};
+use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
+use arcade_sdk::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
 const ROUND_SECONDS: f32 = 60.0;
@@ -380,10 +380,21 @@ fn draw_coin(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32) {
     g.ellipse(x - r * 0.25 * squash, y - r * 0.2, r * 0.12 * squash, r * 0.34, 0.0, rgb(0xFFF6D6, 0.9));
 }
 
+arcade_sdk::export_game!(catch, Catch, cover);
+
+/// The picture on this game's library card.
+pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
+    let size = |kind: Kind| kind.radius() * 900.0 * u * 0.6;
+    art::draw(g, Kind::Lemon, cx - 96.0 * u, cy - 14.0 * u, size(Kind::Lemon), -0.2, false);
+    art::draw(g, Kind::Apple, cx, cy - 34.0 * u, size(Kind::Apple), 0.2, false);
+    art::draw(g, Kind::Pear, cx + 100.0 * u, cy - 4.0 * u, size(Kind::Pear), 0.2, false);
+    draw_basket(g, cx, cy, 56.0 * u, 0.0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sdk::Cursor;
+    use arcade_sdk::Cursor;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;

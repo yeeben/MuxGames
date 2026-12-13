@@ -1,0 +1,16 @@
+[package]
+name = "arcade-check"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+description = "Plays scripted rounds of every built-in game with stand-in hands, and tries out built packages, with no camera or window."
+
+[dependencies]
+arcade-sdk = { path = "../sdk" }
+motion-arcade = { path = ".." }
+blade-rush = { path = "../games/blade-rush" }
+bubble-pop = { path = "../games/bubble-pop" }
+keep-up = { path = "../games/keep-up" }
+catch = { path = "../games/catch" }
+goalie = { path = "../games/goalie" }

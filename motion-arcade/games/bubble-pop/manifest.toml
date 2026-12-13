@@ -1,0 +1,14 @@
+id = "bubble-pop"
+name = "Bubble Pop"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Pop bubbles with your hands"
+players = { min = 1, max = 2 }
+scores = ["bubble-pop-zen", "bubble-pop-color-match"]
+
+[tracking]
+hands = true
+motion_grid = true
+
+[display]
+camera_layer = "full"

@@ -8,9 +8,9 @@
 //! The host runs this around whichever game is loaded, so no game has to
 //! handle pausing itself.
 
-use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, Gesture, Input, Out, draw_pointer};
-use crate::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, PLAYER_COLORS};
+use arcade_sdk::{Shapes, rgb};
+use arcade_sdk::{DwellButton, Gesture, Input, Out, draw_pointer};
+use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, PLAYER_COLORS};
 
 /// A round pauses when a player's hands have been gone this long.
 pub const AWAY_SECONDS: f32 = 2.0;
@@ -67,7 +67,7 @@ impl PalmHold {
 
     /// True on the frame a hold completes.
     fn update(&mut self, input: &Input, h: f32) -> bool {
-        let open = |hand: &&crate::sdk::HandPose| hand.gesture == Gesture::OpenPalm;
+        let open = |hand: &&arcade_sdk::HandPose| hand.gesture == Gesture::OpenPalm;
         let palm = input.hands.iter().filter(open).find(|hand| Some(hand.id) == self.hand).or(input.hands.iter().find(open));
         let Some(palm) = palm else {
             self.gone += input.dt;
@@ -265,7 +265,7 @@ impl Pauser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sdk::{Cursor, HandPose};
+    use arcade_sdk::{Cursor, HandPose};
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;

@@ -1,0 +1,14 @@
+id = "goalie"
+name = "Goalie"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Block shots with both hands"
+players = { min = 1, max = 2 }
+scores = ["goalie"]
+
+[tracking]
+hands = true
+motion_grid = false
+
+[display]
+camera_layer = "dim"

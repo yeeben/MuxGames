@@ -6,23 +6,12 @@
 
 use std::sync::Arc;
 
-use bytemuck::{Pod, Zeroable};
 use winit::window::Window;
+
+use arcade_sdk::{Shapes, Vertex};
 
 use crate::capture::CamFrame;
 
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-pub struct Vertex {
-    pos: [f32; 2],
-    uv: [f32; 2],
-    color: [f32; 4],
-    /// Two clip lines, each (nx, ny, d): a pixel p is kept where n.p + d >= 0.
-    clip_a: [f32; 3],
-    clip_b: [f32; 3],
-}
-
-const NO_CLIP: [f32; 3] = [0.0, 0.0, 1.0e6];
 const MAX_VERTS: usize = 160_000;
 const CAM_VERTS: u32 = 6;
 
@@ -75,15 +64,6 @@ fn fs_cam(i: VOut) -> @location(0) vec4f {
 }
 "#;
 
-/// An sRGB hex colour as linear RGBA.
-pub fn rgb(hex: u32, alpha: f32) -> [f32; 4] {
-    let channel = |shift: u32| {
-        let c = ((hex >> shift) & 0xff) as f32 / 255.0;
-        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-    };
-    [channel(16), channel(8), channel(0), alpha]
-}
-
 /// Where the mirrored camera image sits on screen, in pixels. The image fills
 /// the screen and is cropped where the aspect ratios differ.
 #[derive(Clone, Copy)]
@@ -104,154 +84,6 @@ impl CamRect {
     /// A Vision point (0..1, origin bottom-left, unmirrored) to mirrored screen pixels.
     pub fn to_screen(&self, x: f32, y: f32) -> (f32, f32) {
         (self.x + (1.0 - x) * self.w, self.y + (1.0 - y) * self.h)
-    }
-}
-
-/// Collects one frame's shapes. Coordinates are screen pixels, origin top-left.
-pub struct Shapes {
-    verts: Vec<Vertex>,
-    pub w: f32,
-    pub h: f32,
-    clip_a: [f32; 3],
-    clip_b: [f32; 3],
-}
-
-impl Shapes {
-    pub fn new(w: f32, h: f32) -> Self {
-        Self { verts: Vec::with_capacity(16384), w, h, clip_a: NO_CLIP, clip_b: NO_CLIP }
-    }
-
-    /// One design unit in pixels. The mockups are drawn 900 px tall.
-    pub fn unit(&self) -> f32 {
-        self.h / 900.0
-    }
-
-    /// Keeps only what lies on the `(nx, ny)` side of the line through `(x, y)`.
-    /// `slot` 0 and 1 are independent; both apply until cleared.
-    pub fn set_clip(&mut self, slot: usize, x: f32, y: f32, nx: f32, ny: f32) {
-        let line = [nx, ny, -(nx * x + ny * y)];
-        if slot == 0 { self.clip_a = line } else { self.clip_b = line }
-    }
-
-    pub fn clear_clip(&mut self, slot: usize) {
-        if slot == 0 { self.clip_a = NO_CLIP } else { self.clip_b = NO_CLIP }
-    }
-
-    fn ndc(&self, x: f32, y: f32) -> [f32; 2] {
-        [x / self.w * 2.0 - 1.0, 1.0 - y / self.h * 2.0]
-    }
-
-    /// A box centred on `(cx, cy)` with half-sizes `(hw, hh)`, turned by `rot` radians.
-    fn oriented(&mut self, cx: f32, cy: f32, hw: f32, hh: f32, rot: f32, uv: [[f32; 2]; 4], color: [f32; 4]) {
-        let (sin, cos) = rot.sin_cos();
-        let corner = |dx: f32, dy: f32| self.ndc(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
-        let corners = [corner(-hw, -hh), corner(hw, -hh), corner(-hw, hh), corner(hw, hh)];
-        for i in [0, 1, 2, 2, 1, 3] {
-            self.verts.push(Vertex {
-                pos: corners[i],
-                uv: uv[i],
-                color,
-                clip_a: self.clip_a,
-                clip_b: self.clip_b,
-            });
-        }
-    }
-
-    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
-        self.oriented(x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0, 0.0, [[0.0; 2]; 4], color);
-    }
-
-    /// A rectangle given by its centre and half-sizes, turned by `rot` radians.
-    pub fn bar(&mut self, cx: f32, cy: f32, hw: f32, hh: f32, rot: f32, color: [f32; 4]) {
-        self.oriented(cx, cy, hw, hh, rot, [[0.0; 2]; 4], color);
-    }
-
-    pub fn ellipse(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, rot: f32, color: [f32; 4]) {
-        let uv = [[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
-        self.oriented(cx, cy, rx, ry, rot, uv, color);
-    }
-
-    pub fn circle(&mut self, cx: f32, cy: f32, r: f32, color: [f32; 4]) {
-        self.ellipse(cx, cy, r, r, 0.0, color);
-    }
-
-    /// A straight stroke with round ends.
-    pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, color: [f32; 4]) {
-        let (dx, dy) = (x1 - x0, y1 - y0);
-        let len = dx.hypot(dy);
-        if len > 0.01 {
-            self.bar((x0 + x1) / 2.0, (y0 + y1) / 2.0, len / 2.0, width / 2.0, dy.atan2(dx), color);
-        }
-        self.circle(x1, y1, width / 2.0, color);
-    }
-
-    /// Part of a ring, from the top clockwise. `fraction` 1.0 is the whole ring.
-    pub fn arc(&mut self, cx: f32, cy: f32, r: f32, width: f32, fraction: f32, color: [f32; 4]) {
-        let steps = (48.0 * fraction.clamp(0.0, 1.0)).ceil() as usize;
-        let point = |i: usize| {
-            let a = (i as f32 / 48.0).min(fraction) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-            (cx + r * a.cos(), cy + r * a.sin())
-        };
-        for i in 0..steps {
-            let (a, b) = (point(i), point(i + 1));
-            self.line(a.0, a.1, b.0, b.1, width, color);
-        }
-    }
-
-    /// A rectangle with round corners. The pieces do not overlap, so it can be see-through.
-    pub fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, color: [f32; 4]) {
-        let r = r.min(w / 2.0).min(h / 2.0);
-        let saved = (self.clip_a, self.clip_b);
-        self.rect(x + r, y, w - 2.0 * r, h, color);
-        self.rect(x, y + r, r, h - 2.0 * r, color);
-        self.rect(x + w - r, y + r, r, h - 2.0 * r, color);
-        for (cx, nx) in [(x + r, -1.0), (x + w - r, 1.0)] {
-            for (cy, ny) in [(y + r, -1.0), (y + h - r, 1.0)] {
-                // Keep only the outer quarter of each corner circle.
-                self.set_clip(0, cx, cy, nx, 0.0);
-                self.set_clip(1, cx, cy, 0.0, ny);
-                self.circle(cx, cy, r, color);
-            }
-        }
-        (self.clip_a, self.clip_b) = saved;
-    }
-
-    pub fn text_width(px: f32, text: &str) -> f32 {
-        (text.chars().count() as f32 * 6.0 - 1.0).max(0.0) * px
-    }
-
-    /// Draws text in the built-in 5x7 font. `px` is the size of one font pixel.
-    pub fn text(&mut self, x: f32, y: f32, px: f32, text: &str, color: [f32; 4]) {
-        let mut pen = x;
-        for ch in text.chars() {
-            let rows = glyph(ch.to_ascii_uppercase());
-            for (row, bits) in rows.iter().enumerate() {
-                // Merge each horizontal run of lit pixels into one rectangle.
-                let mut col = 0;
-                while col < 5 {
-                    if bits & (0b10000 >> col) == 0 {
-                        col += 1;
-                        continue;
-                    }
-                    let start = col;
-                    while col < 5 && bits & (0b10000 >> col) != 0 {
-                        col += 1;
-                    }
-                    self.rect(pen + start as f32 * px, y + row as f32 * px, (col - start) as f32 * px, px, color);
-                }
-            }
-            pen += 6.0 * px;
-        }
-    }
-
-    /// Text centred on `cx`; `y` is its top.
-    pub fn text_centered(&mut self, cx: f32, y: f32, px: f32, text: &str, color: [f32; 4]) {
-        self.text(cx - Self::text_width(px, text) / 2.0, y, px, text, color);
-    }
-
-    /// Text ending at `right`; `y` is its top.
-    pub fn text_right(&mut self, right: f32, y: f32, px: f32, text: &str, color: [f32; 4]) {
-        self.text(right - Self::text_width(px, text), y, px, text, color);
     }
 }
 
@@ -503,18 +335,9 @@ impl Renderer {
         // The camera quad goes first in the buffer; u runs right to left to mirror it.
         let (rect, brightness) = camera.unwrap_or((CamRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, 0.0));
         let mut all = Shapes::new(w, h);
-        all.oriented(
-            rect.x + rect.w / 2.0,
-            rect.y + rect.h / 2.0,
-            rect.w / 2.0,
-            rect.h / 2.0,
-            0.0,
-            [[1.0, 0.0], [0.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-            [brightness, brightness, brightness, 1.0],
-        );
-        let room = MAX_VERTS - all.verts.len();
-        all.verts.extend_from_slice(&shapes.verts[..shapes.verts.len().min(room)]);
-        self.queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&all.verts));
+        all.camera_quad(rect.x, rect.y, rect.w, rect.h, brightness);
+        all.append(shapes, MAX_VERTS);
+        self.queue.write_buffer(&self.vertex_buffer, 0, all.bytes());
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
@@ -541,7 +364,7 @@ impl Renderer {
                 pass.draw(0..CAM_VERTS, 0..1);
             }
             pass.set_pipeline(&self.shape_pipeline);
-            pass.draw(CAM_VERTS..all.verts.len() as u32, 0..1);
+            pass.draw(CAM_VERTS..all.len() as u32, 0..1);
         }
         encoder
     }
@@ -595,58 +418,3 @@ impl Renderer {
     }
 }
 
-/// A 5x7 bitmap font: seven rows per glyph, five bits per row.
-fn glyph(ch: char) -> [u8; 7] {
-    match ch {
-        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        '2' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
-        '3' => [0b11111, 0b00010, 0b00100, 0b00010, 0b00001, 0b10001, 0b01110],
-        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        '6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
-        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
-        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
-        'D' => [0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100],
-        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
-        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01111],
-        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        'J' => [0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100],
-        'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
-        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
-        'M' => [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
-        'N' => [0b10001, 0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001],
-        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
-        'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
-        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
-        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
-        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-        'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
-        'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b10101, 0b01010],
-        'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
-        'Y' => [0b10001, 0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100],
-        'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
-        '.' => [0, 0, 0, 0, 0, 0b01100, 0b01100],
-        ',' => [0, 0, 0, 0, 0b01100, 0b00100, 0b01000],
-        ':' => [0, 0b01100, 0b01100, 0, 0b01100, 0b01100, 0],
-        '-' => [0, 0, 0, 0b11111, 0, 0, 0],
-        '+' => [0, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0],
-        '=' => [0, 0, 0b11111, 0, 0b11111, 0, 0],
-        '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
-        '%' => [0b11000, 0b11001, 0b00010, 0b00100, 0b01000, 0b10011, 0b00011],
-        '!' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0, 0b00100],
-        '[' => [0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110],
-        ']' => [0b01110, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01110],
-        '(' => [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010],
-        ')' => [0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000],
-        _ => [0; 7],
-    }
-}

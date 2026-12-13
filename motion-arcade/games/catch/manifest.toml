@@ -1,0 +1,14 @@
+id = "catch"
+name = "Catch"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Catch fruit in a basket"
+players = { min = 1, max = 2 }
+scores = ["catch"]
+
+[tracking]
+hands = true
+motion_grid = false
+
+[display]
+camera_layer = "dim"

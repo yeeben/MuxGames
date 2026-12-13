@@ -8,9 +8,9 @@
 
 use std::collections::HashMap;
 
-use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, Game, Gesture, HandPose, Input, Out, Rng, Sfx, Wave, draw_pointer, note};
-use crate::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Scores};
+use arcade_sdk::{Shapes, rgb};
+use arcade_sdk::{DwellButton, Game, Gesture, HandPose, Input, Out, Rng, Sfx, Wave, draw_pointer, note};
+use arcade_sdk::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Scores};
 
 const ROUND_SECONDS: f32 = 60.0;
 /// Pops this close together, in seconds, build a chain.
@@ -741,6 +741,15 @@ impl Game for BubblePop {
     }
 }
 
+arcade_sdk::export_game!(bubble_pop, BubblePop, cover);
+
+/// The picture on this game's library card.
+pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
+    for (dx, dy, r, tint) in [(-110.0, 8.0, 40.0, Tint::Blue), (-4.0, -6.0, 50.0, Tint::Pink), (104.0, 12.0, 36.0, Tint::Blue)] {
+        draw_bubble(g, cx + dx * u, cy + dy * u, r * u, tint, 0.0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -816,12 +825,12 @@ mod tests {
     }
 
     /// A motion grid that is still everywhere except around (`x`, `y`).
-    fn movement_at(x: f32, y: f32) -> crate::sdk::Motion {
+    fn movement_at(x: f32, y: f32) -> arcade_sdk::Motion {
         let (columns, rows) = (64, 36);
         let mut cells = vec![0.0; columns * rows];
         let (column, row) = ((x / 1440.0 * columns as f32) as usize, (y / 900.0 * rows as f32) as usize);
         cells[row * columns + column] = 1.0;
-        crate::sdk::Motion { columns, rows, cells, w: 1440.0, h: 900.0 }
+        arcade_sdk::Motion { columns, rows, cells, w: 1440.0, h: 900.0 }
     }
 
     #[test]

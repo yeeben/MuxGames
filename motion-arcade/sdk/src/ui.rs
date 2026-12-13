@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, Input, Out, Sfx, Wave, note};
+use crate::{Shapes, rgb};
+use crate::{DwellButton, Input, Out, Sfx, Wave, note};
 
 pub const CYAN: u32 = 0x3DD9FF;
 pub const AMBER: u32 = 0xFFB020;
@@ -305,7 +305,7 @@ impl Shell {
         };
         g.text_centered(w / 2.0, 716.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
         self.library.draw_quiet(g, "LIBRARY");
-        input.cursors.iter().for_each(|c| crate::sdk::draw_pointer(g, c));
+        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
     }
 
     /// The results screen, if the round is over.
@@ -314,7 +314,7 @@ impl Shell {
         draw_results(g, &Results { heading, score, previous_best, stats, top: self.scores.top() });
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
         self.library.draw_quiet(g, "LIBRARY");
-        input.cursors.iter().for_each(|c| crate::sdk::draw_pointer(g, c));
+        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
     }
 
     /// The score, top left, on a dark panel with the best score under it.
@@ -350,7 +350,7 @@ pub fn hearts(g: &mut Shapes, lives: u32, of: u32) {
     for i in 0..of {
         let x = w - 70.0 * u - (of - 1 - i) as f32 * 58.0 * u;
         let color = if i < lives { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
-        crate::blade_rush::art::heart(g, x, 62.0 * u, 26.0 * u, color);
+        crate::fruit::heart(g, x, 62.0 * u, 26.0 * u, color);
     }
 }
 
@@ -424,7 +424,7 @@ pub fn versus_scores(g: &mut Shapes, scores: [u32; 2], lives: Option<([u32; 2], 
         if let Some((left, of)) = lives {
             for i in 0..of {
                 let color = if i < left[player] { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
-                crate::blade_rush::art::heart(g, x + 38.0 * u + i as f32 * 36.0 * u, 146.0 * u, 17.0 * u, color);
+                crate::fruit::heart(g, x + 38.0 * u + i as f32 * 36.0 * u, 146.0 * u, 17.0 * u, color);
             }
         }
     }
@@ -472,6 +472,6 @@ impl Shell {
         draw_versus(g, heading, scores, rows);
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
         self.library.draw_quiet(g, "LIBRARY");
-        input.cursors.iter().for_each(|c| crate::sdk::draw_pointer(g, c));
+        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
     }
 }

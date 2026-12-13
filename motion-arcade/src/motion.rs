@@ -9,7 +9,7 @@
 
 use crate::capture::CamFrame;
 use crate::render::CamRect;
-use crate::sdk::Motion;
+use arcade_sdk::Motion;
 
 pub const COLUMNS: usize = 64;
 pub const ROWS: usize = 36;

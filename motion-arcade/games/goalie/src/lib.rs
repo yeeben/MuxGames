@@ -3,9 +3,9 @@
 //! so the game is about getting a hand there in time, not about reflexes the
 //! camera's delay would spoil. Three goals let in and the round is over.
 
-use crate::render::{Shapes, rgb};
-use crate::sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
-use crate::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
+use arcade_sdk::{Shapes, rgb};
+use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
+use arcade_sdk::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
 const LIVES: u32 = 3;
@@ -423,10 +423,19 @@ pub fn draw_glove(g: &mut Shapes, x: f32, y: f32, s: f32, glow: f32) {
     g.rrect(x - s * 0.7, y + s * 0.74, s * 1.4, s * 0.3, s * 0.1, cuff);
 }
 
+arcade_sdk::export_game!(goalie, Goalie, cover);
+
+/// The picture on this game's library card.
+pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
+    draw_glove(g, cx - 110.0 * u, cy + 10.0 * u, 38.0 * u, 0.0);
+    draw_soccer_ball(g, cx, cy, 44.0 * u, 0.3, 1.0);
+    draw_glove(g, cx + 110.0 * u, cy + 10.0 * u, 38.0 * u, 0.0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sdk::Cursor;
+    use arcade_sdk::Cursor;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;

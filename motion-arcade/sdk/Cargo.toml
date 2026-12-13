@@ -1,0 +1,7 @@
+[package]
+name = "arcade-sdk"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+description = "What a Motion Arcade game is built against: input, drawing, sound, shared screens and the package entry points."

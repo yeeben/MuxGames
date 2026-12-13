@@ -1,0 +1,14 @@
+id = "__ID__"
+name = "__NAME__"
+version = "0.1.0"
+sdk = "__SDK_VERSION__"
+tagline = "Touch the dots before the time runs out"
+players = { min = 1, max = 1 }
+scores = ["__ID__"]
+
+[tracking]
+hands = true
+motion_grid = false
+
+[display]
+camera_layer = "dim"

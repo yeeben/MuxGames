@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-use crate::sdk::{Sfx, Wave};
+use arcade_sdk::{Sfx, Wave};
 
 /// Voices playing at once. A new one past this replaces the oldest.
 const MAX_VOICES: usize = 48;

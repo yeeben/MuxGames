@@ -14,7 +14,7 @@
 //!      instead of snapping to it each time a camera frame arrives.
 
 use crate::capture::{INDEX_TIP, Snapshot};
-use crate::sdk::{Cursor, Gesture, HandPose, Pointer};
+use arcade_sdk::{Cursor, Gesture, HandPose, Pointer};
 
 /// How much of the measured delay to predict across. 1.0 hides it all but
 /// overshoots when a hand stops; 0 is raw tracking.
@@ -433,7 +433,7 @@ mod tests {
 
     use super::*;
     use crate::capture::{Hand, Tip};
-    use crate::sdk::Rng;
+    use arcade_sdk::Rng;
 
     const H: f32 = 900.0;
     const CAMERA_FPS: f64 = 30.0;

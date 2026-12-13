@@ -1,0 +1,10 @@
+[package]
+name = "arcade"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+description = "Makes, packages and installs Motion Arcade games."
+
+[dependencies]
+arcade-sdk = { path = "../sdk" }

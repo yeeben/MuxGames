@@ -11,9 +11,9 @@
 //! Return skips the check, for when you just want to play with the keyboard.
 
 use crate::players::Players;
-use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, HandPose, Input, Out, draw_pointer};
-use crate::ui::{self, AMBER, CYAN, DIM, GREEN, INK, MUTED, PANEL, PAPER, PLAYER_COLORS};
+use arcade_sdk::{Shapes, rgb};
+use arcade_sdk::{DwellButton, HandPose, Input, Out, draw_pointer};
+use arcade_sdk::ui::{self, AMBER, CYAN, DIM, GREEN, INK, MUTED, PANEL, PAPER, PLAYER_COLORS};
 
 /// The dashed play area is inset this far from each edge, as a share of the screen.
 const MARGIN: f32 = 0.07;
@@ -292,7 +292,7 @@ impl Framing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sdk::Gesture;
+    use arcade_sdk::Gesture;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;
