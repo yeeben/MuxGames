@@ -1,0 +1,158 @@
+# Notes for Claude agents
+
+This repository is **Motion Arcade**: a Mac app, written in Rust, that runs
+games you play by moving your hands in front of the built-in camera. All of the
+working code is in [`motion-arcade/`](motion-arcade).
+
+It is a desktop app, not a server. It opens no ports, reads no environment
+variables, and needs no accounts, keys, database or config files.
+
+## Set up
+
+```bash
+cd motion-arcade && ./setup.sh
+```
+
+The script installs nothing. It checks the machine, and when something is
+missing it prints what and the command that gets it. Then it builds everything,
+runs the unit tests, and plays scripted rounds of every game with stand-in
+hands. It exits 0 only if all of that passed. `./setup.sh --check` only checks
+the machine.
+
+A first build downloads the Rust libraries from crates.io. Once they are
+downloaded, a build from nothing takes under a minute on an Apple Silicon Mac,
+and the build folder (`motion-arcade/target`) grows to about 600 MB.
+
+### What the machine needs
+
+| Need | Check it with | Get it with |
+| --- | --- | --- |
+| A Mac running macOS 14 or newer. It has only been run on macOS 26 | `sw_vers -productVersion` | Software Update |
+| Apple Silicon (the only kind it has been run on) | `uname -m` prints `arm64` | |
+| Apple's command line tools, for the linker, the macOS SDK and `codesign`. Full Xcode is not needed | `xcrun --show-sdk-path` | `xcode-select --install`, which opens a dialog a person must confirm |
+| Rust 1.87 or newer, with `cargo` on the PATH. It is built and tested with 1.87.0 | `cargo --version` | rustup, from https://rustup.rs |
+| Network access to crates.io, for the first build only | | |
+| A built-in camera and a display, only to run the app itself | | |
+
+Nothing else: no Homebrew packages, no Node or Python, no audio or image files.
+The exact library versions are fixed by `motion-arcade/Cargo.lock`, so build
+with `--locked`.
+
+If a Rust newer than 1.87 fails to build it, install the tested one beside it
+and use it for this project only:
+
+```bash
+rustup toolchain install 1.87.0
+```
+
+```bash
+RUSTUP_TOOLCHAIN=1.87.0 ./setup.sh
+```
+
+## Commands
+
+Run these from `motion-arcade/`.
+
+| To do this | Run |
+| --- | --- |
+| Build everything | `cargo build --release --workspace --locked` |
+| Run the unit tests | `cargo test --release --workspace --locked` |
+| Play scripted rounds with no camera | `target/release/arcade-check runs/check --packages target/games` |
+| Pack one game for the line above | `target/release/arcade pack games/blade-rush` |
+| Start the app in a window | `./run.sh --windowed` |
+| Start one game and quit after 8 seconds | `./run.sh --windowed --game whack-a-mole --seconds 8` |
+| List the games the app finds, then quit | `./run.sh --list` |
+| Every option and key | `./run.sh --help` |
+
+`run.sh` builds the app, packs every game in `games/` into it, signs it so
+macOS can ask for camera access, starts it, and prints its log when it quits.
+Each log is also kept in `motion-arcade/runs/`.
+
+## Checking a change without a camera
+
+`arcade-check` is the main tool for this. It plays whole rounds of every game
+with stand-in hands, with no window, camera or sound card, and exits non-zero
+if anything is wrong: a stand-in hand scores nothing, a round never ends, a
+sound is silent or clips, a package that should be refused is loaded.
+
+It writes a picture of each screen (BMP) and a recording of each round (WAV)
+into `runs/check/`. To look at a picture, convert it first:
+
+```bash
+sips -s format png runs/check/0-library.bmp --out /tmp/0-library.png
+```
+
+After changing how a game looks, look at its pictures. After changing a game's
+rules, update its unit tests (in the game's own `src/lib.rs`) and its scripted
+round (in `check/src/main.rs`).
+
+## Running the real app
+
+- It opens a window on the screen of whoever is at the Mac. Without
+  `--windowed` it takes the whole screen. Use `--windowed --seconds N` so it
+  closes by itself.
+- A healthy run ends with a line such as `Camera frames: 181 tracked, 0
+  dropped.` About 30 frames are tracked each second.
+- With nobody in front of the camera the games still start and run, which is
+  enough to show that the app, the packages and the renderer work.
+- It does not start on a machine without a built-in camera. It prints
+  `Camera: No built-in camera found.` and exits. Use `arcade-check` there.
+
+## What needs a person
+
+- **Camera access.** The first run makes macOS ask whether Motion Arcade may
+  use the camera. A person has to answer; do not click it for them. If it was
+  refused, it is changed in System Settings > Privacy & Security > Camera.
+- **Installing Apple's command line tools**, which also ends in a dialog.
+- **Playing.** No scripted round can say whether a game feels right. Timings
+  and distances that were set by reasoning and not by play are listed in
+  `motion-arcade/README.md` under "Not tried with real hands".
+
+## When something goes wrong
+
+| What you see | What it means |
+| --- | --- |
+| `Camera frames: 0 tracked` | The camera delivered nothing. Usually camera access has not been allowed, or another app has the camera. It has also happened once or twice on the first run after a rebuild for no known reason: run it again |
+| `Camera: Camera access is denied for this app.` | A person has to allow it in System Settings > Privacy & Security > Camera |
+| A game's card says it needs rebuilding | Its package was built against a different version of `sdk/`. `./run.sh` repacks the built-in games; for another game run `target/release/arcade install GAME` |
+| `The app did not shut down normally.` | It crashed. Look for `motion-arcade` in `~/Library/Logs/DiagnosticReports` |
+| `cargo` stops with "the lock file needs to be updated" | A `Cargo.toml` changed. Run the same command once without `--locked`, and commit the new `Cargo.lock` |
+
+## How it is put together
+
+- `motion-arcade/src/` is the app (the host): camera, hand tracking, drawing,
+  sound, the library screen, the framing check and pausing. It has no games in
+  it.
+- `motion-arcade/sdk/` is `arcade-sdk`, the only thing a game is built against.
+- `motion-arcade/games/<id>/` is one game each: a `manifest.toml` and a crate.
+  The app loads them as packages (`.mgame` folders) when it starts.
+- `motion-arcade/cli/` is the `arcade` tool: `new`, `pack`, `install`, `dev`.
+- `motion-arcade/check/` is `arcade-check`.
+
+`motion-arcade/README.md` explains each of these, every game's rules, and how
+to make a new game.
+
+Things that are easy to get wrong:
+
+- **Any change under `sdk/src/` makes every package stale.** A package records
+  a fingerprint of the SDK it was built against, and the app refuses one that
+  does not match. Rebuild and repack all the games after touching the SDK;
+  `./run.sh` and `./setup.sh` both do.
+- **A new built-in game** is started with `target/release/arcade new NAME`.
+  It also needs a line in `check/Cargo.toml`, an entry in `built_in_entries()`
+  and a scripted round in `check/src/main.rs`, and a section in the README.
+- **Scores are files** in `~/Library/Application Support/MotionArcade/`. Tests
+  and `arcade-check` never write there.
+
+## House rules
+
+- `Design Document` at the top of the repository is the specification. Read it,
+  but do not change it. Where the app differs from it, the README says so.
+- `m0-latency-spike/` is a finished experiment and `mockups/` are the first
+  screen designs. Neither is part of the app; leave them as they are.
+- Keep everything inside this repository: code, pictures and notes.
+- The repository is public. Put no names, email addresses, home folder paths,
+  keys or tokens in it.
+- Work on a branch and push it. Merge into `main` when the owner says to.
+- Keep `motion-arcade/README.md` true: when a rule or a number in a game
+  changes, change the sentence that states it.

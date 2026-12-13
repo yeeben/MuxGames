@@ -18,9 +18,32 @@ Each game is a separate package that the app loads when it starts. You can
 write another and install it without rebuilding the app: see
 [Games are packages](#games-are-packages).
 
-## Run it
+## Set it up
 
-You need a Mac with Apple Silicon and Rust 1.87 or newer.
+You need:
+
+- a Mac with Apple Silicon and a built-in camera, running macOS 14 or newer
+  (it has only been run on macOS 26);
+- Apple's command line tools (`xcode-select --install`); full Xcode is not
+  needed;
+- Rust 1.87 or newer, from [rustup](https://rustup.rs). It is built and tested
+  with 1.87.0.
+
+Nothing else has to be installed, and there is nothing to configure.
+
+```bash
+./setup.sh
+```
+
+This checks the machine and says what is missing, if anything. Then it builds
+the app, the games and the tools, runs the unit tests, and plays scripted
+rounds of every game with stand-in hands. It needs no camera. The first build
+downloads the Rust libraries and takes a minute or two.
+
+Agents setting this up will find the same steps, the commands and the things
+that go wrong in [CLAUDE.md](../CLAUDE.md).
+
+## Run it
 
 ```bash
 ./run.sh
@@ -439,6 +462,8 @@ synthesiser, and the simulated noisy hand.
 | `games/` | The six built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
+| `setup.sh` | Checks the machine, builds everything and runs every check |
+| `run.sh` | Builds the app with its games inside, and starts it |
 
 ## Not tried with real hands
 
