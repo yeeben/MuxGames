@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bubble Pop in play</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; font-family: Inter, sans-serif; color: #F5F7FA; background: #4A5261">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 250px; background: #3C4350"></div>
+    <div style="position: absolute; left: 1060px; top: 120px; width: 280px; height: 360px; background: #7E8BA0; border-radius: 6px"></div>
+    <div style="position: absolute; left: 110px; top: 150px; width: 150px; height: 500px; background: #565E6C"></div>
+    <div style="position: absolute; left: 645px; top: 330px; width: 150px; height: 184px; background: #8A8F98; border-radius: 50%"></div>
+    <div style="position: absolute; left: 505px; top: 520px; width: 430px; height: 430px; background: #6C7380; border-radius: 200px 200px 0 0"></div>
+    <div style="position: absolute; left: 470px; top: 330px; width: 50px; height: 260px; background: #6C7380; border-radius: 25px; transform: rotate(-24deg); transform-origin: 25px 260px"></div>
+    <div style="position: absolute; left: 920px; top: 330px; width: 50px; height: 260px; background: #6C7380; border-radius: 25px; transform: rotate(24deg); transform-origin: 25px 260px"></div>
+    <div style="position: absolute; left: 380px; top: 300px; width: 70px; height: 80px; background: #9A9FA8; border-radius: 34px"></div>
+    <div style="position: absolute; left: 990px; top: 290px; width: 86px; height: 96px; background: #9A9FA8; border-radius: 40px"></div>
+  </div>
+
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; left: 140px; top: 520px; width: 120px; height: 120px; border-radius: 50%; background: rgba(77,141,255,0.55); border: 3px solid #A8C7FF; box-sizing: border-box"><div style="margin: 18px 0 0 24px; width: 26px; height: 16px; border-radius: 50%; background: rgba(255,255,255,0.7)"></div></div>
+    <div style="position: absolute; left: 300px; top: 150px; width: 90px; height: 90px; border-radius: 50%; background: rgba(255,111,181,0.55); border: 3px solid #FFC2E0; box-sizing: border-box"><div style="margin: 14px 0 0 18px; width: 20px; height: 12px; border-radius: 50%; background: rgba(255,255,255,0.7)"></div></div>
+    <div style="position: absolute; left: 560px; top: 160px; width: 110px; height: 110px; border-radius: 50%; background: rgba(77,141,255,0.55); border: 3px solid #A8C7FF; box-sizing: border-box"><div style="margin: 16px 0 0 22px; width: 24px; height: 14px; border-radius: 50%; background: rgba(255,255,255,0.7)"></div></div>
+    <div style="position: absolute; left: 830px; top: 610px; width: 100px; height: 100px; border-radius: 50%; background: rgba(255,111,181,0.55); border: 3px solid #FFC2E0; box-sizing: border-box"><div style="margin: 15px 0 0 20px; width: 22px; height: 13px; border-radius: 50%; background: rgba(255,255,255,0.7)"></div></div>
+    <div style="position: absolute; left: 1180px; top: 560px; width: 130px; height: 130px; border-radius: 50%; background: rgba(77,141,255,0.55); border: 3px solid #A8C7FF; box-sizing: border-box"><div style="margin: 20px 0 0 26px; width: 28px; height: 16px; border-radius: 50%; background: rgba(255,255,255,0.7)"></div></div>
+    <div style="position: absolute; left: 1240px; top: 200px; width: 80px; height: 80px; border-radius: 50%; background: rgba(255,111,181,0.55); border: 3px solid #FFC2E0; box-sizing: border-box"><div style="margin: 12px 0 0 16px; width: 18px; height: 11px; border-radius: 50%; background: rgba(255,255,255,0.7)"></div></div>
+    <div style="position: absolute; left: 60px; top: 300px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,111,181,0.55); border: 3px solid #FFC2E0; box-sizing: border-box"></div>
+    <div style="position: absolute; left: 330px; top: 700px; width: 84px; height: 84px; border-radius: 50%; background: rgba(77,141,255,0.55); border: 3px solid #A8C7FF; box-sizing: border-box"></div>
+    <svg style="position: absolute; left: 340px; top: 236px" width="140" height="140" viewBox="0 0 140 140"><g stroke="#A8C7FF" stroke-width="5" stroke-linecap="round"><path d="M70 14v18M70 108v18M14 70h18M108 70h18M30 30l12 12M98 98l12 12M110 30L98 42M30 110l12-12"></path></g></svg>
+    <svg style="position: absolute; left: 960px; top: 260px" width="150" height="150" viewBox="0 0 150 150"><circle cx="75" cy="75" r="60" fill="none" stroke="#FF6FB5" stroke-width="5"></circle><circle cx="75" cy="75" r="44" fill="none" stroke="#FFC2E0" stroke-width="3" stroke-dasharray="6 10"></circle></svg>
+  </div>
+
+  <div style="position: absolute; left: 370px; top: 392px; padding: 6px 12px; border-radius: 10px; background: #4D8DFF; color: #FFFFFF; font-weight: 700; font-size: 16px; display: flex; gap: 6px; align-items: center">Pinch <span style="font-weight: 500">· +15</span></div>
+  <div style="position: absolute; left: 975px; top: 418px; padding: 6px 12px; border-radius: 10px; background: #FF6FB5; color: #3A0A22; font-weight: 700; font-size: 16px">Open palm</div>
+
+  <div style="position: absolute; left: 48px; top: 36px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 72px; font-weight: 700; line-height: 1">2,315</div>
+    <div style="font-size: 16px; color: #E3E8EF">Best 2,940</div>
+  </div>
+
+  <div role="radiogroup" aria-label="Mode" style="position: absolute; left: 470px; top: 40px; display: flex; gap: 6px; padding: 6px; border-radius: 22px; background: rgba(14,17,22,0.8)">
+    <button role="radio" aria-checked="false" style="width: 160px; height: 64px; border: 0; border-radius: 16px; background: transparent; color: #C9D1DC; font-family: Inter, sans-serif; font-size: 17px; font-weight: 600">Zen</button>
+    <button role="radio" aria-checked="true" style="width: 160px; height: 64px; border: 0; border-radius: 16px; background: #F5F7FA; color: #11141A; font-family: Inter, sans-serif; font-size: 17px; font-weight: 700">Color match</button>
+    <button role="radio" aria-checked="false" style="width: 160px; height: 64px; border: 0; border-radius: 16px; background: transparent; color: #C9D1DC; font-family: Inter, sans-serif; font-size: 17px; font-weight: 600">Two players</button>
+  </div>
+
+  <div style="position: absolute; right: 48px; top: 40px; width: 250px; padding: 18px 20px; border-radius: 20px; background: rgba(14,17,22,0.8); display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 13px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #9AA4B2">Gesture key</div>
+    <div style="display: flex; gap: 12px; align-items: center; font-size: 16px"><span style="width: 26px; height: 26px; border-radius: 50%; background: #4D8DFF"></span>Pinch pops blue</div>
+    <div style="display: flex; gap: 12px; align-items: center; font-size: 16px"><span style="width: 26px; height: 26px; border-radius: 50%; background: #FF6FB5"></span>Open palm pops pink</div>
+  </div>
+
+  <div style="position: absolute; left: 48px; bottom: 36px; display: flex; gap: 10px">
+    <div style="padding: 8px 14px; border-radius: 999px; background: rgba(14,17,22,0.8); font-size: 14px; display: flex; gap: 8px; align-items: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: #4ADE80"></span>Hands + motion grid</div>
+    <div style="padding: 8px 14px; border-radius: 999px; background: rgba(14,17,22,0.8); font-size: 14px; color: #C9D1DC">120 Hz · 44 ms</div>
+  </div>
+  <div style="position: absolute; right: 48px; bottom: 36px; padding: 8px 14px; border-radius: 999px; background: rgba(14,17,22,0.8); font-size: 14px; color: #C9D1DC">Esc or two open palms to pause</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

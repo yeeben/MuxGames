@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Motion Arcade library</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; font-family: Inter, sans-serif; color: #F5F7FA; background: #2A2F38">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 250px; background: #22262D"></div>
+    <div style="position: absolute; left: 1010px; top: 110px; width: 280px; height: 360px; background: #3B4352; border-radius: 6px"></div>
+    <div style="position: absolute; left: 150px; top: 140px; width: 150px; height: 510px; background: #31363E"></div>
+    <div style="position: absolute; left: 640px; top: 220px; width: 160px; height: 196px; background: #4A505A; border-radius: 50%"></div>
+    <div style="position: absolute; left: 500px; top: 420px; width: 440px; height: 520px; background: #424852; border-radius: 210px 210px 0 0"></div>
+    <div style="position: absolute; inset: 0; background: rgba(8, 10, 14, 0.72)"></div>
+  </div>
+
+  <div style="position: relative; height: 100%; box-sizing: border-box; padding: 40px 64px; display: flex; flex-direction: column; gap: 32px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="#3DD9FF" stroke-width="4"></circle><circle cx="18" cy="18" r="5" fill="#FFB020"></circle></svg>
+        <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: 0.5px">Motion Arcade</div>
+      </div>
+      <div style="display: flex; gap: 12px; align-items: center">
+        <div style="padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,0.1); font-size: 14px; display: flex; gap: 8px; align-items: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: #4ADE80"></span>Player 1 · right hand</div>
+        <div style="padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,0.1); font-size: 14px; color: #C9D1DC">60 fps · 42 ms</div>
+      </div>
+    </div>
+
+    <div style="display: flex; justify-content: space-between; align-items: flex-end">
+      <div>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 56px; font-weight: 700; line-height: 1">Library</h1>
+        <p style="margin: 10px 0 0; font-size: 18px; color: #C9D1DC">Point at a game and hold still to play</p>
+      </div>
+      <div style="display: flex; gap: 20px; font-size: 15px; color: #C9D1DC">
+        <div style="display: flex; gap: 8px; align-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="none" stroke="#3DD9FF" stroke-width="3" stroke-dasharray="32 60" transform="rotate(-90 11 11)"></circle></svg>Hold 0.8 s to select</div>
+        <div style="display: flex; gap: 8px; align-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C9D1DC" stroke-width="2" stroke-linecap="round"><path d="M7 12V6a1.5 1.5 0 0 1 3 0v5M10 11V4a1.5 1.5 0 0 1 3 0v7M13 11V5a1.5 1.5 0 0 1 3 0v7M16 12V8a1.5 1.5 0 0 1 3 0v6c0 4-3 7-7 7s-6-2-7-5l-2-4a1.5 1.5 0 0 1 2.5-1.5L7 14"></path></svg>Open palm 1 s for back</div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+      <a href="Framing.dc.html" style="position: relative; display: flex; flex-direction: column; border-radius: 20px; background: #161A21; outline: 4px solid #3DD9FF; outline-offset: 4px; overflow: visible">
+        <div aria-hidden="true" style="position: relative; height: 176px; border-radius: 20px 20px 0 0; background: #1F1530; overflow: hidden">
+          <svg style="position: absolute; inset: 0" width="100%" height="176" viewBox="0 0 310 176"><path d="M20 150 C 100 120 180 70 290 30" stroke="#3DD9FF" stroke-width="10" opacity="0.35" fill="none" stroke-linecap="round"></path><path d="M20 150 C 100 120 180 70 290 30" stroke="#E9FBFF" stroke-width="3" fill="none" stroke-linecap="round"></path></svg>
+          <svg style="position: absolute; left: 28px; top: 36px" width="70" height="70" viewBox="0 0 100 100"><path d="M50 28c-8-6-30-8-34 14-4 22 12 48 26 48 4 0 6-2 8-2s4 2 8 2c14 0 30-26 26-48-4-22-26-20-34-14z" fill="#E5383B"></path><path d="M50 30c0-8 2-14 6-18" stroke="#6B3E1F" stroke-width="4" fill="none" stroke-linecap="round"></path><path d="M56 18c6-8 16-8 20-4-6 6-14 8-20 4z" fill="#3FA34D"></path></svg>
+          <svg style="position: absolute; left: 120px; top: 70px; transform: rotate(-18deg)" width="64" height="64" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#FF8C1A"></circle><circle cx="50" cy="50" r="33" fill="#FFC170"></circle><path d="M50 18v64M18 50h64M27 27l46 46M73 27L27 73" stroke="#FFE3B8" stroke-width="3"></path></svg>
+          <svg style="position: absolute; left: 150px; top: 20px; transform: rotate(28deg)" width="58" height="58" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#FF8C1A"></circle><circle cx="50" cy="50" r="33" fill="#FFC170"></circle><path d="M50 18v64M18 50h64M27 27l46 46M73 27L27 73" stroke="#FFE3B8" stroke-width="3"></path></svg>
+          <svg style="position: absolute; left: 212px; top: 92px; transform: rotate(-10deg)" width="84" height="84" viewBox="0 0 100 100"><path d="M6 30 A44 44 0 0 0 94 30 Z" fill="#2FA84F"></path><path d="M13 30 A37 37 0 0 0 87 30 Z" fill="#FF4D6D"></path><ellipse cx="38" cy="44" rx="2.5" ry="4" fill="#1D1D1D"></ellipse><ellipse cx="50" cy="52" rx="2.5" ry="4" fill="#1D1D1D"></ellipse><ellipse cx="62" cy="44" rx="2.5" ry="4" fill="#1D1D1D"></ellipse></svg>
+          <svg style="position: absolute; left: 240px; top: 18px" width="48" height="48" viewBox="0 0 100 100"><ellipse cx="50" cy="52" rx="38" ry="28" fill="#FFD43B"></ellipse><ellipse cx="11" cy="52" rx="6" ry="5" fill="#FFD43B"></ellipse><ellipse cx="89" cy="52" rx="6" ry="5" fill="#FFD43B"></ellipse></svg>
+        </div>
+        <div style="padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline">
+            <div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700">Blade Rush</div>
+            <div style="font-size: 13px; color: #C9D1DC">1–2 players</div>
+          </div>
+          <div style="font-size: 15px; color: #C9D1DC">Best <span style="color: #FFB020; font-weight: 700">1,380</span></div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap">
+            <span style="padding: 4px 10px; border-radius: 999px; background: rgba(61,217,255,0.16); color: #9BEBFF; font-size: 12px; font-weight: 600">Hands</span>
+            <span style="padding: 4px 10px; border-radius: 999px; background: rgba(61,217,255,0.16); color: #9BEBFF; font-size: 12px; font-weight: 600">Prediction</span>
+          </div>
+        </div>
+        <div aria-hidden="true" style="position: absolute; left: 196px; top: 128px; width: 96px; height: 96px">
+          <svg width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="38" fill="rgba(8,10,14,0.55)" stroke="rgba(255,255,255,0.35)" stroke-width="6"></circle><circle cx="48" cy="48" r="38" fill="none" stroke="#3DD9FF" stroke-width="6" stroke-linecap="round" stroke-dasharray="155 239" transform="rotate(-90 48 48)"></circle><circle cx="48" cy="48" r="7" fill="#FFFFFF"></circle></svg>
+        </div>
+      </a>
+
+      <a href="Framing.dc.html" style="display: flex; flex-direction: column; border-radius: 20px; background: #161A21">
+        <div aria-hidden="true" style="position: relative; height: 176px; border-radius: 20px 20px 0 0; background: #10283A; overflow: hidden">
+          <div style="position: absolute; left: 30px; top: 70px; width: 70px; height: 70px; border-radius: 50%; background: #4D8DFF"></div>
+          <div style="position: absolute; left: 112px; top: 24px; width: 54px; height: 54px; border-radius: 50%; background: #FF6FB5"></div>
+          <div style="position: absolute; left: 176px; top: 96px; width: 46px; height: 46px; border-radius: 50%; background: #4D8DFF"></div>
+          <div style="position: absolute; left: 232px; top: 30px; width: 60px; height: 60px; border-radius: 50%; background: #FF6FB5"></div>
+          <div style="position: absolute; left: 130px; top: 120px; width: 32px; height: 32px; border-radius: 50%; background: #7FE0FF"></div>
+        </div>
+        <div style="padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline">
+            <div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700">Bubble Pop</div>
+            <div style="font-size: 13px; color: #C9D1DC">1–2 players</div>
+          </div>
+          <div style="font-size: 15px; color: #C9D1DC">Best <span style="color: #FFB020; font-weight: 700">2,940</span></div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap">
+            <span style="padding: 4px 10px; border-radius: 999px; background: rgba(61,217,255,0.16); color: #9BEBFF; font-size: 12px; font-weight: 600">Hands</span>
+            <span style="padding: 4px 10px; border-radius: 999px; background: rgba(61,217,255,0.16); color: #9BEBFF; font-size: 12px; font-weight: 600">Motion grid</span>
+          </div>
+        </div>
+      </a>
+
+      <div style="display: flex; flex-direction: column; border-radius: 20px; background: #161A21; opacity: 0.85">
+        <div style="position: relative; height: 176px; border-radius: 20px 20px 0 0; background: #23272F; display: flex; align-items: center; justify-content: center">
+          <div style="padding: 8px 14px; border-radius: 10px; background: #FFB020; color: #1A1300; font-weight: 700; font-size: 15px; display: flex; gap: 8px; align-items: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A1300" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"></path></svg>Rebuild needed</div>
+        </div>
+        <div style="padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px">
+          <div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700">[Game in development]</div>
+          <div style="font-size: 14px; color: #C9D1DC; line-height: 1.45">Built against SDK 0.0.9. Run <code style="font-family: ui-monospace, monospace; color: #F5F7FA">arcade dev</code> to rebuild.</div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border-radius: 20px; border: 3px dashed rgba(255,255,255,0.28); padding: 24px; text-align: center">
+        <svg aria-hidden="true" width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="#C9D1DC" stroke-width="3" stroke-linecap="round"><circle cx="28" cy="28" r="25"></circle><path d="M28 17v22M17 28h22"></path></svg>
+        <div style="font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 700">Add a game</div>
+        <div style="font-size: 14px; color: #C9D1DC; line-height: 1.5">Scaffold one, then drop the .mgame into the library folder</div>
+        <code style="padding: 8px 14px; border-radius: 8px; background: rgba(255,255,255,0.1); font-family: ui-monospace, monospace; font-size: 15px">arcade new my-game</code>
+      </div>
+    </div>
+
+    <div style="margin-top: auto; display: flex; justify-content: space-between; font-size: 14px; color: #9AA4B2">
+      <div>Keyboard: ← → to move · Return to play · Esc to go back</div>
+      <div>~/Library/Application Support/MotionArcade/games</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

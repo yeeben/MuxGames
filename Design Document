@@ -1,0 +1,323 @@
+# Motion Arcade — design document
+
+
+Dec 12, 2026 · Draft v0.1, for review · Live copy: https://claude.ai/artifact/5FdkgNdEcMHzvBLqgqfkMm
+
+
+## Overview
+
+
+Motion Arcade is a native macOS app, written in Rust, that runs a library of camera-controlled games you write as separate Rust packages. The host owns the camera, the computer vision and the GPU. Each game only reads tracked hands and motion, then draws, so a new game is a few hundred lines rather than a new engine.
+
+
+**Goals**
+
+
+- Motion-to-photon latency under 60 ms (target, to be measured in M0), so a slice feels attached to your hand.
+- Steady rendering at the display's full rate on an M4 MacBook, with vision work on the Neural Engine and GPU and the CPU mostly idle.
+- Add a game by dropping a `.mgame` package into the library folder, with no host rebuild.
+- Hot reload while developing a game: save the code, see the change in a second or two.
+- A launcher you drive with your hand, with keyboard and trackpad as fallback.
+
+
+**Non-goals for v1**
+
+
+- Windows or Linux. Metal and Apple Vision are used directly.
+- Body, face or person-mask tracking. Games use hands only.
+- Online multiplayer, a store, or distribution to other people.
+- Running untrusted games. Games are your own code and run inside the host process.
+
+
+## Decisions
+
+
+Decided at the first review, 2026-12-12. The rest of this document follows them.
+
+
+| Topic | Decision |
+| --- | --- |
+| Game loading | Dynamic library built against the SDK, packaged as `.mgame` |
+| Hardware | MacBook with an M4-family chip and its built-in camera; no external or iPhone camera |
+| Tracking | Hands only: no body pose, face or person mask |
+| Players | Several people may be in frame. Only enrolled players (up to 2) control a game; everyone else is ignored |
+| Art direction | Bright flat shapes over a dimmed camera feed; Blade Rush targets are simple fruit |
+| Audience | Only you run it: an ad-hoc signed app, no notarization or installer |
+| Launcher input | Dwell to select (hold still 0.8 s); no pinch in menus |
+
+
+## System architecture
+
+
+The host is one Rust process with three threads: capture, perception and the game loop. Your game is the only part you write per title; everything else is shared.
+
+
+*(Diagram in the live doc.)* In text:
+
+
+- **Capture · camera thread:** Camera (built-in, 30–60 fps, 1280×720, mirrored) → Frame bus (IOSurface pixel buffers, zero-copy to GPU + Vision).
+- **Perception · vision thread:** Frame bus → Apple Vision (hand pose, up to 6 hands, left/right; Neural Engine) → Tracker (One Euro smoothing, gestures, player matching, predicts to display time). Frame bus → GPU motion (wgpu compute: frame diff → motion grid, color blobs).
+- **Game loop · main thread, display rate:** Tracker + GPU motion → Input snapshot (lock-free triple buffer: players' hands, motion) → Your game (.mgame: `update()` + `render()` every frame via the SDK) → Renderer (wgpu on Metal; camera → game → HUD) → Display (60 or 120 Hz). Game library (loads .mgame, hot reload) → Your game.
+
+
+The game loop reads the newest tracking snapshot every frame and never waits on vision, so a slow vision frame costs accuracy, not frame rate. The renderer also reads the camera texture straight from the frame bus for the background layer.
+
+
+## Game SDK and loading model
+
+
+Each game is a Rust crate built as a dynamic library against the `arcade-sdk` crate, packaged as a `.mgame` folder. The host finds it in the library folder and loads it at runtime, with no host rebuild.
+
+
+**Package layout**
+
+
+```
+bubble-pop.mgame/
+ manifest.toml         # id, name, version, tracking needs, SDK fingerprint
+ libbubble_pop.dylib   # the game
+ cover.png             # 16:9 library art
+ assets/               # sprites, sounds, .wgsl shaders
+```
+
+
+```toml
+id = "local.bubble-pop"
+name = "Bubble Pop"
+version = "0.3.0"
+sdk = "0.1"                         # must match the host's SDK
+players = { min = 1, max = 2 }     # enrolled at the framing check
+
+
+[tracking]                          # host runs only what is asked for
+hands = { per_player = 2, prediction = true }
+motion_grid = { cells = [64, 36] }
+
+
+[display]
+camera_layer = { brightness = 1.0, mirror = true }
+```
+
+
+**The game trait**
+
+
+```rust
+use arcade_sdk::prelude::*;
+
+
+pub struct BubblePop { bubbles: Vec<Bubble>, score: u32 }
+
+
+impl Game for BubblePop {
+   fn init(ctx: &mut InitCtx) -> Self {
+       let atlas = ctx.assets.atlas("bubbles.png");
+       BubblePop { bubbles: vec![], score: 0 }
+   }
+
+
+   // Called at display rate (120 Hz). Hands are predicted to this frame's display time.
+   fn update(&mut self, ctx: &mut FrameCtx) {
+       // Only enrolled players' hands arrive here; bystanders are filtered out by the host.
+       for player in ctx.input.players() {
+           for hand in player.hands() {
+               let tip = hand.tip(Finger::Index);
+               self.bubbles.retain(|b| !b.hit(tip.pos, 0.02));
+           }
+       }
+       self.bubbles.retain(|b| ctx.input.motion().energy_near(b.pos) < 0.4); // pop by waving
+   }
+
+
+   fn render(&self, gfx: &mut Gfx) {
+       gfx.sprites(self.bubbles.iter().map(Bubble::sprite));
+       gfx.text(self.score.to_string(), Anchor::TopRight);
+   }
+}
+
+
+arcade_sdk::export_game!(BubblePop);   // emits the C-ABI entry points
+```
+
+
+Optional hooks: `on_pause`, `on_resume`, `save_state` and `restore_state` (serde, used by hot reload), and `custom_pass` for raw wgpu access with your own WGSL shaders.
+
+
+**How games are loaded: options**
+
+
+| Option | GPU access for the game | Crash isolation | Hot reload | Effort |
+| --- | --- | --- | --- | --- |
+| Dynamic library + SDK (recommended) | Full, through SDK and raw wgpu | Panics caught at the boundary; a segfault takes down the host | Yes, unload and reload the dylib | Medium |
+| WebAssembly (wasmtime) | Indirect, via host draw calls only | Full | Yes | High |
+| Separate process per game | Full, own wgpu device; camera shared via IOSurface | Full | Restart the process | High |
+| Statically linked into the host | Full | None | No, rebuild the host | Low |
+
+
+The dynamic library wins because you write every game yourself: isolation buys little, and direct GPU access and hot reload buy a lot. Rust has no stable ABI, so `export_game!` exposes only C functions, and the manifest's SDK fingerprint (rustc version + SDK version) is checked before loading. A mismatch shows "Rebuild needed" on the game's card instead of crashing.
+
+
+**Developer workflow**
+
+
+- `arcade new blade-rush` scaffolds a crate, manifest and placeholder cover.
+- `arcade dev` builds, installs into the library, launches the host on that game and rebuilds on save. The host reloads the dylib and carries state across with `save_state` / `restore_state`.
+- `arcade install` builds a release package into `~/Library/Application Support/MotionArcade/games/`.
+
+
+**Running it on your Mac.** The host is a small `.app` bundle with an `NSCameraUsageDescription` entry, ad-hoc signed by the build script, so macOS asks for camera access once and remembers it. No Developer ID, notarization or installer is needed while only you run it.
+
+
+## Computer vision pipeline
+
+
+Apple's Vision framework tracks hands and bodies on the Neural Engine, and wgpu compute shaders do cheap per-pixel work on the GPU. Camera frames reach both without a CPU copy, and the game never waits on vision.
+
+
+- **Capture.** The M4 MacBook's built-in camera through AVFoundation at 1280×720, which is enough for hand pose and cheaper than full resolution. 60 fps if the camera offers it at 720p, else 30 fps (checked in M0). Center Stage is switched off, because its automatic cropping and panning would move the image under the players' hands.
+- **Zero copy.** Each frame is an IOSurface-backed `CVPixelBuffer`. Vision reads it directly. The same buffer becomes a Metal texture through `CVMetalTextureCache`, then a wgpu texture through wgpu's Metal interop, for the camera layer and GPU compute.
+- **Rust bindings.** `objc2-av-foundation`, `objc2-vision`, `objc2-core-video` and `objc2-metal`. No Swift or Objective-C code in the repo.
+- **Run only what is needed.** The loaded game's manifest picks which requests run. A game that ignores the motion grid never pays for it.
+- **Tracker.** A One Euro filter per joint removes jitter without adding lag. Velocity comes from successive frames. Each joint is extrapolated to the predicted display time of the next frame, which hides part of the camera latency. Low-confidence joints are dropped; hands keep their identity across frames by nearest match.
+- **Gestures.** Pinch, open palm, fist and point are computed in the tracker, so every game and the launcher read them the same way.
+- **Swappable backend.** A `VisionBackend` trait leaves room for a Core ML model (for example a converted hand-landmark model) or ONNX Runtime if Apple Vision proves too slow or too coarse.
+- **Threads.** Capture, vision and the game loop run on separate threads. Results go to the game loop through a lock-free triple buffer, so a slow vision frame repeats the last prediction and never stalls rendering.
+
+
+**Signals a game can request**
+
+
+| Signal | Source | Runs on | Typical use |
+| --- | --- | --- | --- |
+| Hands: 21 joints and left/right each, up to 6 hands in view | `VNDetectHumanHandPoseRequest` | Neural Engine | Slicing, pointing, popping, gestures |
+| Players: each enrolled player's two hands | Tracker, from hands | CPU | Single- and two-player games |
+| Motion grid, for example 64×36 cells | wgpu compute: frame difference | GPU | Pop anything you wave at |
+| Color blobs | wgpu compute: HSV threshold | GPU | Props such as a colored glove or wand |
+| Camera texture | Frame bus | GPU | Background layer and effects |
+
+
+### Players and other people in frame
+
+
+The host decides which hands belong to which player, so a game only ever sees its players' hands and never a passer-by's.
+
+
+1. **Enrol at the framing check.** Each player raises both hands. The host records a lane for each player (the screen strip around their wrists) and a hand size (wrist to middle knuckle, a stand-in for distance from the camera). One player gets the middle of the frame; two players get the left and right halves.
+2. **Match every frame.** Vision returns up to 6 hands, so extra people cannot crowd out the players. Each hand is matched to the player whose lane, left/right side and hand size fit best, and to that player's hand from the last frame.
+3. **Ignore everyone else.** A hand that fits no enrolled player, such as someone walking behind you or a friend watching, never reaches the game. The debug overlay shows it greyed out.
+4. **Handle players leaving.** If a player's hands are gone for 2 s, the game pauses and shows "Player 2, step back into your side". Lanes drift slowly to follow players who shift around.
+5. **Two players at most in v1.** The built-in camera's view likely fits two people side by side at about 1.5 m; M0 confirms it. Without body tracking, hands are the only way to tell people apart, so players need to keep to their own side.
+
+
+In the SDK, `ctx.input.players()` gives each enrolled player with their `left()` and `right()` hands, and `ctx.input.hands()` is a shortcut for all enrolled players' hands.
+
+
+## Rendering and audio
+
+
+The host renders with wgpu on its Metal backend at the display's rate, 120 Hz on a MacBook Pro's ProMotion display or 60 Hz on a MacBook Air, independent of the 30 or 60 fps camera. Hand positions between camera frames come from the tracker's prediction, so motion stays smooth at the display's rate.
+
+
+- **Frame pacing.** FIFO presentation with `desired_maximum_frame_latency = 1`, so at most one frame waits in the queue.
+- **Layers, back to front.** (1) Camera feed, mirrored, with a per-game style: dimmed, blurred, posterized or hidden. (2) Game world. (3) Effects: particles and trails. (4) HUD. (5) Debug overlay: skeleton, confidence, frame timings, toggled with the backtick key.
+- **SDK draw API.** Batched sprites from texture atlases, a GPU particle system in compute shaders, ribbon trails for fingertip paths, SDF text, and `custom_pass` for raw wgpu with your own WGSL.
+- **Window.** `winit`, fullscreen on the built-in display by default.
+- **Audio.** The `kira` crate for low-latency sound. Effects fire on the same frame as the hit and pan left or right with the hit's screen position.
+
+
+## Launcher and in-game UX
+
+
+You drive the whole app with one hand: your index fingertip is the cursor, and you select by holding it still. Every screen is drawn in the [Motion Arcade mockups](https://claude.ai/artifact/1gxX9U5jkM4zyu7wQFUt7x) canvas, where Play steps through Library, Framing check, Blade Rush and Results.
+
+
+- **Cursor.** A ring follows player 1's index fingertip, whichever hand is raised higher. Hold still for 0.8 s and the ring fills to select. Menus ignore pinches, so a stray gesture never picks anything.
+- **Back and pause.** Hold an open palm for 1 s. Esc, arrows and Return always work too.
+- **Big targets.** Anything you select with a hand is at least 200 × 80 px, because fingertip aim is coarser than a trackpad.
+- **Camera always present.** You see yourself behind every screen, dimmed in menus and per game during play.
+
+
+| Screen | Purpose | Key elements |
+| --- | --- | --- |
+| Library | Pick a game | Game cards with cover art, best score and the tracking each needs; a Rebuild needed badge on SDK mismatch; an Add a game card with `arcade new` |
+| Framing check | Get the player in shot before play | Dashed play area, detected hands ringed, checklist (hands, position, lighting), player count with bystanders marked as ignored, countdown that starts when every player's hands are up |
+| Blade Rush in play | Slicing | Score, timer bar, lives, fingertip ribbon, sliced fruit, combo callout, tracking and latency chip |
+| Bubble Pop in play | Popping | Mode switcher (Zen, Color match, Two players), gesture key, gesture labels by each hand |
+| Results | Close the round | Score with change from your best, three stats, top-5 rounds, Play again and Library as large dwell targets |
+| Developer overlay | Build and tune games | Hot-reload toast with kept state, skeleton and motion-grid layers, per-stage latency, fps, CPU, dropped frames |
+
+
+## Launch titles
+
+
+Two original games ship with v1 and prove the SDK from two directions: Blade Rush needs fast, precise fingertips, and Bubble Pop needs forgiving input from any hand or motion. Both support one or two players.
+
+
+### Blade Rush (slicing)
+
+
+- Simple flat fruit (apple, orange, pear, lemon, watermelon slice) launch in arcs from the bottom of the screen with simple ballistic physics.
+- Each index fingertip leaves a glowing ribbon of its last 150 ms. A ribbon segment slices a target when it crosses it faster than a speed threshold, tuned in playtests (start near 1.5 screen widths per second).
+- A cut splits the sprite along the line from entry to exit point with a shader clip, then throws the two halves, showing the fruit's inside, with a burst of juice particles.
+- Three or more fruit in one swipe score a combo. Slicing a spiky hazard ball costs a life. Modes: 60-second score attack, and three lives.
+- Two players: each slices on their own half, the fruit stream splits evenly, and the higher score wins. Needs: hands with prediction. Camera layer dimmed to 40% so targets read clearly.
+
+
+### Bubble Pop
+
+
+- Bubbles rise with a slow sway and pop when any hand joint, or an active motion-grid cell, touches them.
+- **Zen:** any touch pops. **Color match:** pinch pops blue, open palm pops pink. **Two players:** each player pops the bubbles of their own color, on their own side.
+- Needs: hands and motion grid. Camera layer at full brightness, so you see yourself among the bubbles.
+
+
+## Latency and performance budget
+
+
+The target is under 60 ms from hand motion to pixels, with prediction making it feel closer to 40 ms. Every number below is an estimate until the M0 spike measures it.
+
+
+| Stage | Budget (ms, estimate) | Runs on |
+| --- | --- | --- |
+| Camera exposure and readout | 17–33 (60 or 30 fps) | Camera |
+| Vision hand pose | 5–10 | Neural Engine |
+| Tracker: filter and predict | < 0.5 | CPU, vision thread |
+| Game update | < 1 | CPU, main thread |
+| Render and present | ≤ 8.3 (one 120 Hz frame) | GPU |
+| Display scan-out | ≈ 8 | Display |
+
+
+- **Measuring it.** The M0 spike flashes the screen when a fingertip crosses a line. A phone filming at 240 fps slow motion captures both, and counting frames gives the real end-to-end latency.
+- **Resource targets.** CPU under 15% of one core during play, no dropped frames over a 10-minute session, and thermals that keep the fan quiet on the M4 MacBook.
+- **Built-in profiling.** The debug overlay shows per-stage timings from `tracing` spans, so regressions show up while you play.
+
+
+## Milestones
+
+
+M0 is a throwaway spike that answers the riskiest question, end-to-end latency, before any platform code is written. Each later milestone ends with something you can play.
+
+
+1. **M0 · Latency spike.** Camera to Apple Vision to fingertip dots drawn with wgpu; measure motion-to-photon latency.
+  *Gate: under 80 ms measured, or switch the vision backend before building more.*
+2. **M1 · Engine core.** Vision service, tracker, compositor and SDK traits; Bubble Pop linked straight into the host.
+  *Gate: Bubble Pop holds the display's full rate for 10 minutes.*
+3. **M2 · Game packaging + launcher.** `.mgame` loader, hand-controlled library launcher, `arcade` CLI, hot reload.
+  *Gate: a new game installs with no host rebuild.*
+4. **M3 · Blade Rush + polish.** Fruit slicing game, two-player lanes, framing check with player enrolment, high scores, debug overlay.
+  *Gate: both games feel good in a blind playtest.*
+5. **M4 · Extras.** Replay recording and more games.
+
+
+No dates yet: they depend on how many hours a week go into this, which is worth settling at review.
+
+
+## Open questions
+
+
+- [ ] **MacBook Air or Pro?** A Pro's ProMotion display runs at 120 Hz, an Air's at 60 Hz. Only the render target changes.
+- [ ] **Camera frame rate.** Does the built-in camera deliver 60 fps at 720p, or only 30? Measured in M0; 60 would cut about 15 ms of latency.
+- [ ] **Player cap.** Two players side by side is the v1 limit. Is that enough?
+
+
+

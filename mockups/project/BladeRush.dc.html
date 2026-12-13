@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blade Rush in play</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; font-family: Inter, sans-serif; color: #F5F7FA; background: #2A2F38">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 250px; background: #22262D"></div>
+    <div style="position: absolute; left: 1060px; top: 120px; width: 280px; height: 360px; background: #3B4352; border-radius: 6px"></div>
+    <div style="position: absolute; left: 120px; top: 150px; width: 150px; height: 500px; background: #31363E"></div>
+    <div style="position: absolute; left: 640px; top: 300px; width: 150px; height: 184px; background: #5A606B; border-radius: 50%"></div>
+    <div style="position: absolute; left: 500px; top: 490px; width: 430px; height: 460px; background: #4E545E; border-radius: 200px 200px 0 0"></div>
+    <div style="position: absolute; left: 880px; top: 260px; width: 50px; height: 300px; background: #4E545E; border-radius: 25px; transform: rotate(32deg); transform-origin: 25px 300px"></div>
+    <div style="position: absolute; inset: 0; background: rgba(8, 10, 14, 0.6)"></div>
+  </div>
+
+  <a href="Results.dc.html" aria-label="Finish the round and see results" style="position: absolute; inset: 0; display: block">
+    <svg aria-hidden="true" style="position: absolute; inset: 0" width="1440" height="900" viewBox="0 0 1440 900">
+      <path d="M300 650 C 520 570, 760 430, 1010 290" stroke="#3DD9FF" stroke-width="26" opacity="0.22" fill="none" stroke-linecap="round"></path>
+      <path d="M420 600 C 600 520, 800 400, 1010 290" stroke="#3DD9FF" stroke-width="12" opacity="0.5" fill="none" stroke-linecap="round"></path>
+      <path d="M560 540 C 700 480, 860 370, 1010 290" stroke="#E9FBFF" stroke-width="5" fill="none" stroke-linecap="round"></path>
+      <circle cx="1010" cy="290" r="11" fill="#FFFFFF"></circle>
+      <circle cx="1010" cy="290" r="20" fill="none" stroke="#3DD9FF" stroke-width="3"></circle>
+    </svg>
+
+    <svg aria-hidden="true" style="position: absolute; left: 395px; top: 470px; transform: rotate(-38deg)" width="110" height="110" viewBox="0 0 100 100"><path d="M6 30 A44 44 0 0 0 50 74 L50 30 Z" fill="#2FA84F"></path><path d="M13 30 A37 37 0 0 0 50 67 L50 30 Z" fill="#FF4D6D"></path><ellipse cx="34" cy="44" rx="2.5" ry="4" fill="#1D1D1D"></ellipse><ellipse cx="42" cy="56" rx="2.5" ry="4" fill="#1D1D1D"></ellipse></svg>
+    <svg aria-hidden="true" style="position: absolute; left: 470px; top: 560px; transform: rotate(14deg)" width="110" height="110" viewBox="0 0 100 100"><path d="M50 30 L50 74 A44 44 0 0 0 94 30 Z" fill="#2FA84F"></path><path d="M50 30 L50 67 A37 37 0 0 0 87 30 Z" fill="#FF4D6D"></path><ellipse cx="62" cy="44" rx="2.5" ry="4" fill="#1D1D1D"></ellipse><ellipse cx="58" cy="56" rx="2.5" ry="4" fill="#1D1D1D"></ellipse></svg>
+
+    <svg aria-hidden="true" style="position: absolute; left: 640px; top: 380px; transform: rotate(-30deg)" width="84" height="84" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#FF8C1A"></circle><circle cx="50" cy="50" r="33" fill="#FFC170"></circle><path d="M50 18v64M18 50h64M27 27l46 46M73 27L27 73" stroke="#FFE3B8" stroke-width="3"></path></svg>
+    <svg aria-hidden="true" style="position: absolute; left: 720px; top: 460px; transform: rotate(40deg)" width="84" height="84" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#FF8C1A"></circle><circle cx="50" cy="50" r="33" fill="#FFC170"></circle><path d="M50 18v64M18 50h64M27 27l46 46M73 27L27 73" stroke="#FFE3B8" stroke-width="3"></path></svg>
+
+    <svg aria-hidden="true" style="position: absolute; left: 815px; top: 290px; transform: rotate(-24deg)" width="88" height="88" viewBox="0 0 100 100"><path d="M50 28c-8-6-30-8-34 14-4 22 12 48 26 48 4 0 6-2 8-2z" fill="#E5383B"></path><path d="M49 32c-8-4-26-4-29 12-3 18 9 40 21 40 3 0 5-1 8-2z" fill="#FFF1D6"></path><ellipse cx="42" cy="56" rx="3" ry="5" fill="#6B3E1F"></ellipse></svg>
+    <svg aria-hidden="true" style="position: absolute; left: 880px; top: 360px; transform: rotate(28deg)" width="88" height="88" viewBox="0 0 100 100"><path d="M50 28c8-6 30-8 34 14 4 22-12 48-26 48-4 0-6-2-8-2z" fill="#E5383B"></path><path d="M51 32c8-4 26-4 29 12 3 18-9 40-21 40-3 0-5-1-8-2z" fill="#FFF1D6"></path><ellipse cx="58" cy="56" rx="3" ry="5" fill="#6B3E1F"></ellipse><path d="M50 30c0-8 2-14 6-18" stroke="#6B3E1F" stroke-width="4" fill="none" stroke-linecap="round"></path></svg>
+
+    <svg aria-hidden="true" style="position: absolute; left: 380px; top: 440px" width="760" height="260" viewBox="0 0 760 260">
+      <circle cx="80" cy="120" r="7" fill="#FF4D6D"></circle><circle cx="56" cy="96" r="4" fill="#FF4D6D"></circle><circle cx="120" cy="150" r="5" fill="#FF4D6D"></circle><circle cx="40" cy="160" r="3" fill="#FF4D6D"></circle>
+      <circle cx="330" cy="20" r="6" fill="#FFB347"></circle><circle cx="300" cy="60" r="4" fill="#FFB347"></circle><circle cx="350" cy="70" r="3" fill="#FFB347"></circle>
+    </svg>
+    <svg aria-hidden="true" style="position: absolute; left: 860px; top: 300px" width="120" height="120" viewBox="0 0 120 120"><circle cx="20" cy="30" r="5" fill="#FFF1D6"></circle><circle cx="60" cy="14" r="4" fill="#FFF1D6"></circle><circle cx="90" cy="40" r="3" fill="#FFF1D6"></circle></svg>
+
+    <div style="position: absolute; left: 520px; top: 430px; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 700; color: #FFFFFF">+10</div>
+    <div style="position: absolute; left: 760px; top: 350px; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 700; color: #FFFFFF">+10</div>
+
+    <div style="position: absolute; left: 1050px; top: 300px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; transform: rotate(-6deg)">
+      <div style="padding: 6px 16px; border-radius: 12px; background: #FFB020; color: #2A1A00; font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; line-height: 1.1">3× COMBO</div>
+      <div style="padding-left: 8px; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 700; color: #FFD47A">+30 bonus</div>
+    </div>
+
+    <svg aria-hidden="true" style="position: absolute; left: 150px; top: 250px; transform: rotate(-20deg)" width="104" height="104" viewBox="0 0 100 100"><path d="M50 20c-8 0-10 12-12 22-2 8-16 14-16 30 0 14 12 22 28 22s28-8 28-22c0-16-14-22-16-30-2-10-4-22-12-22z" fill="#A7C93A"></path><path d="M50 22c0-6 1-10 4-14" stroke="#6B3E1F" stroke-width="4" fill="none" stroke-linecap="round"></path><ellipse cx="38" cy="70" rx="5" ry="9" fill="#FFFFFF" opacity="0.3"></ellipse></svg>
+    <svg aria-hidden="true" style="position: absolute; left: 340px; top: 140px" width="96" height="96" viewBox="0 0 100 100"><circle cx="50" cy="54" r="38" fill="#FF8C1A"></circle><path d="M50 16c4-6 14-8 18-4-4 6-12 8-18 4z" fill="#3FA34D"></path><circle cx="36" cy="44" r="7" fill="#FFFFFF" opacity="0.3"></circle></svg>
+    <svg aria-hidden="true" style="position: absolute; left: 1200px; top: 560px; transform: rotate(24deg)" width="100" height="100" viewBox="0 0 100 100"><ellipse cx="50" cy="52" rx="38" ry="28" fill="#FFD43B"></ellipse><ellipse cx="11" cy="52" rx="6" ry="5" fill="#FFD43B"></ellipse><ellipse cx="89" cy="52" rx="6" ry="5" fill="#FFD43B"></ellipse><ellipse cx="38" cy="44" rx="9" ry="5" fill="#FFFFFF" opacity="0.35"></ellipse></svg>
+    <svg aria-hidden="true" style="position: absolute; left: 1010px; top: 690px" width="104" height="104" viewBox="0 0 100 100"><path d="M50 28c-8-6-30-8-34 14-4 22 12 48 26 48 4 0 6-2 8-2s4 2 8 2c14 0 30-26 26-48-4-22-26-20-34-14z" fill="#E5383B"></path><path d="M50 30c0-8 2-14 6-18" stroke="#6B3E1F" stroke-width="4" fill="none" stroke-linecap="round"></path><path d="M56 18c6-8 16-8 20-4-6 6-14 8-20 4z" fill="#3FA34D"></path><ellipse cx="32" cy="46" rx="6" ry="10" fill="#FFFFFF" opacity="0.35"></ellipse></svg>
+
+    <svg aria-hidden="true" style="position: absolute; left: 1150px; top: 150px" width="100" height="100" viewBox="0 0 100 100"><polygon points="50,2 58,22 76,8 74,30 96,28 82,44 98,58 76,62 84,84 64,76 58,98 48,80 34,96 32,74 10,82 20,62 2,52 20,42 8,22 30,26 30,4 42,22" fill="#FF3B3B"></polygon><circle cx="50" cy="50" r="28" fill="#2B2B33"></circle><path d="M50 36v16" stroke="#FF3B3B" stroke-width="6" stroke-linecap="round"></path><circle cx="50" cy="62" r="3.5" fill="#FF3B3B"></circle></svg>
+  </a>
+
+  <div style="position: absolute; left: 48px; top: 36px; display: flex; flex-direction: column; gap: 2px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 72px; font-weight: 700; line-height: 1">1,240</div>
+    <div style="font-size: 16px; color: #C9D1DC">Best 1,380</div>
+  </div>
+
+  <div style="position: absolute; left: 470px; top: 48px; width: 500px; display: flex; flex-direction: column; gap: 8px; align-items: center">
+    <div style="width: 100%; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.18); overflow: hidden"><div style="width: 63%; height: 100%; background: #3DD9FF; border-radius: 7px"></div></div>
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">0:38</div>
+  </div>
+
+  <div style="position: absolute; right: 48px; top: 44px; display: flex; gap: 10px" role="img" aria-label="2 of 3 lives left">
+    <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z" fill="#FF4D6D"></path></svg>
+    <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z" fill="#FF4D6D"></path></svg>
+    <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="2"></path></svg>
+  </div>
+
+  <div style="position: absolute; left: 48px; bottom: 36px; display: flex; gap: 10px">
+    <div style="padding: 8px 14px; border-radius: 999px; background: rgba(14,17,22,0.8); font-size: 14px; display: flex; gap: 8px; align-items: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: #4ADE80"></span>2 hands tracked</div>
+    <div style="padding: 8px 14px; border-radius: 999px; background: rgba(14,17,22,0.8); font-size: 14px; color: #C9D1DC">120 Hz · 41 ms</div>
+  </div>
+  <div style="position: absolute; right: 48px; bottom: 36px; padding: 8px 14px; border-radius: 999px; background: rgba(14,17,22,0.8); font-size: 14px; color: #C9D1DC">Open palm to pause · Score attack</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
