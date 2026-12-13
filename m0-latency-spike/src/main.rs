@@ -33,7 +33,7 @@ m0-latency-spike [options]
   --hands N         most hands Vision looks for (default 2; the design doc's host uses 6)
   --fps N           camera frame rate to ask for (default 60)
   --frame-latency N frames the display queue may hold: 2 (default) or 1 (the
-                    design doc's setting, which halves the frame rate or worse)
+                    design doc's setting, which cut fullscreen 120 Hz to 40 fps)
   --vision-device D run Vision's model on cpu, gpu or ane (the Neural Engine);
                     by default Vision chooses
   --no-camera       start with the camera layer off

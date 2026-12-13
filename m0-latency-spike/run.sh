@@ -23,3 +23,9 @@ mkdir -p "$run"
 open -W -n "$app" --stdout "$PWD/$run/log.txt" --stderr "$PWD/$run/log.txt" \
     --args --out "$PWD/$run" "$@"
 cat "$run/log.txt"
+case " $* " in *" --help "*|*" -h "*) exit 0 ;; esac
+if [ ! -f "$run/report.txt" ]; then
+    echo "The app quit without writing a report. If nothing is printed above, it crashed:"
+    echo "look for m0-latency-spike in ~/Library/Logs/DiagnosticReports."
+    exit 1
+fi
