@@ -1,0 +1,311 @@
+//! Motion Arcade: the host. It owns the camera, hand tracking and the GPU, and
+//! runs one game on top: Blade Rush.
+//!
+//! This is the design doc's host in its simplest form. The game is linked in
+//! directly; the game library, `.mgame` packages and hot reload come later.
+
+mod blade_rush;
+mod capture;
+mod clock;
+mod render;
+mod sdk;
+mod snapshots;
+mod tracker;
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, NamedKey};
+use winit::window::{Fullscreen, Window, WindowId};
+
+use blade_rush::BladeRush;
+use capture::{Camera, Shared};
+use clock::host_now;
+use render::{CamRect, Renderer, Shapes, rgb};
+use sdk::{Game, Input};
+use tracker::Tracker;
+
+const USAGE: &str = "\
+motion-arcade [options]
+  --windowed        run in a window (fullscreen is the default)
+  --seconds N       quit after N seconds
+  --snapshots DIR   play a scripted round with no camera or window and save
+                    pictures of it to DIR, then quit
+
+Keys while playing
+  Return or Space   press the button on screen
+  [ and ]           less or more prediction of hand movement
+  `                 show tracking numbers
+  C                 camera picture on or off
+  Esc               quit";
+
+struct Opts {
+    windowed: bool,
+    seconds: Option<f64>,
+    snapshots: Option<PathBuf>,
+}
+
+impl Opts {
+    fn parse() -> Result<Self, String> {
+        let mut o = Opts { windowed: false, seconds: None, snapshots: None };
+        let mut args = std::env::args().skip(1);
+        while let Some(arg) = args.next() {
+            let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
+            match arg.as_str() {
+                "--windowed" => o.windowed = true,
+                "--seconds" => o.seconds = Some(value("--seconds")?.parse().map_err(|_| "--seconds needs a number")?),
+                "--snapshots" => o.snapshots = Some(PathBuf::from(value("--snapshots")?)),
+                "--help" | "-h" => return Err(String::new()),
+                other => return Err(format!("Unknown option {other}")),
+            }
+        }
+        Ok(o)
+    }
+}
+
+/// Where scores are kept between runs.
+fn scores_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join("Library/Application Support/MotionArcade/blade-rush-scores.txt"))
+}
+
+struct App {
+    opts: Opts,
+    shared: Arc<Shared>,
+    camera: Camera,
+    window: Option<Arc<Window>>,
+    renderer: Option<Renderer>,
+    refresh_hz: f32,
+    tracker: Tracker,
+    game: BladeRush,
+    t_start: f64,
+    t_last_frame: Option<f64>,
+    frame_times: VecDeque<f64>,
+    confirm: bool,
+    show_camera: bool,
+    show_debug: bool,
+    error: Option<String>,
+}
+
+impl App {
+    fn frame(&mut self) {
+        let Some(renderer) = self.renderer.as_mut() else { return };
+
+        // Blocks until the display can take another frame. Everything read after
+        // this is as fresh as it can be for the frame about to be drawn.
+        let Some(frame) = renderer.acquire() else { return };
+        let now = host_now();
+        let snapshot = self.shared.latest.lock().unwrap().clone();
+
+        if self.show_camera {
+            let pixels = self.shared.frame.lock().unwrap().take();
+            if let Some(pixels) = pixels {
+                renderer.upload_camera(&pixels);
+                *self.shared.spare.lock().unwrap() = Some(pixels.data);
+            }
+        }
+
+        let (w, h) = renderer.size();
+        let cam = &self.camera.info;
+        let cam_rect = CamRect::fill(w, h, cam.width as f32 / cam.height.max(1) as f32);
+        if let Some(snapshot) = &snapshot {
+            self.tracker.ingest(snapshot, now, h, |x, y| cam_rect.to_screen(x, y));
+        }
+
+        // This frame reaches the screen about two refreshes from now.
+        let t_display = now + 2.0 / self.refresh_hz as f64;
+        let dt = self.t_last_frame.map_or(1.0 / self.refresh_hz, |last| (now - last) as f32).clamp(0.001, 0.05);
+        self.t_last_frame = Some(now);
+        self.frame_times.push_back(now);
+        while self.frame_times.front().is_some_and(|&t| now - t > 1.0) {
+            self.frame_times.pop_front();
+        }
+
+        let input = Input {
+            now,
+            dt,
+            cursors: self.tracker.cursors(t_display, h),
+            confirm: std::mem::take(&mut self.confirm),
+            fps: self.frame_times.len() as f32,
+            latency_ms: self.tracker.latency_ms,
+        };
+        self.game.update(&input, w, h);
+
+        let mut shapes = Shapes::new(w, h);
+        self.game.render(&mut shapes, &input);
+        if self.show_debug {
+            let u = shapes.unit();
+            let lines = [
+                format!("CAMERA TO SCREEN  {:.0} MS", self.tracker.latency_ms + 2000.0 / self.refresh_hz),
+                format!("PREDICTION  {:.0}%   ( [ AND ] CHANGE IT )", self.tracker.lead * 100.0),
+                format!("HANDS {}   {:.0} FPS   DISPLAY {:.0} HZ", self.tracker.hands(), input.fps, self.refresh_hz),
+                format!("CAMERA {}X{}  {:.0} FPS", cam.width, cam.height, cam.fps),
+            ];
+            let y0 = h / 2.0 - 60.0 * u;
+            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 118.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
+            for (i, line) in lines.iter().enumerate() {
+                shapes.text(52.0 * u, y0 + i as f32 * 24.0 * u, 2.0 * u, line, rgb(0xF5F7FA, 1.0));
+            }
+        }
+
+        let camera_layer = self.show_camera.then_some((cam_rect, self.game.camera_brightness()));
+        self.renderer.as_mut().unwrap().draw(frame, camera_layer, &shapes);
+    }
+
+    fn key(&mut self, key: &Key, event_loop: &ActiveEventLoop) {
+        match key {
+            Key::Named(NamedKey::Escape) => event_loop.exit(),
+            Key::Named(NamedKey::Enter | NamedKey::Space) => self.confirm = true,
+            Key::Character(c) => match c.as_str() {
+                "[" => self.tracker.lead = (self.tracker.lead - 0.1).max(0.0),
+                "]" => self.tracker.lead = (self.tracker.lead + 0.1).min(1.5),
+                "`" => self.show_debug = !self.show_debug,
+                "c" | "C" => {
+                    self.show_camera = !self.show_camera;
+                    self.shared.want_pixels.store(self.show_camera, Ordering::Relaxed);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let mut attributes = Window::default_attributes().with_title("Motion Arcade");
+        attributes = if self.opts.windowed {
+            attributes.with_inner_size(LogicalSize::new(1280.0, 800.0))
+        } else {
+            attributes.with_fullscreen(Some(Fullscreen::Borderless(None)))
+        };
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => Arc::new(window),
+            Err(e) => {
+                self.error = Some(format!("Could not open a window: {e}"));
+                return event_loop.exit();
+            }
+        };
+        window.set_cursor_visible(self.opts.windowed);
+        if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
+            self.refresh_hz = mhz as f32 / 1000.0;
+        }
+        // Two queued frames: one caps a fullscreen 120 Hz display at 40 fps (M0 finding).
+        match Renderer::new(window.clone(), 2) {
+            Ok(renderer) => self.renderer = Some(renderer),
+            Err(e) => {
+                self.error = Some(format!("Could not start the GPU renderer: {e}"));
+                return event_loop.exit();
+            }
+        }
+        self.t_start = host_now();
+        window.request_redraw();
+        self.window = Some(window);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => {
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event: KeyEvent { logical_key, state: ElementState::Pressed, repeat: false, .. },
+                ..
+            } => self.key(&logical_key, event_loop),
+            WindowEvent::RedrawRequested => {
+                self.frame();
+                if self.opts.seconds.is_some_and(|s| host_now() - self.t_start >= s) {
+                    event_loop.exit();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+}
+
+fn main() {
+    let opts = match Opts::parse() {
+        Ok(opts) => opts,
+        Err(message) => {
+            if !message.is_empty() {
+                eprintln!("{message}\n");
+            }
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    };
+
+    if let Some(dir) = &opts.snapshots {
+        if let Err(e) = snapshots::run(dir) {
+            eprintln!("Snapshots: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let shared = Arc::new(Shared::default());
+    shared.want_pixels.store(true, Ordering::Relaxed);
+    // Up to 2 hands, 60 fps if the camera has it, BGRA for the camera layer.
+    let camera = match capture::start(shared.clone(), 60.0, 2, true, None) {
+        Ok(camera) => camera,
+        Err(e) => {
+            eprintln!("Camera: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "Camera: {} at {}x{}, {:.0} fps",
+        camera.info.name, camera.info.width, camera.info.height, camera.info.fps
+    );
+
+    let event_loop = EventLoop::new().expect("could not start the event loop");
+    event_loop.set_control_flow(ControlFlow::Poll);
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64);
+    let mut app = App {
+        opts,
+        shared,
+        camera,
+        window: None,
+        renderer: None,
+        refresh_hz: 60.0,
+        tracker: Tracker::new(),
+        game: BladeRush::new(scores_path(), seed),
+        t_start: host_now(),
+        t_last_frame: None,
+        frame_times: VecDeque::new(),
+        confirm: false,
+        show_camera: true,
+        show_debug: false,
+        error: None,
+    };
+    if let Err(e) = event_loop.run_app(&mut app) {
+        eprintln!("Event loop: {e}");
+    }
+    if let Some(e) = &app.error {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+    let dropped = app.shared.frames_dropped.load(Ordering::Relaxed);
+    let delivered = app.shared.frames_delivered.load(Ordering::Relaxed);
+    println!("Camera frames: {delivered} tracked, {dropped} dropped. Tracking delay: {:.0} ms.", app.tracker.latency_ms);
+}
