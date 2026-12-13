@@ -13,6 +13,30 @@ pub struct Cursor {
     pub y: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gesture {
+    /// Anything else, including a hand too unclear to read.
+    None,
+    /// Thumb and index fingertips together.
+    Pinch,
+    /// Fingers stretched out and apart.
+    OpenPalm,
+}
+
+/// A whole hand, for games that react to any part of it. Positions are in
+/// screen pixels. Unlike a `Cursor` they are not smoothed or predicted: they
+/// are where the camera last saw the hand.
+#[derive(Clone, Debug)]
+pub struct HandPose {
+    /// The same id as this hand's `Cursor`.
+    pub id: u32,
+    /// The fingertips the camera can see: up to five.
+    pub tips: Vec<(f32, f32)>,
+    /// Roughly the middle of the palm.
+    pub center: (f32, f32),
+    pub gesture: Gesture,
+}
+
 /// One frame of input.
 pub struct Input {
     /// Seconds on a clock that only moves forward.
@@ -20,16 +44,92 @@ pub struct Input {
     /// Seconds since the previous frame.
     pub dt: f32,
     pub cursors: Vec<Cursor>,
+    pub hands: Vec<HandPose>,
     /// Return or Space was pressed this frame.
     pub confirm: bool,
+    /// A letter or digit key pressed this frame, in lower case.
+    pub typed: Option<char>,
     /// For the tracking chip: frames per second and camera-to-screen delay.
     pub fps: f32,
     pub latency_ms: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wave {
+    Sine,
+    Triangle,
+    Square,
+    /// Hiss, filtered to a band around the given pitch.
+    Noise,
+}
+
+/// The recipe for one short sound. The host synthesises it; there are no
+/// audio files. A richer effect is several of these played together.
+#[derive(Clone, Copy, Debug)]
+pub struct Sfx {
+    pub wave: Wave,
+    /// Pitch in Hz at the start and at the end; it glides between them.
+    pub from: f32,
+    pub to: f32,
+    pub seconds: f32,
+    /// 0 to 1.
+    pub volume: f32,
+    /// Seconds to reach full volume. Short is a click, long is a swell.
+    pub attack: f32,
+    /// -1 is hard left, 1 is hard right.
+    pub pan: f32,
+    /// Seconds to wait before it starts.
+    pub delay: f32,
+}
+
+impl Sfx {
+    pub fn new(wave: Wave, from: f32, to: f32, seconds: f32, volume: f32) -> Self {
+        Self { wave, from, to, seconds, volume, attack: 0.004, pan: 0.0, delay: 0.0 }
+    }
+
+    pub fn pan(mut self, pan: f32) -> Self {
+        self.pan = pan;
+        self
+    }
+
+    pub fn after(mut self, delay: f32) -> Self {
+        self.delay = delay;
+        self
+    }
+
+    pub fn attack(mut self, attack: f32) -> Self {
+        self.attack = attack;
+        self
+    }
+}
+
+/// The frequency of a note `semitones` above (or below) the A above middle C.
+pub fn note(semitones: f32) -> f32 {
+    440.0 * 2f32.powf(semitones / 12.0)
+}
+
+/// What a game asks of the host during a frame.
+#[derive(Default)]
+pub struct Out {
+    pub sounds: Vec<Sfx>,
+    /// Leave the game and go back to the library.
+    pub leave: bool,
+}
+
+impl Out {
+    pub fn play(&mut self, sfx: Sfx) {
+        self.sounds.push(sfx);
+    }
+
+    /// Plays a sound placed left to right by where it happened on screen.
+    pub fn play_at(&mut self, sfx: Sfx, x: f32, screen_width: f32) {
+        self.sounds.push(sfx.pan((x / screen_width.max(1.0) * 2.0 - 1.0) * 0.7));
+    }
+}
+
 pub trait Game {
     /// Called once per display frame. `w` and `h` are the screen size in pixels.
-    fn update(&mut self, input: &Input, w: f32, h: f32);
+    fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out);
     fn render(&self, g: &mut Shapes, input: &Input);
     /// How bright the camera layer is behind the game, 0 to 1.
     fn camera_brightness(&self) -> f32;
@@ -108,11 +208,30 @@ impl DwellButton {
         g.rrect(self.x, self.y, self.w, self.h, 22.0 * u, rgb(fill, 1.0));
         let px = 5.0 * u;
         g.text_centered(self.x + self.w / 2.0, self.y + self.h / 2.0 - 3.5 * px, px, label, rgb(ink, 1.0));
+        self.draw_ring(g);
+    }
+
+    /// A fingertip is on the button right now.
+    pub fn is_hot(&self) -> bool {
+        self.at.is_some()
+    }
+
+    /// The ring that fills while a fingertip rests on the button. `draw`
+    /// includes it; a screen that draws its own button calls this instead.
+    pub fn draw_ring(&self, g: &mut Shapes) {
+        let u = g.unit();
         if let Some((x, y)) = self.at {
             g.circle(x, y, 44.0 * u, rgb(0x080A0E, 0.55));
             g.arc(x, y, 38.0 * u, 7.0 * u, 1.0, rgb(0xFFFFFF, 0.35));
             g.arc(x, y, 38.0 * u, 7.0 * u, self.progress, rgb(0xFFFFFF, 1.0));
         }
+    }
+}
+
+impl DwellButton {
+    /// A less prominent button: dark with light text.
+    pub fn draw_quiet(&self, g: &mut Shapes, label: &str) {
+        self.draw(g, label, 0x232A35, 0xF5F7FA);
     }
 }
 

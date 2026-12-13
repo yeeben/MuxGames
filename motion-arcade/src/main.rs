@@ -4,13 +4,17 @@
 //! This is the design doc's host in its simplest form. The game is linked in
 //! directly; the game library, `.mgame` packages and hot reload come later.
 
+mod audio;
 mod blade_rush;
+mod bubble_pop;
 mod capture;
 mod clock;
+mod library;
 mod render;
 mod sdk;
 mod snapshots;
 mod tracker;
+mod ui;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -24,42 +28,59 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
+use audio::Audio;
 use blade_rush::BladeRush;
+use bubble_pop::BubblePop;
 use capture::{Camera, Shared};
 use clock::host_now;
+use library::{Choice, Library};
 use render::{CamRect, Renderer, Shapes, rgb};
-use sdk::{Game, Input};
+use sdk::{Game, Input, Out};
 use tracker::Tracker;
 
 const USAGE: &str = "\
 motion-arcade [options]
   --windowed        run in a window (fullscreen is the default)
+  --game NAME       start in a game: blade-rush or bubble-pop
+  --no-sound        run silently
   --seconds N       quit after N seconds
-  --snapshots DIR   play a scripted round with no camera or window and save
-                    pictures of it to DIR, then quit
+  --snapshots DIR   play scripted rounds of every game with no camera or
+                    window, save pictures and sound to DIR, then quit
 
-Keys while playing
-  Return or Space   press the button on screen
+Keys
+  1 and 2           pick a game, or a mode in Bubble Pop
+  Return or Space   press the main button on screen
+  M                 sound on or off
   - and =           less or more smoothing of hand movement
   [ and ]           less or more prediction of hand movement
   `                 show tracking numbers
   C                 camera picture on or off
-  Esc               quit";
+  Esc               back to the library; from the library, quit";
 
 struct Opts {
     windowed: bool,
+    game: Option<Choice>,
+    sound: bool,
     seconds: Option<f64>,
     snapshots: Option<PathBuf>,
 }
 
 impl Opts {
     fn parse() -> Result<Self, String> {
-        let mut o = Opts { windowed: false, seconds: None, snapshots: None };
+        let mut o = Opts { windowed: false, game: None, sound: true, seconds: None, snapshots: None };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--windowed" => o.windowed = true,
+                "--no-sound" => o.sound = false,
+                "--game" => {
+                    o.game = Some(match value("--game")?.as_str() {
+                        "blade-rush" => Choice::BladeRush,
+                        "bubble-pop" => Choice::BubblePop,
+                        other => return Err(format!("Unknown game {other}. Use blade-rush or bubble-pop.")),
+                    })
+                }
                 "--seconds" => o.seconds = Some(value("--seconds")?.parse().map_err(|_| "--seconds needs a number")?),
                 "--snapshots" => o.snapshots = Some(PathBuf::from(value("--snapshots")?)),
                 "--help" | "-h" => return Err(String::new()),
@@ -70,10 +91,15 @@ impl Opts {
     }
 }
 
-/// Where scores are kept between runs.
-fn scores_path() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support/MotionArcade/blade-rush-scores.txt"))
+/// Builds a game, seeded from the clock so every round differs.
+fn start_game(choice: Choice) -> Box<dyn Game> {
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64);
+    match choice {
+        Choice::BladeRush => Box::new(BladeRush::new(true, seed)),
+        Choice::BubblePop => Box::new(BubblePop::new(true, seed)),
+    }
 }
 
 struct App {
@@ -84,7 +110,11 @@ struct App {
     renderer: Option<Renderer>,
     refresh_hz: f32,
     tracker: Tracker,
-    game: BladeRush,
+    library: Library,
+    /// The game being played, or `None` while the library is showing.
+    game: Option<Box<dyn Game>>,
+    audio: Audio,
+    typed: Option<char>,
     t_start: f64,
     t_last_frame: Option<f64>,
     frame_times: VecDeque<f64>,
@@ -132,14 +162,34 @@ impl App {
             now,
             dt,
             cursors: self.tracker.cursors(t_display, dt, h),
+            hands: self.tracker.poses(h),
             confirm: std::mem::take(&mut self.confirm),
+            typed: self.typed.take(),
             fps: self.frame_times.len() as f32,
             latency_ms: self.tracker.latency_ms,
         };
-        self.game.update(&input, w, h);
-
+        let mut out = Out::default();
         let mut shapes = Shapes::new(w, h);
-        self.game.render(&mut shapes, &input);
+        let brightness = match self.game.as_mut() {
+            Some(game) => {
+                game.update(&input, w, h, &mut out);
+                game.render(&mut shapes, &input);
+                game.camera_brightness()
+            }
+            None => {
+                if let Some(choice) = self.library.update(&input, w, h, &mut out) {
+                    self.game = Some(start_game(choice));
+                }
+                self.library.render(&mut shapes, &input, if self.audio.is_on() { "ON" } else { "OFF" });
+                0.12
+            }
+        };
+        if out.leave {
+            self.game = None;
+            self.library.refresh();
+        }
+        out.sounds.into_iter().for_each(|sfx| self.audio.play(sfx));
+
         if self.show_debug {
             let u = shapes.unit();
             let lines = [
@@ -149,21 +199,29 @@ impl App {
                 format!("READINGS HELD BACK AS MISREAD  {}", self.tracker.held_back),
                 format!("HANDS {}   {:.0} FPS   DISPLAY {:.0} HZ", self.tracker.hands(), input.fps, self.refresh_hz),
                 format!("CAMERA {}X{}  {:.0} FPS", cam.width, cam.height, cam.fps),
+                format!("SOUND  {}", self.audio.status.to_uppercase()),
             ];
             let y0 = h / 2.0 - 60.0 * u;
-            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 166.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
+            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 190.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
             for (i, line) in lines.iter().enumerate() {
                 shapes.text(52.0 * u, y0 + i as f32 * 24.0 * u, 2.0 * u, line, rgb(0xF5F7FA, 1.0));
             }
         }
 
-        let camera_layer = self.show_camera.then_some((cam_rect, self.game.camera_brightness()));
+        let camera_layer = self.show_camera.then_some((cam_rect, brightness));
         self.renderer.as_mut().unwrap().draw(frame, camera_layer, &shapes);
     }
 
     fn key(&mut self, key: &Key, event_loop: &ActiveEventLoop) {
         match key {
-            Key::Named(NamedKey::Escape) => event_loop.exit(),
+            Key::Named(NamedKey::Escape) => {
+                // Out of a game to the library; out of the library to the desktop.
+                if self.game.take().is_some() {
+                    self.library.refresh();
+                } else {
+                    event_loop.exit();
+                }
+            }
             Key::Named(NamedKey::Enter | NamedKey::Space) => self.confirm = true,
             Key::Character(c) => match c.as_str() {
                 "[" => self.tracker.lead = (self.tracker.lead - 0.1).max(0.0),
@@ -175,7 +233,8 @@ impl App {
                     self.show_camera = !self.show_camera;
                     self.shared.want_pixels.store(self.show_camera, Ordering::Relaxed);
                 }
-                _ => {}
+                "m" | "M" => self.audio.toggle_mute(),
+                other => self.typed = other.chars().next().map(|c| c.to_ascii_lowercase()),
             },
             _ => {}
         }
@@ -283,9 +342,9 @@ fn main() {
 
     let event_loop = EventLoop::new().expect("could not start the event loop");
     event_loop.set_control_flow(ControlFlow::Poll);
-    let seed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64);
+    let audio = if opts.sound { Audio::start() } else { Audio::silent() };
+    println!("Sound: {}", audio.status);
+    let game = opts.game.map(start_game);
     let mut app = App {
         opts,
         shared,
@@ -294,7 +353,10 @@ fn main() {
         renderer: None,
         refresh_hz: 60.0,
         tracker: Tracker::new(),
-        game: BladeRush::new(scores_path(), seed),
+        library: Library::new(true),
+        game,
+        audio,
+        typed: None,
         t_start: host_now(),
         t_last_frame: None,
         frame_times: VecDeque::new(),
@@ -310,6 +372,7 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(1);
     }
+    println!("Sound: {:.1} s sent to the output ({}).", app.audio.seconds_played(), app.audio.status);
     let dropped = app.shared.frames_dropped.load(Ordering::Relaxed);
     let delivered = app.shared.frames_delivered.load(Ordering::Relaxed);
     println!(

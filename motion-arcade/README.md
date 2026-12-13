@@ -1,9 +1,11 @@
 # Motion Arcade
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
-front of the built-in camera. This first version has one game, **Blade Rush**.
+front of the built-in camera. It has two games: **Blade Rush**, where you slice
+fruit with fast fingertips, and **Bubble Pop**, where you pop bubbles with any
+part of a hand.
 
-![Start screen](docs/1-start.png)
+![The library screen](docs/0-library.png)
 
 ## Run it
 
@@ -13,12 +15,28 @@ You need a Mac with Apple Silicon and Rust 1.87 or newer.
 ./run.sh
 ```
 
-The first run asks for camera access. The game runs fullscreen; press **Esc** to
-quit. `./run.sh --windowed` runs it in a window, and `./run.sh --help` lists
+The first run asks for camera access. The app runs fullscreen and opens on the
+library. `./run.sh --windowed` runs it in a window, and `./run.sh --help` lists
 every option.
 
 Stand or sit so the camera can see your hands, about an arm's length or more
 from the screen.
+
+To choose anything on screen, hold a fingertip on it for 0.8 seconds. The keys
+below do the same without a hand.
+
+| Key | What it does |
+| --- | --- |
+| 1 and 2 | Pick a game in the library, or a mode in Bubble Pop |
+| Return or Space | Presses the main button on screen (start, play again) |
+| M | Sound on or off |
+| `-` and `=` | Less or more smoothing of hand movement |
+| `[` and `]` | Less or more prediction of hand movement |
+| `` ` `` | Shows tracking and sound numbers |
+| C | Camera picture on or off |
+| Esc | Back to the library; from the library, quit |
+
+Scores are kept in `~/Library/Application Support/MotionArcade/`.
 
 ## Blade Rush
 
@@ -31,28 +49,42 @@ finger to slice it. Both hands work.
 - Slicing a spiky ball costs a life. Lose all 3 and the round ends early.
 - A fingertip has to be moving to cut. Resting a finger on fruit does nothing.
 
-To start a round, hold a fingertip on the START button for 0.8 seconds, or press
-Return.
-
+![Blade Rush start screen](docs/1-start.png)
 ![A three-fruit combo](docs/4-combo.png)
 ![Round results](docs/6-results.png)
 
-These pictures come from the scripted test round described below, so they show a
-plain background where the dimmed camera picture would be.
+## Bubble Pop
 
-### Keys
+Bubbles drift up the screen. Touch one with any fingertip or your palm to pop
+it. The camera picture stays bright in this game, so you see yourself among the
+bubbles.
 
-| Key | What it does |
-| --- | --- |
-| Return or Space | Presses the button on screen (start, play again) |
-| `-` and `=` | Less or more smoothing of hand movement |
-| `[` and `]` | Less or more prediction of hand movement |
-| `` ` `` | Shows tracking numbers |
-| C | Camera picture on or off |
-| Esc | Quit |
+- A round lasts 60 seconds. There are no lives; a bubble you miss floats away.
+- Small bubbles are worth 15 points, medium 10 and large 5.
+- Pops less than a second apart build a chain, and each pop in a chain is worth
+  one point more than the last, up to 10 extra.
+- **Zen:** any touch pops any bubble.
+- **Color match:** a pinch (thumb and index fingertips together) pops blue
+  bubbles, and an open palm pops pink ones. The wrong gesture makes a bubble
+  shiver and stay. Each hand shows the gesture the game reads from it.
 
-Scores are kept in
-`~/Library/Application Support/MotionArcade/blade-rush-scores.txt`.
+![Bubble Pop, Zen](docs/8-bubble-pop-zen.png)
+![Bubble Pop, Color match](docs/9-bubble-pop-color-match.png)
+
+The pictures on this page come from the scripted test rounds described below,
+so they show a plain background where the camera picture would be.
+
+## Sound
+
+Every sound is synthesised by the app from a short recipe; there are no audio
+files. Sounds play on the frame the hit lands and sit left or right according to
+where on screen it happened. In Blade Rush each fruit has its own pitch and a
+combo plays a rising run of notes. In Bubble Pop each pop in a chain steps up a
+five-note scale, so a quick run of pops plays a tune.
+
+The design document names the `kira` crate for audio. This uses `cpal`, a
+smaller library that only opens the sound output, because nothing needs loading
+or decoding.
 
 ## How it deals with camera delay
 
@@ -88,29 +120,44 @@ to tune are at the top of
 ## Checking it without a camera
 
 ```bash
-cargo run --release -- --snapshots /tmp/blade-rush-shots
+cargo run --release -- --snapshots /tmp/arcade-shots
 ```
 
-This plays a whole round with a scripted hand, with no window and no camera, and
-saves pictures (BMP files) of the start screen, play, a combo and the results.
-It fails if the scripted hand never slices anything or the round never ends.
+This plays scripted rounds of both games with stand-in hands, with no window,
+camera or sound card. It saves pictures (BMP files) of each screen and a sound
+recording (WAV file) of each round, which you can listen to. It fails if a
+stand-in hand scores nothing, a round never ends, or a round's sound is silent
+or clips.
+
+```bash
+cargo test --release
+```
+
+This runs the rules and tracking tests: gestures read from hand shapes, Bubble
+Pop's popping rules, the sound synthesiser, and the simulated noisy hand.
 
 ## What is here
 
 | File | What it does |
 | --- | --- |
-| `src/main.rs` | The host: window, frame loop, keys |
+| `src/main.rs` | The host: window, frame loop, keys, switching between screens |
 | `src/capture.rs` | Camera and Apple Vision hand tracking (from the M0 spike) |
-| `src/tracker.rs` | Smooths and predicts fingertips into cursors |
+| `src/tracker.rs` | Smooths and predicts fingertips into cursors; reads gestures |
 | `src/render.rs` | Draws the camera picture, flat shapes and text on the GPU |
-| `src/sdk.rs` | What a game sees: cursors in, shapes out |
-| `src/blade_rush/` | The game's rules and fruit drawings |
-| `src/snapshots.rs` | The scripted test round |
+| `src/audio.rs` | Synthesises and plays sound |
+| `src/sdk.rs` | What a game sees: cursors, hands and keys in; shapes and sounds out |
+| `src/ui.rs` | Pieces the games share: results screen, saved scores, menu sounds |
+| `src/library.rs` | The screen where you pick a game |
+| `src/blade_rush/` | Blade Rush's rules and fruit drawings |
+| `src/bubble_pop.rs` | Bubble Pop |
+| `src/snapshots.rs` | The scripted test rounds |
 
 ## Not in this version
 
-- Sound.
-- The launcher and the second game, Bubble Pop.
-- Two-player mode, and pausing when you step away.
-- Loading games as separate packages. Blade Rush is built into the app, behind
+- Two-player mode, in either game.
+- Popping bubbles with body movement rather than hands (the design document's
+  motion grid). Bubbles react to fingertips and palms only.
+- Pausing when you step away, and an open palm as "back".
+- The framing check before a round.
+- Loading games as separate packages. Both games are built into the app, behind
   the same kind of interface the design document describes.

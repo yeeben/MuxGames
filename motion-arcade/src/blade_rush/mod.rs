@@ -5,10 +5,10 @@
 pub mod art;
 
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
 
 use crate::render::{Shapes, rgb};
-use crate::sdk::{DwellButton, Game, Input, Rng, draw_pointer};
+use crate::sdk::{DwellButton, Game, Input, Out, Rng, Sfx, Wave, draw_pointer, note};
+use crate::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Scores};
 use art::Kind;
 
 const ROUND_SECONDS: f32 = 60.0;
@@ -27,13 +27,6 @@ pub const GRAVITY: f32 = 1.1;
 const SLICE_SPEED: f32 = 0.9;
 /// How long the ribbon behind a fingertip lasts.
 const RIBBON_SECONDS: f64 = 0.18;
-
-const CYAN: u32 = 0x3DD9FF;
-const AMBER: u32 = 0xFFB020;
-const INK: u32 = 0x04212B;
-const PAPER: u32 = 0xF5F7FA;
-const MUTED: u32 = 0xC9D1DC;
-const PANEL: u32 = 0x0E1116;
 
 struct Flying {
     kind: Kind,
@@ -78,6 +71,8 @@ struct Popup {
 #[derive(Default)]
 struct Blade {
     points: VecDeque<(f64, f32, f32)>,
+    /// When this blade last made a swoosh.
+    swoosh_time: f64,
     chain: u32,
     chain_time: f64,
     chain_at: (f32, f32),
@@ -93,11 +88,14 @@ enum Phase {
 pub struct BladeRush {
     phase: Phase,
     rng: Rng,
-    /// Past scores, best first.
-    scores: Vec<u32>,
-    scores_path: Option<PathBuf>,
+    scores: Scores,
     start: DwellButton,
     again: DwellButton,
+    library: DwellButton,
+    /// Sounds made this frame, each with the screen x it came from, if any.
+    sounds: Vec<(Sfx, Option<f32>)>,
+    /// The whole second last ticked, in the round's closing seconds.
+    last_tick: u32,
     w: f32,
     h: f32,
 
@@ -122,21 +120,17 @@ pub struct BladeRush {
 }
 
 impl BladeRush {
-    /// `scores_path` is where past scores are kept; `None` keeps them in memory only.
-    pub fn new(scores_path: Option<PathBuf>, seed: u64) -> Self {
-        let mut scores: Vec<u32> = scores_path
-            .as_ref()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .map(|text| text.lines().filter_map(|line| line.trim().parse().ok()).collect())
-            .unwrap_or_default();
-        scores.sort_by(|a, b| b.cmp(a));
+    /// With `saved` false, scores are kept in memory only.
+    pub fn new(saved: bool, seed: u64) -> Self {
         Self {
             phase: Phase::Ready,
             rng: Rng::new(seed),
-            scores,
-            scores_path,
+            scores: Scores::load("blade-rush", saved),
             start: DwellButton::new(),
             again: DwellButton::new(),
+            library: DwellButton::new(),
+            sounds: Vec::new(),
+            last_tick: 0,
             w: 1440.0,
             h: 900.0,
             score: 0,
@@ -176,6 +170,8 @@ impl BladeRush {
         self.popups.clear();
         self.blades.clear();
         self.hurt = 0.0;
+        self.last_tick = 0;
+        self.sounds.extend(ui::sfx_select().map(|s| (s, None)));
     }
 
     fn finish(&mut self) {
@@ -183,17 +179,9 @@ impl BladeRush {
         for id in ids {
             self.end_swipe(id);
         }
-        let previous_best = self.scores.first().copied().unwrap_or(0);
-        self.scores.push(self.score);
-        self.scores.sort_by(|a, b| b.cmp(a));
-        self.scores.truncate(50);
-        if let Some(path) = &self.scores_path {
-            let text: String = self.scores.iter().map(|s| format!("{s}\n")).collect();
-            let saved = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(path, text));
-            if let Err(e) = saved {
-                eprintln!("Could not save scores to {}: {e}", path.display());
-            }
-        }
+        let previous_best = self.scores.add(self.score);
+        let new_best = self.score > previous_best && self.score > 0;
+        self.sounds.extend(ui::sfx_round_over(new_best).into_iter().map(|s| (s, None)));
         self.fruit.clear();
         self.pending.clear();
         self.popups.clear();
@@ -224,6 +212,9 @@ impl BladeRush {
         if kind != Kind::Hazard {
             self.launched += 1;
         }
+        // A soft rising note as each one leaves the ground; lower for a spike ball.
+        let pitch = if kind == Kind::Hazard { 110.0 } else { 190.0 };
+        self.sounds.push((Sfx::new(Wave::Sine, pitch, pitch * 1.7, 0.14, 0.1).attack(0.02), Some(x)));
     }
 
     fn spawn(&mut self, dt: f32) {
@@ -310,6 +301,8 @@ impl BladeRush {
         if target.kind == Kind::Hazard {
             self.lives = self.lives.saturating_sub(1);
             self.hurt = 1.0;
+            self.sounds.push((Sfx::new(Wave::Square, 170.0, 48.0, 0.4, 0.6), Some(target.x)));
+            self.sounds.push((Sfx::new(Wave::Noise, 500.0, 110.0, 0.32, 0.55), Some(target.x)));
             self.splash(target.x, target.y, dir, Kind::Hazard, 18);
             self.popups.push(Popup {
                 x: target.x,
@@ -328,6 +321,12 @@ impl BladeRush {
 
         self.score += POINTS_PER_FRUIT;
         self.sliced += 1;
+        // A wet snap: a burst of hiss over a falling thump, pitched by the fruit
+        // and a little higher for each fruit in the same swipe.
+        let chain = self.blades.get(&blade).map_or(0, |b| b.chain) as f32;
+        let pitch = note(target.kind.pitch() + chain * 2.0);
+        self.sounds.push((Sfx::new(Wave::Noise, 3200.0, 900.0, 0.07, 0.5), Some(target.x)));
+        self.sounds.push((Sfx::new(Wave::Sine, pitch, pitch * 0.4, 0.13, 0.5), Some(target.x)));
         self.splash(target.x, target.y, dir, target.kind, 12);
         self.popups.push(Popup {
             x: target.x,
@@ -374,6 +373,11 @@ impl BladeRush {
             self.score += bonus;
             self.combos += 1;
             self.best_combo = self.best_combo.max(chain);
+            // A rising run of notes, one per fruit, up to five.
+            for (i, step) in [3.0, 7.0, 10.0, 15.0, 19.0].into_iter().take(chain as usize).enumerate() {
+                let tone = Sfx::new(Wave::Triangle, note(step), note(step), 0.2, 0.42).after(i as f32 * 0.06);
+                self.sounds.push((tone, Some(at.0)));
+            }
             self.popups.push(Popup {
                 x: at.0.clamp(self.w * 0.15, self.w * 0.85),
                 y: at.1.max(self.h * 0.2),
@@ -406,6 +410,12 @@ impl BladeRush {
                 continue;
             }
             let dir = (dx / length, dy / length);
+            // The whoosh of a fast swipe, at most a few times a second per hand.
+            let blade = self.blades.get_mut(&cursor.id).unwrap();
+            if now - blade.swoosh_time > 0.28 && length / seconds > SLICE_SPEED * h * 1.6 {
+                blade.swoosh_time = now;
+                self.sounds.push((Sfx::new(Wave::Noise, 700.0, 2600.0, 0.17, 0.2).attack(0.04), Some(cursor.x)));
+            }
             let mut i = 0;
             while i < self.fruit.len() {
                 let f = &self.fruit[i];
@@ -436,6 +446,12 @@ impl BladeRush {
         }
         self.blades.retain(|_, b| !b.points.is_empty() || b.chain > 0);
 
+        let seconds_left = self.time_left.ceil() as u32;
+        if seconds_left <= 5 && seconds_left > 0 && seconds_left != self.last_tick {
+            self.last_tick = seconds_left;
+            self.sounds.push((ui::sfx_tick(), None));
+        }
+
         if self.time_left <= 0.0 || self.lives == 0 {
             self.time_left = self.time_left.max(0.0);
             self.finish();
@@ -460,11 +476,6 @@ impl BladeRush {
     /// For the test bot: (fruit sliced, combos, lives, score).
     pub fn progress(&self) -> (u32, u32, u32, u32) {
         (self.sliced, self.combos, self.lives, self.score)
-    }
-
-    fn left_edge(&self) -> f32 {
-        let u = self.h / 900.0;
-        (self.w / 2.0 - 600.0 * u).max(40.0 * u)
     }
 
     fn draw_ribbons(&self, g: &mut Shapes, now: f64) {
@@ -566,7 +577,7 @@ impl BladeRush {
         let (w, h, u) = (self.w, self.h, g.unit());
 
         g.text(48.0 * u, 40.0 * u, 10.0 * u, &self.score.to_string(), rgb(PAPER, 1.0));
-        if let Some(best) = self.scores.first() {
+        if let Some(best) = self.scores.best() {
             g.text(48.0 * u, 126.0 * u, 2.5 * u, &format!("BEST {best}"), rgb(MUTED, 1.0));
         }
 
@@ -585,29 +596,8 @@ impl BladeRush {
             art::heart(g, x, 62.0 * u, 26.0 * u, color);
         }
 
-        let px = 2.0 * u;
-        let chip = |g: &mut Shapes, right: bool, text: &str, dot: bool| {
-            let pad = 16.0 * u;
-            let width = Shapes::text_width(px, text) + pad * 2.0 + if dot { 20.0 * u } else { 0.0 };
-            let x = if right { w - 48.0 * u - width } else { 48.0 * u };
-            let y = h - 36.0 * u - 34.0 * u;
-            g.rrect(x, y, width, 34.0 * u, 17.0 * u, rgb(PANEL, 0.82));
-            let mut text_x = x + pad;
-            if dot {
-                g.circle(x + pad + 5.0 * u, y + 17.0 * u, 5.0 * u, rgb(0x4ADE80, 1.0));
-                text_x += 20.0 * u;
-            }
-            g.text(text_x, y + 17.0 * u - 3.5 * px, px, text, rgb(MUTED, 1.0));
-        };
-        let hands = input.cursors.len();
-        let tracking = format!(
-            "{hands} {}   {:.0} FPS   {:.0} MS",
-            if hands == 1 { "HAND" } else { "HANDS" },
-            input.fps,
-            input.latency_ms
-        );
-        chip(g, false, &tracking, hands > 0);
-        chip(g, true, "ESC TO QUIT", false);
+        ui::tracking_chip(g, input);
+        ui::chip(g, true, "ESC = LIBRARY", None);
 
         if self.hurt > 0.0 {
             g.rect(0.0, 0.0, w, h, rgb(0xFF3B3B, 0.14 * self.hurt));
@@ -633,7 +623,7 @@ impl BladeRush {
             "60 SECONDS   3 LIVES   3 FRUIT IN ONE SWIPE IS A COMBO",
             rgb(MUTED, 1.0),
         );
-        if let Some(best) = self.scores.first() {
+        if let Some(best) = self.scores.best() {
             g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
         }
 
@@ -643,95 +633,65 @@ impl BladeRush {
         } else {
             ("HOLD YOUR FINGER ON START, OR PRESS RETURN", MUTED)
         };
-        g.text_centered(w / 2.0, 736.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
-        g.text_centered(w / 2.0, h - 50.0 * u, 2.0 * u, "ESC TO QUIT", rgb(0x9AA4B2, 1.0));
+        g.text_centered(w / 2.0, 716.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
+        self.library.draw_quiet(g, "LIBRARY");
     }
 
     fn draw_over(&self, g: &mut Shapes, previous_best: u32) {
-        let (w, h, u) = (self.w, self.h, g.unit());
-        g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
-        let x0 = self.left_edge();
-
-        g.text(x0, 90.0 * u, 2.5 * u, "BLADE RUSH   ROUND OVER", rgb(0x9BEBFF, 1.0));
-        g.text(x0, 130.0 * u, 22.0 * u, &self.score.to_string(), rgb(PAPER, 1.0));
-
-        let new_best = self.score > previous_best && self.score > 0;
-        let (badge, fill, ink) = if new_best && previous_best > 0 {
-            (format!("NEW BEST   +{} OVER {previous_best}", self.score - previous_best), 0x4ADE80, 0x86EFAC)
-        } else if new_best {
-            ("NEW BEST".to_string(), 0x4ADE80, 0x86EFAC)
-        } else {
-            (format!("BEST {previous_best}"), 0xFFFFFF, MUTED)
-        };
-        let badge_w = Shapes::text_width(3.0 * u, &badge) + 40.0 * u;
-        g.rrect(x0, 310.0 * u, badge_w, 48.0 * u, 24.0 * u, rgb(fill, 0.16));
-        g.text(x0 + 20.0 * u, 310.0 * u + 24.0 * u - 10.5 * u, 3.0 * u, &badge, rgb(ink, 1.0));
-
         let accuracy = if self.launched > 0 { self.sliced * 100 / self.launched } else { 0 };
-        let stats = [
-            ("FRUIT SLICED", self.sliced.to_string(), PAPER),
-            ("BEST COMBO", if self.best_combo > 0 { format!("{}X", self.best_combo) } else { "-".into() }, AMBER),
-            ("FRUIT HIT", format!("{accuracy}%"), PAPER),
-        ];
-        for (i, (label, value, color)) in stats.iter().enumerate() {
-            let x = x0 + i as f32 * 236.0 * u;
-            g.rrect(x, 400.0 * u, 220.0 * u, 124.0 * u, 20.0 * u, rgb(0x1B2028, 0.92));
-            g.text(x + 22.0 * u, 422.0 * u, 2.0 * u, label, rgb(MUTED, 1.0));
-            g.text(x + 22.0 * u, 456.0 * u, 6.0 * u, value, rgb(*color, 1.0));
-        }
-
-        // Top five. This round's row is highlighted if it made the list.
-        let panel_w = 440.0 * u;
-        let px0 = (x0 + 760.0 * u).min(w - panel_w - 40.0 * u);
-        g.rrect(px0, 90.0 * u, panel_w, 434.0 * u, 24.0 * u, rgb(PANEL, 0.88));
-        g.text(px0 + 28.0 * u, 118.0 * u, 3.0 * u, "TOP 5 ROUNDS", rgb(PAPER, 1.0));
-        let this_row = self.scores.iter().take(5).position(|&s| s == self.score);
-        for (i, score) in self.scores.iter().take(5).enumerate() {
-            let y = 170.0 * u + i as f32 * 66.0 * u;
-            let mine = this_row == Some(i);
-            if mine {
-                g.rrect(px0 + 16.0 * u, y, panel_w - 32.0 * u, 56.0 * u, 14.0 * u, rgb(CYAN, 1.0));
-            }
-            let ink = if mine { INK } else { PAPER };
-            let text_y = y + 28.0 * u - 10.5 * u;
-            g.text(px0 + 34.0 * u, text_y, 3.0 * u, &format!("{}", i + 1), rgb(if mine { INK } else { 0x9AA4B2 }, 1.0));
-            if mine {
-                g.text(px0 + 80.0 * u, text_y + 3.5 * u, 2.0 * u, "THIS ROUND", rgb(INK, 1.0));
-            }
-            g.text_right(px0 + panel_w - 34.0 * u, text_y, 3.0 * u, &score.to_string(), rgb(ink, 1.0));
-        }
-
-        self.again.draw(g, "PLAY AGAIN", CYAN, INK);
-        g.text(
-            self.again.x + self.again.w + 36.0 * u,
-            self.again.y + self.again.h / 2.0 - 7.0 * u,
-            2.0 * u,
-            "HOLD TO SELECT   RETURN = PLAY AGAIN   ESC = QUIT",
-            rgb(0x9AA4B2, 1.0),
+        ui::draw_results(
+            g,
+            &ui::Results {
+                heading: "BLADE RUSH   ROUND OVER",
+                score: self.score,
+                previous_best,
+                stats: [
+                    ("FRUIT SLICED", self.sliced.to_string(), PAPER),
+                    ("BEST COMBO", if self.best_combo > 0 { format!("{}X", self.best_combo) } else { "-".into() }, AMBER),
+                    ("FRUIT HIT", format!("{accuracy}%"), PAPER),
+                ],
+                top: self.scores.top(),
+            },
         );
+        self.again.draw(g, "PLAY AGAIN", CYAN, INK);
+        self.library.draw_quiet(g, "LIBRARY");
     }
 }
 
 impl Game for BladeRush {
-    fn update(&mut self, input: &Input, w: f32, h: f32) {
+    fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         (self.w, self.h) = (w, h);
         let u = h / 900.0;
-        self.start.place(w / 2.0 - 180.0 * u, 590.0 * u, 360.0 * u, 110.0 * u);
-        self.again.place(self.left_edge(), 620.0 * u, 380.0 * u, 110.0 * u);
         match self.phase {
             Phase::Ready => {
+                self.start.place(w / 2.0 - 180.0 * u, 590.0 * u, 360.0 * u, 110.0 * u);
+                self.library.place(w / 2.0 - 140.0 * u, 760.0 * u, 280.0 * u, 84.0 * u);
                 if self.start.update(input) || input.confirm {
                     self.begin();
+                } else if self.library.update(input) {
+                    out.leave = true;
                 }
             }
             Phase::Playing => self.play(input),
             Phase::Over { .. } => {
+                ui::place_results_buttons(&mut self.again, &mut self.library, w, h);
                 // Let the last halves and drops fall behind the results.
                 self.fly(input.dt);
                 self.blades.clear();
                 if self.again.update(input) || input.confirm {
                     self.begin();
+                } else if self.library.update(input) {
+                    out.leave = true;
                 }
+            }
+        }
+        if out.leave {
+            out.sounds.extend(ui::sfx_select());
+        }
+        for (sfx, x) in self.sounds.drain(..) {
+            match x {
+                Some(x) => out.play_at(sfx, x, w),
+                None => out.play(sfx),
             }
         }
     }

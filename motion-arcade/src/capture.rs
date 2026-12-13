@@ -33,7 +33,8 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 use objc2_vision::{
     VNDetectHumanHandPoseRequest, VNHumanHandPoseObservationJointName,
     VNHumanHandPoseObservationJointNameIndexTip, VNHumanHandPoseObservationJointNameLittleTip,
-    VNHumanHandPoseObservationJointNameMiddleTip, VNHumanHandPoseObservationJointNameRingTip,
+    VNHumanHandPoseObservationJointNameMiddleMCP, VNHumanHandPoseObservationJointNameMiddleTip,
+    VNHumanHandPoseObservationJointNameRingTip, VNHumanHandPoseObservationJointNameWrist,
     VNComputeStageMain, VNHumanHandPoseObservationJointNameThumbTip, VNRequest,
     VNSequenceRequestHandler,
 };
@@ -57,6 +58,10 @@ pub struct Tip {
 pub struct Hand {
     /// Thumb, index, middle, ring, little.
     pub tips: [Option<Tip>; 5],
+    pub wrist: Option<Tip>,
+    /// The knuckle at the base of the middle finger. With the wrist it gives
+    /// the hand's size, which gestures are measured against.
+    pub middle_base: Option<Tip>,
 }
 
 /// The result of one camera frame. All times are host-clock seconds.
@@ -200,18 +205,20 @@ impl FrameDelegate {
         match performed {
             Ok(()) => {
                 if let Some(results) = unsafe { iv.request.results() } {
-                    let joints: [&VNHumanHandPoseObservationJointName; 5] = unsafe {
+                    let joints: [&VNHumanHandPoseObservationJointName; 7] = unsafe {
                         [
                             VNHumanHandPoseObservationJointNameThumbTip,
                             VNHumanHandPoseObservationJointNameIndexTip,
                             VNHumanHandPoseObservationJointNameMiddleTip,
                             VNHumanHandPoseObservationJointNameRingTip,
                             VNHumanHandPoseObservationJointNameLittleTip,
+                            VNHumanHandPoseObservationJointNameWrist,
+                            VNHumanHandPoseObservationJointNameMiddleMCP,
                         ]
                     };
                     for observation in results.iter() {
-                        let mut hand = Hand::default();
-                        for (slot, joint) in hand.tips.iter_mut().zip(joints) {
+                        let mut found: [Option<Tip>; 7] = [None; 7];
+                        for (slot, joint) in found.iter_mut().zip(joints) {
                             let Ok(point) =
                                 (unsafe { observation.recognizedPointForJointName_error(joint) })
                             else {
@@ -224,7 +231,11 @@ impl FrameDelegate {
                                 });
                             }
                         }
-                        hands.push(hand);
+                        hands.push(Hand {
+                            tips: [found[0], found[1], found[2], found[3], found[4]],
+                            wrist: found[5],
+                            middle_base: found[6],
+                        });
                     }
                 }
             }

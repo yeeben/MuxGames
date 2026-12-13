@@ -31,6 +31,19 @@ impl Kind {
         }
     }
 
+    /// The pitch of its slice sound, in semitones from the A above middle C.
+    /// Bigger fruit sounds lower.
+    pub fn pitch(self) -> f32 {
+        match self {
+            Kind::Lemon => 7.0,
+            Kind::Orange => 5.0,
+            Kind::Apple => 3.0,
+            Kind::Pear => 0.0,
+            Kind::Watermelon => -4.0,
+            Kind::Hazard => -12.0,
+        }
+    }
+
     /// The colours of the drops that fly out when it is cut.
     pub fn juice(self) -> [u32; 2] {
         match self {

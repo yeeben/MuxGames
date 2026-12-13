@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 block2 = "0.6.2"
 bytemuck = { version = "1.25.2", features = ["derive"] }
+cpal = "0.18.2"
 dispatch2 = "0.3.1"
 libc = "0.2.191"
 objc2 = "0.6.5"

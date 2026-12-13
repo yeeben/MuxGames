@@ -14,7 +14,7 @@
 //!      instead of snapping to it each time a camera frame arrives.
 
 use crate::capture::{INDEX_TIP, Snapshot};
-use crate::sdk::Cursor;
+use crate::sdk::{Cursor, Gesture, HandPose};
 
 /// How much of the measured delay to predict across. 1.0 hides it all but
 /// overshoots when a hand stops; 0 is raw tracking.
@@ -29,6 +29,45 @@ const MAX_LEAD_SECONDS: f64 = 0.16;
 
 /// A track that has not been seen for this long is forgotten.
 const FORGET_SECONDS: f64 = 0.3;
+
+type Point = (f32, f32);
+
+fn distance(a: Point, b: Point) -> f32 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// Reads a gesture from one camera frame's hand. Distances are compared with
+/// the hand's own size (wrist to the base of the middle finger), so it works
+/// near or far from the camera. `current` is the gesture the hand is already
+/// making: it takes a clearer change to leave a gesture than to keep it.
+pub fn read_gesture(tips: &[Option<Point>; 5], wrist: Option<Point>, middle_base: Option<Point>, current: Gesture) -> Gesture {
+    let (Some(wrist), Some(base)) = (wrist, middle_base) else { return Gesture::None };
+    let size = distance(wrist, base);
+    if size < 0.01 {
+        return Gesture::None;
+    }
+    let gap = match (tips[0], tips[INDEX_TIP]) {
+        (Some(thumb), Some(index)) => Some(distance(thumb, index) / size),
+        _ => None,
+    };
+    // A pinch: thumb and index fingertips together, out in front of the palm.
+    // In a fist they are together too, but folded back against it.
+    let held = current == Gesture::Pinch;
+    let (pinch_limit, out_front) = if held { (0.55, 1.18) } else { (0.38, 1.28) };
+    let index_out = tips[INDEX_TIP].is_some_and(|index| distance(index, wrist) / size > out_front);
+    if index_out && gap.is_some_and(|gap| gap < pinch_limit) {
+        return Gesture::Pinch;
+    }
+    // An open palm: four fingers stretched well away from the wrist, and the
+    // thumb not closing on the index finger.
+    let ease = if current == Gesture::OpenPalm { 0.88 } else { 1.0 };
+    let reach = [1.5, 1.5, 1.5, 1.25];
+    let stretched = (1..5).all(|i| tips[i].is_some_and(|tip| distance(tip, wrist) / size > reach[i - 1] * ease));
+    if stretched && gap.is_none_or(|gap| gap > 0.7) {
+        return Gesture::OpenPalm;
+    }
+    Gesture::None
+}
 
 /// One Euro filter (Casiez et al.): heavy smoothing when slow, little lag when fast.
 struct OneEuro {
@@ -81,6 +120,13 @@ struct Track {
     /// 1.0 while the hand holds or gains speed, less while it slows. Prediction
     /// is scaled by this, so the cursor does not run on when a hand stops.
     trust: f32,
+    /// The whole hand as the camera last saw it, in screen heights.
+    tips: [Option<Point>; 5],
+    center: Point,
+    gesture: Gesture,
+    /// A different gesture seen on the last frame. It takes two frames in a
+    /// row to switch, so one odd frame does not flicker the gesture.
+    gesture_seen: Gesture,
 }
 
 pub struct Tracker {
@@ -140,24 +186,38 @@ impl Tracker {
         // Each hand's fingertips in screen heights. Its anchor, used to tell hands
         // apart, is the index fingertip or the next best one.
         const ORDER: [usize; 5] = [INDEX_TIP, 2, 3, 0, 4];
-        let hands: Vec<([Option<(f32, f32)>; 5], (f32, f32))> = snapshot
+        struct Seen {
+            tips: [Option<Point>; 5],
+            wrist: Option<Point>,
+            middle_base: Option<Point>,
+            anchor: Point,
+            center: Point,
+        }
+        let place = |tip: crate::capture::Tip| {
+            let (x, y) = to_screen(tip.x, tip.y);
+            (x / height, y / height)
+        };
+        let hands: Vec<Seen> = snapshot
             .hands
             .iter()
             .filter_map(|hand| {
-                let tips = hand.tips.map(|tip| {
-                    tip.map(|tip| {
-                        let (x, y) = to_screen(tip.x, tip.y);
-                        (x / height, y / height)
-                    })
-                });
+                let tips = hand.tips.map(|tip| tip.map(place));
+                let (wrist, middle_base) = (hand.wrist.map(place), hand.middle_base.map(place));
                 let anchor = ORDER.iter().find_map(|&i| tips[i])?;
-                Some((tips, anchor))
+                let center = match (wrist, middle_base) {
+                    (Some(w), Some(b)) => ((w.0 + b.0) / 2.0, (w.1 + b.1) / 2.0),
+                    _ => {
+                        let seen: Vec<Point> = tips.iter().flatten().copied().collect();
+                        (seen.iter().map(|p| p.0).sum::<f32>() / seen.len() as f32, seen.iter().map(|p| p.1).sum::<f32>() / seen.len() as f32)
+                    }
+                };
+                Some(Seen { tips, wrist, middle_base, anchor, center })
             })
             .collect();
 
         // Match each hand to the nearest existing track, closest pairs first.
         let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
-        for (h, (_, anchor)) in hands.iter().enumerate() {
+        for (h, Seen { anchor, .. }) in hands.iter().enumerate() {
             for (t, track) in self.tracks.iter().enumerate() {
                 let distance = (anchor.0 - track.pos.0).hypot(anchor.1 - track.pos.1);
                 if distance < 0.5 {
@@ -177,7 +237,17 @@ impl Tracker {
             hand_used[h] = true;
             track_used[t] = true;
             let track = &mut self.tracks[t];
-            let tips = &hands[h].0;
+            let tips = &hands[h].tips;
+
+            // The whole hand and its gesture are taken as seen, every frame.
+            track.tips = *tips;
+            track.center = hands[h].center;
+            let gesture = read_gesture(tips, hands[h].wrist, hands[h].middle_base, track.gesture);
+            if gesture == track.gesture_seen {
+                track.gesture = gesture;
+            }
+            track.gesture_seen = gesture;
+
             let dt = ((snapshot.t_capture - track.t_capture) as f32).clamp(0.005, 0.2);
 
             // The index fingertip, or a neighbour shifted to where the index
@@ -200,7 +270,7 @@ impl Tracker {
                         let (tip, offset) = (tips[i]?, track.offsets[i].unwrap_or((0.0, 0.0)));
                         Some((tip.0 + offset.0, tip.1 + offset.1))
                     })
-                    .unwrap_or(hands[h].1),
+                    .unwrap_or(hands[h].anchor),
             };
 
             // Doubt a reading that is far from where the fingertip was heading,
@@ -240,7 +310,7 @@ impl Tracker {
             track.raw = point;
             track.t_capture = snapshot.t_capture;
         }
-        for (h, (_, anchor)) in hands.iter().enumerate() {
+        for (h, Seen { anchor, tips, center, .. }) in hands.iter().enumerate() {
             if !hand_used[h] {
                 let mut track = Track {
                     id: self.next_id,
@@ -254,6 +324,10 @@ impl Tracker {
                     doubted: None,
                     shown: None,
                     trust: 1.0,
+                    tips: *tips,
+                    center: *center,
+                    gesture: Gesture::None,
+                    gesture_seen: Gesture::None,
                 };
                 track.fx.filter(anchor.0, 0.033, min_cutoff, beta);
                 track.fy.filter(anchor.1, 0.033, min_cutoff, beta);
@@ -263,6 +337,19 @@ impl Tracker {
         }
         self.held_back += held_back;
         self.tracks.retain(|track| snapshot.t_capture - track.t_capture < FORGET_SECONDS);
+    }
+
+    /// Every tracked hand as the camera last saw it, in screen pixels.
+    pub fn poses(&self, height: f32) -> Vec<HandPose> {
+        self.tracks
+            .iter()
+            .map(|track| HandPose {
+                id: track.id,
+                tips: track.tips.iter().flatten().map(|tip| (tip.0 * height, tip.1 * height)).collect(),
+                center: (track.center.0 * height, track.center.1 * height),
+                gesture: track.gesture,
+            })
+            .collect()
     }
 
     /// Where each hand's cursor should be drawn for a frame shown at `t_display`.
@@ -368,7 +455,7 @@ mod tests {
                 t_capture: t,
                 t_callback: t + DELAY - 0.03,
                 t_vision_done: t + DELAY,
-                hands: vec![Hand { tips }],
+                hands: vec![Hand { tips, wrist: None, middle_base: None }],
             }));
         }
 
@@ -431,6 +518,48 @@ mod tests {
     /// Moves right at 2.5 screen heights a second, then stops dead at 2.5 s.
     fn stopping(t: f64) -> (f32, f32) {
         ((0.2 + 2.5 * (t.clamp(2.0, 2.5) - 2.0)) as f32, 0.5)
+    }
+
+    /// A made-up hand: wrist at the origin, fingers pointing up, one unit from
+    /// the wrist to the base of the middle finger. `curl` 0 is a stretched
+    /// finger and 1 is one folded into the palm.
+    fn hand(thumb: Point, index: Point, curl: f32) -> ([Option<Point>; 5], Option<Point>, Option<Point>) {
+        let finger = |x: f32, reach: f32| Some((x * (1.0 - 0.5 * curl), reach - (reach - 1.05) * curl));
+        let tips = [Some(thumb), Some(index), finger(0.0, 2.0), finger(0.22, 1.85), finger(0.45, 1.55)];
+        (tips, Some((0.0, 0.0)), Some((0.0, 1.0)))
+    }
+
+    #[test]
+    fn gestures_are_read_from_hand_shape() {
+        let read = |(tips, wrist, base): ([Option<Point>; 5], Option<Point>, Option<Point>), current| {
+            read_gesture(&tips, wrist, base, current)
+        };
+        let open = hand((-0.75, 1.0), (-0.25, 1.9), 0.0);
+        let pinch = hand((-0.3, 1.5), (-0.25, 1.6), 0.0);
+        let pinch_curled = hand((-0.3, 1.5), (-0.25, 1.6), 1.0);
+        let fist = hand((-0.3, 0.9), (-0.2, 1.1), 1.0);
+        let pointing = hand((-0.3, 0.9), (-0.25, 1.9), 1.0);
+        assert_eq!(read(open, Gesture::None), Gesture::OpenPalm);
+        assert_eq!(read(pinch, Gesture::None), Gesture::Pinch);
+        assert_eq!(read(pinch_curled, Gesture::None), Gesture::Pinch);
+        assert_eq!(read(fist, Gesture::None), Gesture::None);
+        assert_eq!(read(pointing, Gesture::None), Gesture::None);
+
+        // The same shapes read the same at any size and anywhere on screen.
+        let moved = |(tips, wrist, base): ([Option<Point>; 5], Option<Point>, Option<Point>)| {
+            let f = |p: Point| (0.4 + p.0 * 0.07, 0.6 - p.1 * 0.07);
+            (tips.map(|t| t.map(f)), wrist.map(f), base.map(f))
+        };
+        assert_eq!(read(moved(open), Gesture::None), Gesture::OpenPalm);
+        assert_eq!(read(moved(pinch), Gesture::None), Gesture::Pinch);
+
+        // A pinch that has opened a little is still a pinch, but is not a new one.
+        let loose = hand((-0.3, 1.5), (-0.25, 1.95), 0.0);
+        assert_eq!(read(loose, Gesture::Pinch), Gesture::Pinch);
+        assert_ne!(read(loose, Gesture::None), Gesture::Pinch);
+
+        // With no wrist in view there is nothing to measure against.
+        assert_eq!(read_gesture(&open.0, None, open.2, Gesture::None), Gesture::None);
     }
 
     // The limits below sit a little above what the current tuning measures. The
