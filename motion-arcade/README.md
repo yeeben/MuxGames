@@ -63,7 +63,8 @@ bubbles.
 - Small bubbles are worth 15 points, medium 10 and large 5.
 - Pops less than a second apart build a chain, and each pop in a chain is worth
   one point more than the last, up to 10 extra.
-- **Zen:** any touch pops any bubble.
+- **Zen:** any touch pops any bubble. It is the busy mode: about twice as many
+  bubbles as Color match, rising half as fast again.
 - **Color match:** a pinch (thumb and index fingertips together) pops blue
   bubbles, and an open palm pops pink ones. The wrong gesture makes a bubble
   shiver and stay. Each hand shows the gesture the game reads from it.

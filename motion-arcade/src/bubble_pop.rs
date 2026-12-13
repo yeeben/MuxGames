@@ -15,8 +15,6 @@ use crate::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Scores};
 const ROUND_SECONDS: f32 = 60.0;
 /// Pops this close together, in seconds, build a chain.
 const CHAIN_GAP: f64 = 1.0;
-/// Bubbles on screen at once, at most.
-const MAX_BUBBLES: usize = 16;
 /// How far outside a bubble a touch still counts, as a fraction of the screen
 /// height. Generous on purpose.
 const TOUCH_MARGIN: f32 = 0.012;
@@ -40,6 +38,28 @@ impl Mode {
             Mode::ColorMatch => "COLOR MATCH",
         }
     }
+
+    /// How busy the mode is. Zen needs no thought per bubble, so it has many
+    /// bubbles moving fast. Color match asks for a gesture each time, so it has
+    /// fewer and slower ones.
+    fn pace(self) -> Pace {
+        match self {
+            Mode::Zen => Pace { gap_at_start: 0.27, gap_at_end: 0.19, gap_jitter: 0.08, rise: 1.5, most: 30 },
+            Mode::ColorMatch => Pace { gap_at_start: 0.62, gap_at_end: 0.34, gap_jitter: 0.15, rise: 1.0, most: 16 },
+        }
+    }
+}
+
+struct Pace {
+    /// Seconds between new bubbles as a round begins and as it ends, plus up
+    /// to `gap_jitter` at random.
+    gap_at_start: f32,
+    gap_at_end: f32,
+    gap_jitter: f32,
+    /// How fast bubbles rise, as a multiple of the usual speed.
+    rise: f32,
+    /// Bubbles on screen at once, at most.
+    most: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -215,7 +235,7 @@ impl BubblePop {
             x: self.rng.range(0.08, 0.92) * w,
             y: h + r,
             r,
-            rise: (self.rng.range(0.15, 0.2) - 0.05 * size) * h,
+            rise: (self.rng.range(0.15, 0.2) - 0.05 * size) * h * self.mode.pace().rise,
             sway: self.rng.range(0.015, 0.045) * h,
             sway_rate: self.rng.range(0.7, 1.4),
             age: self.rng.range(0.0, 6.0),
@@ -273,9 +293,11 @@ impl BubblePop {
         self.time_left -= dt;
         let progress = (1.0 - self.time_left / ROUND_SECONDS).clamp(0.0, 1.0);
         self.spawn_in -= dt;
-        if self.spawn_in <= 0.0 && self.bubbles.len() < MAX_BUBBLES {
+        let pace = self.mode.pace();
+        if self.spawn_in <= 0.0 && self.bubbles.len() < pace.most {
             self.spawn();
-            self.spawn_in = 0.62 - 0.28 * progress + self.rng.range(0.0, 0.15);
+            let gap = pace.gap_at_start + (pace.gap_at_end - pace.gap_at_start) * progress;
+            self.spawn_in = gap + self.rng.range(0.0, pace.gap_jitter);
         }
         self.drift(dt);
 
@@ -343,6 +365,11 @@ impl BubblePop {
     /// For the test bot: (bubbles popped, best chain, score).
     pub fn progress(&self) -> (u32, u32, u32) {
         (self.popped, self.best_chain, self.score)
+    }
+
+    /// For the test bot: bubbles that floated away unpopped.
+    pub fn missed(&self) -> u32 {
+        self.missed
     }
 
     pub fn mode(&self) -> Mode {

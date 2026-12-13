@@ -356,6 +356,7 @@ fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
     let mut mid_shot = false;
     let mut popped_before = 0;
     let mut finished = 0;
+    let mut most_on_screen = 0;
     while now < 200.0 && finished < 2 {
         bot.step(&game, wanted);
         let input = frame(now, vec![bot.cursor()], vec![bot.hand()]);
@@ -375,11 +376,18 @@ fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
             shots.push((name.into(), now + 0.1));
         }
         popped_before = popped;
+        most_on_screen = most_on_screen.max(game.targets().len());
         if was_playing && !playing {
-            println!("  {:?} round over: score {score}, {popped} bubbles popped, best chain {chain}", game.mode());
+            println!(
+                "  {:?} round over: score {score}, {popped} bubbles popped, {} floated away, best chain {chain}",
+                game.mode(),
+                game.missed()
+            );
             if popped < 20 {
                 return Err(format!("Bubble Pop {:?}: the scripted hand popped only {popped} bubbles.", game.mode()));
             }
+            println!("  most bubbles on screen at once: {most_on_screen}");
+            most_on_screen = 0;
             finished += 1;
             if finished == 1 {
                 shots.push(("10-bubble-pop-results".into(), now + 0.6));
