@@ -78,6 +78,8 @@ struct Blade {
     chain: u32,
     chain_time: f64,
     chain_at: (f32, f32),
+    /// Whose hand it is.
+    player: usize,
 }
 
 #[derive(PartialEq)]
@@ -119,7 +121,15 @@ pub struct BladeRush {
     blades: HashMap<u32, Blade>,
     /// Fades from 1 after a hazard is hit.
     hurt: f32,
+    /// A two-player round: each slices on their own half, the same fruit is
+    /// thrown on both, there are no lives, and the higher score wins.
+    two: bool,
+    versus: [u32; 2],
+    versus_sliced: [u32; 2],
 }
+
+/// What a spike ball costs in a two-player round, where there are no lives.
+const HAZARD_COST: u32 = 30;
 
 impl BladeRush {
     /// With `saved` false, scores are kept in memory only.
@@ -151,11 +161,25 @@ impl BladeRush {
             popups: Vec::new(),
             blades: HashMap::new(),
             hurt: 0.0,
+            two: false,
+            versus: [0; 2],
+            versus_sliced: [0; 2],
         }
     }
 
-    fn begin(&mut self) {
+    /// Adds points to whoever earned them.
+    fn credit(&mut self, player: usize, points: u32) {
+        if self.two {
+            self.versus[player % 2] += points;
+        } else {
+            self.score += points;
+        }
+    }
+
+    fn begin(&mut self, players: u8) {
         self.phase = Phase::Playing;
+        self.two = players == 2;
+        (self.versus, self.versus_sliced) = ([0; 2], [0; 2]);
         self.score = 0;
         self.time_left = ROUND_SECONDS;
         self.lives = LIVES;
@@ -181,8 +205,9 @@ impl BladeRush {
         for id in ids {
             self.end_swipe(id);
         }
-        let previous_best = self.scores.add(self.score);
-        let new_best = self.score > previous_best && self.score > 0;
+        // Two-player scores are not kept: the top-five list is for one player.
+        let previous_best = if self.two { 0 } else { self.scores.add(self.score) };
+        let new_best = self.two || (self.score > previous_best && self.score > 0);
         self.sounds.extend(ui::sfx_round_over(new_best).into_iter().map(|s| (s, None)));
         self.fruit.clear();
         self.pending.clear();
@@ -194,14 +219,17 @@ impl BladeRush {
         let (w, h) = (self.w, self.h);
         let r = kind.radius() * h;
         let gravity = GRAVITY * h;
-        let x = self.rng.range(0.18, 0.82) * w;
+        // With two players it goes up in the left half, and its mirror image
+        // in the right half, so both get the same round.
+        let (span, middle) = if self.two { (w / 2.0, w / 4.0) } else { (w, w / 2.0) };
+        let x = self.rng.range(0.18, 0.82) * span;
         let y = h + r * 1.2;
         let apex = self.rng.range(0.16, 0.42) * h;
         let vy = -(2.0 * gravity * (y - apex)).sqrt();
         // Drift towards the middle so fruit stays on screen.
         let rise_seconds = -vy / gravity;
-        let drift = (w / 2.0 - x) * self.rng.range(0.1, 0.7);
-        self.fruit.push(Flying {
+        let drift = (middle - x) * self.rng.range(0.1, 0.7);
+        let flying = Flying {
             kind,
             x,
             y,
@@ -210,7 +238,11 @@ impl BladeRush {
             rot: self.rng.range(0.0, std::f32::consts::TAU),
             spin: self.rng.range(-2.5, 2.5),
             r,
-        });
+        };
+        if self.two {
+            self.fruit.push(Flying { x: w - flying.x, vx: -flying.vx, spin: -flying.spin, ..flying });
+        }
+        self.fruit.push(flying);
         if kind != Kind::Hazard {
             self.launched += 1;
         }
@@ -300,8 +332,13 @@ impl BladeRush {
     fn slice(&mut self, index: usize, dir: (f32, f32), blade: u32, now: f64) {
         let target = self.fruit.swap_remove(index);
         let h = self.h;
+        let player = self.blades.get(&blade).map_or(0, |b| b.player);
         if target.kind == Kind::Hazard {
-            self.lives = self.lives.saturating_sub(1);
+            if self.two {
+                self.versus[player] = self.versus[player].saturating_sub(HAZARD_COST);
+            } else {
+                self.lives = self.lives.saturating_sub(1);
+            }
             self.hurt = 1.0;
             self.sounds.push((Sfx::new(Wave::Square, 170.0, 48.0, 0.4, 0.6), Some(target.x)));
             self.sounds.push((Sfx::new(Wave::Noise, 500.0, 110.0, 0.32, 0.55), Some(target.x)));
@@ -309,7 +346,7 @@ impl BladeRush {
             self.popups.push(Popup {
                 x: target.x,
                 y: target.y - target.r,
-                text: "OUCH!".into(),
+                text: if self.two { format!("OUCH! -{HAZARD_COST}") } else { "OUCH!".into() },
                 bonus: None,
                 color: 0xFF6B81,
                 age: 0.0,
@@ -321,7 +358,8 @@ impl BladeRush {
             return;
         }
 
-        self.score += POINTS_PER_FRUIT;
+        self.credit(player, POINTS_PER_FRUIT);
+        self.versus_sliced[player] += 1;
         self.sliced += 1;
         // A wet snap: a burst of hiss over a falling thump, pitched by the fruit
         // and a little higher for each fruit in the same swipe.
@@ -369,10 +407,10 @@ impl BladeRush {
     fn end_swipe(&mut self, blade: u32) {
         let Some(b) = self.blades.get_mut(&blade) else { return };
         let chain = std::mem::take(&mut b.chain);
-        let at = b.chain_at;
+        let (at, player) = (b.chain_at, b.player);
         if chain >= COMBO_SIZE {
             let bonus = chain * POINTS_PER_FRUIT;
-            self.score += bonus;
+            self.credit(player, bonus);
             self.combos += 1;
             self.best_combo = self.best_combo.max(chain);
             // A rising run of notes, one per fruit, up to five.
@@ -400,6 +438,7 @@ impl BladeRush {
 
         for cursor in &input.cursors {
             let blade = self.blades.entry(cursor.id).or_default();
+            blade.player = cursor.player as usize % 2;
             // A short gap in tracking still joins up, so a fast swipe that
             // Vision only catches at both ends cuts everything in between.
             let previous = blade.points.back().copied().filter(|p| now - p.0 < 0.12);
@@ -460,6 +499,11 @@ impl BladeRush {
         }
     }
 
+    /// Both players' scores in a two-player round.
+    pub fn versus(&self) -> [u32; 2] {
+        self.versus
+    }
+
     /// For the test bot: every fruit in the air as (x, y, vx, vy, is_hazard).
     pub fn targets(&self) -> Vec<(f32, f32, f32, f32, bool)> {
         self.fruit.iter().map(|f| (f.x, f.y, f.vx, f.vy, f.kind == Kind::Hazard)).collect()
@@ -484,7 +528,9 @@ impl BladeRush {
         let u = g.unit();
         // Round each trail's corners (Chaikin's corner cutting, twice) so the
         // ribbon reads as one stroke even where the tracking wobbles.
-        let trails: Vec<Vec<(f64, f32, f32)>> = self
+        // In a two-player round each trail is its player's colour.
+        let tint = |blade: &Blade| if self.two { ui::PLAYER_COLORS[blade.player] } else { CYAN };
+        let trails: Vec<(u32, Vec<(f64, f32, f32)>)> = self
             .blades
             .values()
             .map(|blade| {
@@ -503,12 +549,13 @@ impl BladeRush {
                     rounded.push(*points.last().unwrap());
                     points = rounded;
                 }
-                points
+                (tint(blade), points)
             })
             .collect();
-        let passes = [(2.8, CYAN, 0.2), (1.4, CYAN, 0.55), (0.5, 0xE9FBFF, 1.0)];
-        for (scale, color, alpha) in passes {
-            for trail in &trails {
+        let passes = [(2.8, None, 0.2), (1.4, None, 0.55), (0.5, Some(0xE9FBFF), 1.0)];
+        for (scale, core, alpha) in passes {
+            for (tint, trail) in &trails {
+                let color = core.unwrap_or(*tint);
                 for pair in trail.windows(2) {
                     let ((_, px, py), (t, x, y)) = (pair[0], pair[1]);
                     let fresh = 1.0 - ((now - t) / RIBBON_SECONDS).clamp(0.0, 1.0) as f32;
@@ -527,7 +574,7 @@ impl BladeRush {
         for blade in self.blades.values() {
             // Only where a fingertip is right now, not where one was last seen.
             if let Some(&(_, x, y)) = blade.points.back().filter(|p| now - p.0 < 0.05) {
-                g.arc(x, y, 18.0 * u, 3.0 * u, 1.0, rgb(CYAN, 1.0));
+                g.arc(x, y, 18.0 * u, 3.0 * u, 1.0, rgb(tint(blade), 1.0));
                 g.circle(x, y, 9.0 * u, rgb(0xFFFFFF, 1.0));
             }
         }
@@ -578,9 +625,14 @@ impl BladeRush {
     fn draw_hud(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (self.w, self.h, g.unit());
 
-        g.text(48.0 * u, 40.0 * u, 10.0 * u, &self.score.to_string(), rgb(PAPER, 1.0));
-        if let Some(best) = self.scores.best() {
-            g.text(48.0 * u, 126.0 * u, 2.5 * u, &format!("BEST {best}"), rgb(MUTED, 1.0));
+        if self.two {
+            ui::divider(g);
+            ui::versus_scores(g, self.versus, None);
+        } else {
+            g.text(48.0 * u, 40.0 * u, 10.0 * u, &self.score.to_string(), rgb(PAPER, 1.0));
+            if let Some(best) = self.scores.best() {
+                g.text(48.0 * u, 126.0 * u, 2.5 * u, &format!("BEST {best}"), rgb(MUTED, 1.0));
+            }
         }
 
         let (bar_w, bar_h) = (500.0 * u, 14.0 * u);
@@ -592,7 +644,7 @@ impl BladeRush {
         let seconds = self.time_left.ceil() as u32;
         g.text_centered(w / 2.0, 80.0 * u, 3.0 * u, &format!("{}:{:02}", seconds / 60, seconds % 60), rgb(PAPER, 1.0));
 
-        for i in 0..LIVES {
+        for i in (0..LIVES).filter(|_| !self.two) {
             let x = w - 70.0 * u - (LIVES - 1 - i) as f32 * 58.0 * u;
             let color = if i < self.lives { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
             art::heart(g, x, 62.0 * u, 26.0 * u, color);
@@ -622,10 +674,16 @@ impl BladeRush {
             w / 2.0,
             446.0 * u,
             2.5 * u,
-            "60 SECONDS   3 LIVES   3 FRUIT IN ONE SWIPE IS A COMBO",
+            if input.players == 2 {
+                "60 SECONDS   A SPIKE BALL COSTS 30 POINTS   3 FRUIT IN ONE SWIPE IS A COMBO"
+            } else {
+                "60 SECONDS   3 LIVES   3 FRUIT IN ONE SWIPE IS A COMBO"
+            },
             rgb(MUTED, 1.0),
         );
-        if let Some(best) = self.scores.best() {
+        if input.players == 2 {
+            g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, "2 PLAYERS: LEFT HALF AGAINST RIGHT HALF", rgb(PAPER, 1.0));
+        } else if let Some(best) = self.scores.best() {
             g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
         }
 
@@ -640,6 +698,13 @@ impl BladeRush {
     }
 
     fn draw_over(&self, g: &mut Shapes, previous_best: u32) {
+        if self.two {
+            let rows = [("FRUIT SLICED", self.versus_sliced.map(|n| n.to_string()))];
+            ui::draw_versus(g, "BLADE RUSH   TWO PLAYERS   ROUND OVER", self.versus, &rows);
+            self.again.draw(g, "PLAY AGAIN", CYAN, INK);
+            self.library.draw_quiet(g, "LIBRARY");
+            return;
+        }
         let accuracy = if self.launched > 0 { self.sliced * 100 / self.launched } else { 0 };
         ui::draw_results(
             g,
@@ -669,7 +734,7 @@ impl Game for BladeRush {
                 self.start.place(w / 2.0 - 180.0 * u, 590.0 * u, 360.0 * u, 110.0 * u);
                 self.library.place(w / 2.0 - 140.0 * u, 760.0 * u, 280.0 * u, 84.0 * u);
                 if self.start.update(input) || input.confirm {
-                    self.begin();
+                    self.begin(input.players);
                 } else if self.library.update(input) {
                     out.leave = true;
                 }
@@ -681,7 +746,7 @@ impl Game for BladeRush {
                 self.fly(input.dt);
                 self.blades.clear();
                 if self.again.update(input) || input.confirm {
-                    self.begin();
+                    self.begin(input.players);
                 } else if self.library.update(input) {
                     out.leave = true;
                 }
@@ -730,5 +795,65 @@ impl Game for BladeRush {
 
     fn in_play(&self) -> bool {
         self.phase == Phase::Playing
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sdk::Cursor;
+
+    const W: f32 = 1440.0;
+    const H: f32 = 900.0;
+
+    fn frame(now: f64, cursors: Vec<Cursor>) -> Input {
+        Input { now, cursors, players: 2, ..Default::default() }
+    }
+
+    /// A two-player round with nothing in the air and nothing about to launch.
+    fn two_player_round() -> BladeRush {
+        let mut game = BladeRush::new(false, 9);
+        game.update(&Input { confirm: true, players: 2, ..Default::default() }, W, H, &mut Out::default());
+        assert!(game.in_play() && game.two);
+        game.spawn_in = 1000.0;
+        game
+    }
+
+    /// Sweeps `player`'s hand left to right through (`x`, `y`).
+    fn swipe(game: &mut BladeRush, player: u8, x: f32, y: f32, now: f64) {
+        for (i, dx) in [-150.0, 150.0].into_iter().enumerate() {
+            let cursor = Cursor { player, id: 7 + player as u32, x: x + dx, y };
+            game.update(&frame(now + i as f64 * 0.02, vec![cursor]), W, H, &mut Out::default());
+        }
+    }
+
+    #[test]
+    fn with_two_players_fruit_goes_up_on_both_halves_as_mirror_images() {
+        let mut game = two_player_round();
+        for _ in 0..10 {
+            game.launch(Kind::Apple);
+        }
+        assert_eq!(game.fruit.len(), 20);
+        for pair in game.fruit.chunks(2) {
+            assert!(pair[0].x > W / 2.0 && pair[1].x < W / 2.0);
+            assert!((pair[0].x + pair[1].x - W).abs() < 0.01 && pair[0].vx == -pair[1].vx && pair[0].vy == pair[1].vy);
+        }
+    }
+
+    #[test]
+    fn with_two_players_a_slice_counts_for_whoever_made_it_and_a_spike_costs_points() {
+        let mut game = two_player_round();
+        let still = |kind: Kind, x: f32| Flying { kind, x, y: 400.0, vx: 0.0, vy: 0.0, rot: 0.0, spin: 0.0, r: 60.0 };
+        game.fruit.push(still(Kind::Apple, 300.0));
+        game.fruit.push(still(Kind::Apple, 1100.0));
+        swipe(&mut game, 0, 300.0, 400.0, 1.0);
+        assert_eq!((game.versus, game.versus_sliced), ([POINTS_PER_FRUIT, 0], [1, 0]));
+        swipe(&mut game, 1, 1100.0, 400.0, 2.0);
+        assert_eq!(game.versus, [POINTS_PER_FRUIT; 2]);
+        // No lives in a two-player round: a spike ball takes points instead.
+        game.fruit.push(still(Kind::Hazard, 1100.0));
+        swipe(&mut game, 1, 1100.0, 400.0, 3.0);
+        assert_eq!((game.versus, game.lives), ([POINTS_PER_FRUIT, 0], LIVES));
+        assert_eq!(game.score, 0);
     }
 }

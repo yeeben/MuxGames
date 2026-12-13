@@ -611,6 +611,170 @@ fn goalie(rec: &mut Recorder) -> Result<(), String> {
     })
 }
 
+/// Plays one two-player round: Return starts it, `hands` gives every hand
+/// for each frame, and pictures are taken 15 seconds in and of the results.
+/// Player 1's hands are scripted to be the quicker, so player 1 should win.
+fn versus_round<G: Game>(
+    rec: &mut Recorder,
+    number: usize,
+    slug: &str,
+    game: &mut G,
+    scores: impl Fn(&G) -> [u32; 2],
+    mut hands: impl FnMut(&G, f64) -> (Vec<Cursor>, Vec<HandPose>),
+) -> Result<(), String> {
+    println!("{slug}, two players");
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut now = 0.0f64;
+    let mut input = Input { players: 2, ..frame(now, Vec::new(), Vec::new()) };
+    game.update(&input, w, h, &mut Out::default());
+    rec.shoot(&format!("{number}-{slug}-2p-start"), 0x3A4250, |g| game.render(g, &input))?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+    if !game.in_play() {
+        return Err(format!("{slug}: Return did not start a two-player round."));
+    }
+    let mut pictured = false;
+    while game.in_play() {
+        now += DT as f64;
+        if now > 200.0 {
+            return Err(format!("{slug}: the two-player round never ended."));
+        }
+        let (cursors, poses) = hands(game, now);
+        input = Input { players: 2, ..frame(now, cursors, poses) };
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        if now >= 15.0 && !pictured && game.in_play() {
+            pictured = true;
+            rec.shoot(&format!("{}-{slug}-2p", number + 1), 0x3A4250, |g| game.render(g, &input))?;
+        }
+    }
+    let [one, two] = scores(game);
+    println!("  round over after {now:.0} s: player 1 {one}, player 2 {two}");
+    if one == 0 || two == 0 || one <= two {
+        return Err(format!("{slug}: expected both players to score and the quicker player 1 to win, but it ended {one} to {two}."));
+    }
+    for _ in 0..72 {
+        now += DT as f64;
+        input = Input { players: 2, ..frame(now, Vec::new(), Vec::new()) };
+        game.update(&input, w, h, &mut Out::default());
+    }
+    rec.shoot(&format!("{}-{slug}-2p-results", number + 2), 0x3A4250, |g| game.render(g, &input))
+}
+
+/// One palm for each of two players, each moving towards wherever `aim`
+/// sends it at its own speed. Player 2's is slower.
+struct TwoPalms {
+    at: [(f32, f32); 2],
+    speed: [f32; 2],
+}
+
+impl TwoPalms {
+    fn new(y: f32, speed: [f32; 2]) -> Self {
+        Self { at: [(WIDTH as f32 * 0.25, y), (WIDTH as f32 * 0.75, y)], speed }
+    }
+
+    fn step(&mut self, aim: impl Fn(usize, (f32, f32)) -> Option<(f32, f32)>) -> Vec<Cursor> {
+        for player in 0..2 {
+            if let Some(to) = aim(player, self.at[player]) {
+                self.at[player] = towards(self.at[player], to, self.speed[player] * DT);
+            }
+        }
+        (0..2).map(|p| Cursor { player: p as u8, id: p as u32 + 1, x: self.at[p].0, y: self.at[p].1 }).collect()
+    }
+}
+
+/// Whether screen x is on `player`'s half.
+fn on_side(player: usize, x: f32) -> bool {
+    (x >= WIDTH as f32 / 2.0) == (player == 1)
+}
+
+fn two_players(rec: &mut Recorder) -> Result<(), String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+
+    // Blade Rush: each palm sweeps side to side through the highest fruit on
+    // its half. Player 2 rests three seconds in every four.
+    let mut game = BladeRush::new(false, 20261217);
+    versus_round(rec, 24, "blade-rush", &mut game, BladeRush::versus, |game, now| {
+        let things = game.targets();
+        let cursors = (0..2)
+            .filter(|&player| player == 0 || now % 4.0 < 1.0)
+            .filter_map(|player| {
+                let fruit = things
+                    .iter()
+                    .filter(|t| !t.4 && on_side(player, t.0) && t.1 < h * 0.8)
+                    // Not one with a spike ball beside it.
+                    .filter(|t| !things.iter().any(|s| s.4 && (s.0 - t.0).hypot(s.1 - t.1) < 230.0))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))?;
+                let x = fruit.0 + 130.0 * ((now * 16.0) as f32).sin();
+                Some(Cursor { player: player as u8, id: player as u32 + 1, x, y: fruit.1 })
+            })
+            .collect();
+        (cursors, Vec::new())
+    })?;
+
+    // Bubble Pop: each hand goes to the nearest bubble of its own colour.
+    let mut game = BubblePop::new(false, 20261218);
+    let mut palms = TwoPalms::new(h * 0.5, [520.0, 300.0]);
+    versus_round(rec, 27, "bubble-pop", &mut game, BubblePop::versus, |game, _| {
+        let bubbles = game.targets();
+        let cursors = palms.step(|player, at| {
+            bubbles
+                .iter()
+                .filter(|b| b.3 as usize == player && b.1 < h * 0.75)
+                .min_by(|a, b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1)))
+                .map(|b| (b.0, b.1))
+        });
+        let poses = cursors.iter().map(|c| open_hand(c.id, c.player, c.x, c.y, 60.0).1).collect();
+        (cursors, poses)
+    })?;
+
+    // Keep-up: each palm goes under its own side's lowest ball. Player 2's
+    // is too slow to keep that up for long.
+    let mut game = KeepUp::new(false, 20261219);
+    let line = h * 0.72;
+    let mut palms = TwoPalms::new(line, [1000.0, 260.0]);
+    versus_round(rec, 30, "keep-up", &mut game, KeepUp::versus, |game, now| {
+        let balls = game.targets();
+        // Player 1 walks off after 40 seconds, so the round ends.
+        let cursors = palms.step(|player, _| {
+            let lowest = balls.iter().filter(|b| on_side(player, b.0) && b.1 < line).max_by(|a, b| a.1.total_cmp(&b.1))?;
+            Some((lowest.0 + 20.0 * (now as f32 * 1.3).sin(), line))
+        });
+        (cursors.into_iter().filter(|c| c.player == 1 || now < 40.0).collect(), Vec::new())
+    })?;
+
+    // Catch: each basket goes under the lowest fruit on its half.
+    let mut game = Catch::new(false, 20261220);
+    let line = h * 0.74;
+    let mut palms = TwoPalms::new(line, [700.0, 240.0]);
+    versus_round(rec, 33, "catch", &mut game, Catch::versus, |game, _| {
+        let things = game.targets();
+        let cursors = palms.step(|player, _| {
+            let lowest = things
+                .iter()
+                .filter(|t| t.2 != What::Spike && on_side(player, t.0) && t.1 < line - 10.0)
+                .max_by(|a, b| a.1.total_cmp(&b.1))?;
+            Some((lowest.0, line))
+        });
+        (cursors, Vec::new())
+    })?;
+
+    // Goalie: each palm goes to the ring on its half of the goal.
+    let mut game = Goalie::new(false, 20261221);
+    let mut palms = TwoPalms::new(h * 0.55, [1100.0, 240.0]);
+    versus_round(rec, 36, "goalie", &mut game, Goalie::versus, |game, now| {
+        let coming = game.targets();
+        let cursors = palms.step(|player, _| {
+            let next = coming.iter().filter(|s| on_side(player, s.0)).min_by(|a, b| a.2.total_cmp(&b.2))?;
+            Some((next.0, next.1))
+        });
+        // Both walk off after 45 seconds, so the round ends.
+        (cursors.into_iter().filter(|_| now < 45.0).collect(), Vec::new())
+    })?;
+    let _ = w;
+    Ok(())
+}
+
 /// A stand-in open hand at (`x`, `y`), `size` pixels from wrist to knuckle.
 fn open_hand(id: u32, player: u8, x: f32, y: f32, size: f32) -> (Cursor, HandPose) {
     let tips = [(-0.9, -0.2), (-0.4, -1.2), (0.0, -1.35), (0.4, -1.2), (0.75, -0.9)];
@@ -729,6 +893,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
     catch(&mut rec)?;
     goalie(&mut rec)?;
     host_screens(&mut rec)?;
+    two_players(&mut rec)?;
     println!("{} pictures and 6 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }

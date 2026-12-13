@@ -36,6 +36,8 @@ struct Ball {
     /// Seconds until a palm can bounce it again.
     rest: f32,
     color: usize,
+    /// Whose it is: 0, or 1 for player 2's in a two-player round.
+    side: usize,
 }
 
 struct Hand {
@@ -47,6 +49,7 @@ struct Hand {
     vx: f32,
     vy: f32,
     glow: f32,
+    player: usize,
 }
 
 pub struct KeepUp {
@@ -55,12 +58,16 @@ pub struct KeepUp {
     balls: Vec<Ball>,
     hands: Vec<Hand>,
     popups: Popups,
-    score: u32,
-    lives: u32,
-    bounces: u32,
-    rally: u32,
-    best_rally: u32,
-    most_balls: u32,
+    /// In a two-player round each player has a half of the screen with a wall
+    /// between, and their own balls, lives and score. Everything below is
+    /// kept per player; one player uses the first of each pair.
+    two: bool,
+    score: [u32; 2],
+    lives: [u32; 2],
+    bounces: [u32; 2],
+    rally: [u32; 2],
+    best_rally: [u32; 2],
+    most_balls: [u32; 2],
     flash: f32,
     colors_used: usize,
 }
@@ -74,37 +81,54 @@ impl KeepUp {
             balls: Vec::new(),
             hands: Vec::new(),
             popups: Popups::default(),
-            score: 0,
-            lives: LIVES,
-            bounces: 0,
-            rally: 0,
-            best_rally: 0,
-            most_balls: 0,
+            two: false,
+            score: [0; 2],
+            lives: [LIVES, 0],
+            bounces: [0; 2],
+            rally: [0; 2],
+            best_rally: [0; 2],
+            most_balls: [0; 2],
             flash: 0.0,
             colors_used: 0,
         }
     }
 
-    fn begin(&mut self) {
+    fn begin(&mut self, players: u8) {
         self.balls.clear();
         self.popups.clear();
-        (self.score, self.lives, self.bounces, self.rally, self.best_rally, self.most_balls) = (0, LIVES, 0, 0, 0, 0);
+        self.two = players == 2;
+        self.lives = [LIVES, if self.two { LIVES } else { 0 }];
+        (self.score, self.bounces, self.rally, self.best_rally, self.most_balls) = ([0; 2], [0; 2], [0; 2], [0; 2], [0; 2]);
         (self.flash, self.colors_used) = (0.0, 0);
     }
 
-    /// How much faster than at the start everything moves.
-    fn pace(&self) -> f32 {
-        1.0 + (FASTEST - 1.0) * self.bounces.min(FASTEST_AFTER) as f32 / FASTEST_AFTER as f32
+    /// How much faster than at the start everything moves on one player's side.
+    fn pace(&self, side: usize) -> f32 {
+        1.0 + (FASTEST - 1.0) * self.bounces[side].min(FASTEST_AFTER) as f32 / FASTEST_AFTER as f32
+    }
+
+    /// The left and right walls of one player's side.
+    fn walls(&self, side: usize, w: f32) -> (f32, f32) {
+        match (self.two, side) {
+            (false, _) => (0.0, w),
+            (true, 0) => (0.0, w / 2.0),
+            (true, _) => (w / 2.0, w),
+        }
     }
 
     /// For the test bot: gravity now, in pixels per second squared.
     pub fn gravity(&self, h: f32) -> f32 {
-        GRAVITY * h * self.pace() * self.pace()
+        GRAVITY * h * self.pace(0) * self.pace(0)
     }
 
     /// For the test bot: each ball in play as (x, y, x speed, y speed).
     pub fn targets(&self) -> Vec<(f32, f32, f32, f32)> {
         self.balls.iter().map(|b| (b.x, b.y, b.vx, b.vy)).collect()
+    }
+
+    /// Both players' scores in a two-player round.
+    pub fn versus(&self) -> [u32; 2] {
+        self.score
     }
 
     /// For the test bot: the centre of the button that starts a round, if one is showing.
@@ -114,7 +138,7 @@ impl KeepUp {
 
     /// For the test bot: (bounces, best rally, most balls at once, lives, score).
     pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
-        (self.bounces, self.best_rally, self.most_balls, self.lives, self.score)
+        (self.bounces[0], self.best_rally[0], self.most_balls[0], self.lives[0], self.score[0])
     }
 
     fn track_hands(&mut self, input: &Input, h: f32) {
@@ -134,16 +158,18 @@ impl KeepUp {
                         vx: old.vx + ((c.x - old.x) / dt - old.vx) * 0.3,
                         vy: old.vy + ((c.y - old.y) / dt - old.vy) * 0.3,
                         glow: (old.glow - dt * 4.0).max(0.0),
+                        player: c.player as usize % 2,
                     },
-                    None => Hand { id: c.id, x: c.x, y: c.y, from: (c.x, c.y), vx: 0.0, vy: 0.0, glow: 0.0 },
+                    None => Hand { id: c.id, x: c.x, y: c.y, from: (c.x, c.y), vx: 0.0, vy: 0.0, glow: 0.0, player: c.player as usize % 2 },
                 }
             })
             .collect();
         self.hands = hands;
     }
 
-    fn add_ball(&mut self, w: f32, h: f32, out: &mut Out) {
-        let x = w * self.rng.range(0.3, 0.7);
+    fn add_ball(&mut self, side: usize, w: f32, h: f32, out: &mut Out) {
+        let (left, right) = self.walls(side, w);
+        let x = left + (right - left) * self.rng.range(0.3, 0.7);
         self.balls.push(Ball {
             x,
             y: -BALL_RADIUS * h,
@@ -153,6 +179,7 @@ impl KeepUp {
             wait: 1.0,
             rest: 0.0,
             color: self.colors_used,
+            side,
         });
         self.colors_used += 1;
         out.play_at(Sfx::new(Wave::Triangle, note(7.0), note(7.0), 0.1, 0.2), x, w);
@@ -163,7 +190,7 @@ impl KeepUp {
 impl Game for KeepUp {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         if self.shell.menus(input, w, h, out) {
-            self.begin();
+            self.begin(input.players);
         }
         self.track_hands(input, h);
         self.popups.update(input.dt, h);
@@ -172,25 +199,30 @@ impl Game for KeepUp {
             return;
         }
         let dt = input.dt.min(0.05);
-        let pace = self.pace();
-        let (gravity, up) = (GRAVITY * h * pace * pace, BOUNCE * h * pace);
         let (ball_r, reach) = (BALL_RADIUS * h, (BALL_RADIUS + PAD_RADIUS) * h);
-        let in_play = self.balls.len() as u32;
+        let sides = if self.two { 2 } else { 1 };
+        // Each side's pace, walls and balls in play, as the frame begins.
+        let pace = [self.pace(0), self.pace(1)];
+        let walls = [self.walls(0, w), self.walls(1, w)];
+        let in_play = [0, 1].map(|side| self.balls.iter().filter(|b| b.side == side).count() as u32);
 
         for ball in &mut self.balls {
             if ball.wait > 0.0 {
                 ball.wait -= dt;
                 continue;
             }
+            let side = ball.side;
+            let (gravity, up) = (GRAVITY * h * pace[side] * pace[side], BOUNCE * h * pace[side]);
+            let (left, right) = walls[side];
             ball.vy += gravity * dt;
             ball.x += ball.vx * dt;
             ball.y += ball.vy * dt;
             ball.turn += ball.vx / ball_r * dt;
             // The side walls and the ceiling send it back.
-            if ball.x < ball_r {
-                (ball.x, ball.vx) = (ball_r, ball.vx.abs() * 0.85);
-            } else if ball.x > w - ball_r {
-                (ball.x, ball.vx) = (w - ball_r, -ball.vx.abs() * 0.85);
+            if ball.x < left + ball_r {
+                (ball.x, ball.vx) = (left + ball_r, ball.vx.abs() * 0.85);
+            } else if ball.x > right - ball_r {
+                (ball.x, ball.vx) = (right - ball_r, -ball.vx.abs() * 0.85);
             }
             if ball.y < ball_r && ball.vy < 0.0 {
                 (ball.y, ball.vy) = (ball_r, -ball.vy * 0.5);
@@ -200,25 +232,31 @@ impl Game for KeepUp {
                 continue;
             }
             let at = (ball.x, ball.y);
-            let Some(hand) = self.hands.iter_mut().find(|hand| distance_to_stretch(at, hand.from, (hand.x, hand.y)) < reach) else {
+            // Only its own player's palms can reach it.
+            let two = self.two;
+            let Some(hand) = self
+                .hands
+                .iter_mut()
+                .find(|hand| (!two || hand.player == side) && distance_to_stretch(at, hand.from, (hand.x, hand.y)) < reach)
+            else {
                 continue;
             };
             // Up it goes: steered by where on the palm it landed, and a
             // little by how the hand was moving.
             let off_centre = ((ball.x - hand.x) / reach).clamp(-1.0, 1.0);
-            ball.vx = (off_centre * 0.4 * h * pace + hand.vx * 0.3).clamp(-0.8 * h, 0.8 * h);
+            ball.vx = (off_centre * 0.4 * h * pace[side] + hand.vx * 0.3).clamp(-0.8 * h, 0.8 * h);
             ball.vy = -(up + (-hand.vy).clamp(0.0, h) * 0.3);
             ball.rest = 0.3;
             hand.glow = 1.0;
 
-            self.bounces += 1;
-            self.rally += 1;
-            self.best_rally = self.best_rally.max(self.rally);
-            let points = 10 * in_play.max(1);
-            self.score += points;
+            self.bounces[side] += 1;
+            self.rally[side] += 1;
+            self.best_rally[side] = self.best_rally[side].max(self.rally[side]);
+            let points = 10 * in_play[side].max(1);
+            self.score[side] += points;
             self.popups.add(ball.x, ball.y - ball_r - 50.0 * h / 900.0, format!("+{points}"), PAPER);
             // A rising five-note scale, so a long rally plays a tune.
-            let step = (self.rally - 1) as usize;
+            let step = (self.rally[side] - 1) as usize;
             let pitch = [0.0, 2.0, 4.0, 7.0, 9.0][step % 5] + 12.0 * ((step / 5) % 2) as f32 - 5.0;
             out.play_at(Sfx::new(Wave::Sine, note(pitch - 5.0), note(pitch), 0.16, 0.3), ball.x, w);
             out.play_at(Sfx::new(Wave::Noise, 900.0, 500.0, 0.04, 0.14), ball.x, w);
@@ -229,28 +267,43 @@ impl Game for KeepUp {
         self.balls.retain(|ball| {
             let gone = ball.y > h + ball_r * 2.0;
             if gone {
-                dropped.push(ball.x);
+                dropped.push((ball.x, ball.side));
             }
             !gone
         });
-        for x in dropped {
-            self.lives = self.lives.saturating_sub(1);
-            self.rally = 0;
+        for (x, side) in dropped {
+            self.lives[side] = self.lives[side].saturating_sub(1);
+            self.rally[side] = 0;
             self.flash = 1.0;
-            self.popups.add(x.clamp(0.1 * w, 0.9 * w), h - 150.0 * h / 900.0, "DROPPED", 0xFF6B81);
+            let text = if self.lives[side] == 0 && self.two { "OUT" } else { "DROPPED" };
+            self.popups.add(x.clamp(0.1 * w, 0.9 * w), h - 150.0 * h / 900.0, text, 0xFF6B81);
             out.play_at(Sfx::new(Wave::Triangle, 220.0, 70.0, 0.45, 0.35), x, w);
+            if self.lives[side] == 0 {
+                // That player is out; any other balls of theirs go too.
+                self.balls.retain(|ball| ball.side != side);
+            }
         }
-        if self.lives == 0 {
+        if (0..sides).all(|side| self.lives[side] == 0) {
             self.balls.clear();
-            self.shell.finish(self.score, out);
+            if self.two {
+                self.shell.finish_versus(out);
+            } else {
+                self.shell.finish(self.score[0], out);
+            }
             return;
         }
 
-        let wanted = 1 + MORE_BALLS_AFTER.iter().filter(|&&after| self.bounces >= after).count();
-        if self.balls.len() < wanted {
-            self.add_ball(w, h, out);
+        for side in 0..sides {
+            if self.lives[side] == 0 {
+                continue;
+            }
+            let wanted = 1 + MORE_BALLS_AFTER.iter().filter(|&&after| self.bounces[side] >= after).count();
+            if self.balls.iter().filter(|b| b.side == side).count() < wanted {
+                self.add_ball(side, w, h, out);
+            }
+            let falling = self.balls.iter().filter(|b| b.side == side && b.wait <= 0.0).count() as u32;
+            self.most_balls[side] = self.most_balls[side].max(falling);
         }
-        self.most_balls = self.most_balls.max(self.balls.iter().filter(|b| b.wait <= 0.0).count() as u32);
     }
 
     fn render(&self, g: &mut Shapes, input: &Input) {
@@ -282,31 +335,51 @@ impl Game for KeepUp {
                 }
                 for hand in &self.hands {
                     let r = PAD_RADIUS * h;
-                    g.circle(hand.x, hand.y, r, rgb(CYAN, 0.16 + 0.3 * hand.glow));
-                    g.arc(hand.x, hand.y, r, 6.0 * u, 1.0, rgb(CYAN, 0.95));
+                    let color = if self.two { ui::PLAYER_COLORS[hand.player] } else { CYAN };
+                    g.circle(hand.x, hand.y, r, rgb(color, 0.16 + 0.3 * hand.glow));
+                    g.arc(hand.x, hand.y, r, 6.0 * u, 1.0, rgb(color, 0.95));
                     g.circle(hand.x, hand.y, 7.0 * u, rgb(PAPER, 1.0));
                 }
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
-                self.shell.draw_score(g, self.score);
-                ui::hearts(g, self.lives, LIVES);
-                if self.rally >= 3 {
-                    g.text_centered(w / 2.0, 40.0 * u, 5.0 * u, &format!("RALLY {}", self.rally), rgb(AMBER, 1.0));
+                if self.two {
+                    // The wall between the two sides.
+                    g.rect(w / 2.0 - 3.0 * u, 0.0, 6.0 * u, h, rgb(PAPER, 0.5));
+                    ui::versus_scores(g, self.score, Some((self.lives, LIVES)));
+                    for side in (0..2).filter(|&side| self.lives[side] == 0) {
+                        g.text_centered(w * (0.25 + 0.5 * side as f32), h * 0.45, 8.0 * u, "OUT", rgb(ui::PLAYER_COLORS[side], 0.9));
+                    }
+                } else {
+                    self.shell.draw_score(g, self.score[0]);
+                    ui::hearts(g, self.lives[0], LIVES);
+                }
+                let rally = self.rally[0].max(self.rally[1]);
+                if rally >= 3 && !self.two {
+                    g.text_centered(w / 2.0, 40.0 * u, 5.0 * u, &format!("RALLY {rally}"), rgb(AMBER, 1.0));
                 } else if input.cursors.is_empty() {
                     g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
-                } else if self.bounces == 0 {
+                } else if self.bounces == [0; 2] {
                     g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "GET A PALM UNDER THE BALL", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
                 ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
+                if self.two {
+                    let rows = [
+                        ("BOUNCES", self.bounces.map(|n| n.to_string())),
+                        ("BEST RALLY", self.best_rally.map(|n| n.to_string())),
+                        ("MOST BALLS", self.most_balls.map(|n| n.to_string())),
+                    ];
+                    self.shell.draw_versus(g, input, "KEEP-UP   TWO PLAYERS   ROUND OVER", self.score, &rows);
+                    return;
+                }
                 let stats = [
-                    ("BOUNCES", self.bounces.to_string(), PAPER),
-                    ("BEST RALLY", self.best_rally.to_string(), AMBER),
-                    ("MOST BALLS", self.most_balls.to_string(), PAPER),
+                    ("BOUNCES", self.bounces[0].to_string(), PAPER),
+                    ("BEST RALLY", self.best_rally[0].to_string(), AMBER),
+                    ("MOST BALLS", self.most_balls[0].to_string(), PAPER),
                 ];
-                self.shell.draw_over(g, input, "KEEP-UP   ROUND OVER", self.score, stats);
+                self.shell.draw_over(g, input, "KEEP-UP   ROUND OVER", self.score[0], stats);
             }
         }
     }
@@ -393,7 +466,7 @@ mod tests {
         game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
         game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
         assert_eq!(game.balls.len(), 1);
-        game.bounces = MORE_BALLS_AFTER[0];
+        game.bounces[0] = MORE_BALLS_AFTER[0];
         game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
         assert_eq!(game.balls.len(), 2);
     }
@@ -412,5 +485,46 @@ mod tests {
         let ball = &game.balls[0];
         assert!(ball.vy < -900.0, "the ball left at {} px/s", ball.vy);
         assert!(ball.vx > 0.0, "a ball on the right of the palm should leave to the right");
+    }
+
+    #[test]
+    fn with_two_players_each_side_has_its_own_ball_lives_and_score() {
+        let mut game = KeepUp::new(false, 7);
+        let mut start = frame(Vec::new(), true);
+        start.players = 2;
+        game.update(&start, W, H, &mut Out::default());
+        // Player 1 keeps a palm under their ball; player 2 is not playing.
+        for _ in 0..(14.0 / DT) as usize {
+            let mine = game.balls.iter().filter(|b| b.side == 0).max_by(|a, b| a.y.total_cmp(&b.y)).map(|b| b.x);
+            let cursors = mine.map(|x| Cursor { player: 0, id: 1, x, y: H * 0.7 }).into_iter().collect();
+            let mut input = frame(cursors, false);
+            input.players = 2;
+            game.update(&input, W, H, &mut Out::default());
+            // No ball ever crosses the wall.
+            assert!(game.balls.iter().all(|b| if b.side == 0 { b.x <= W / 2.0 } else { b.x >= W / 2.0 }));
+        }
+        assert!(game.score[0] > 0 && game.bounces[0] >= 3);
+        assert_eq!((game.score[1], game.lives), (0, [LIVES, 0]));
+        // Player 2 is out, but the round goes on for player 1.
+        assert!(game.shell.playing());
+        assert!(game.balls.iter().all(|b| b.side == 0));
+    }
+
+    #[test]
+    fn a_two_player_round_ends_when_both_are_out_and_a_palm_cannot_reach_across() {
+        let mut game = KeepUp::new(false, 7);
+        let mut start = frame(Vec::new(), true);
+        start.players = 2;
+        game.update(&start, W, H, &mut Out::default());
+        for _ in 0..(14.0 / DT) as usize {
+            // Player 1's palm sits under player 2's ball: it must not count.
+            let theirs = game.balls.iter().filter(|b| b.side == 1).max_by(|a, b| a.y.total_cmp(&b.y)).map(|b| b.x);
+            let cursors = theirs.map(|x| Cursor { player: 0, id: 1, x, y: H * 0.7 }).into_iter().collect();
+            let mut input = frame(cursors, false);
+            input.players = 2;
+            game.update(&input, W, H, &mut Out::default());
+        }
+        assert_eq!((game.score, game.lives), ([0, 0], [0, 0]));
+        assert!(matches!(game.shell.phase, Phase::Over { .. }));
     }
 }

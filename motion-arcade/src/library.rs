@@ -23,7 +23,7 @@ impl Choice {
 
     /// How many people can play it at once.
     pub fn most_players(self) -> u8 {
-        1
+        2
     }
 
     pub fn title(self) -> &'static str {

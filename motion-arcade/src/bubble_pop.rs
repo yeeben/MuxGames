@@ -18,6 +18,9 @@ const CHAIN_GAP: f64 = 1.0;
 /// How far outside a bubble a touch still counts, as a fraction of the screen
 /// height. Generous on purpose.
 const TOUCH_MARGIN: f32 = 0.012;
+/// This much movement in the camera picture on a bubble pops it. 1 is a hand
+/// waving right there.
+const MOTION_POPS: f32 = 0.5;
 
 const BLUE: u32 = 0x4D8DFF;
 const BLUE_EDGE: u32 = 0xA8C7FF;
@@ -29,6 +32,9 @@ const PINK_INK: u32 = 0x3A0A22;
 pub enum Mode {
     Zen,
     ColorMatch,
+    /// Chosen by enrolling two players at the framing check: player 1 pops
+    /// blue on the left, player 2 pops pink on the right.
+    TwoPlayers,
 }
 
 impl Mode {
@@ -36,6 +42,7 @@ impl Mode {
         match self {
             Mode::Zen => "ZEN",
             Mode::ColorMatch => "COLOR MATCH",
+            Mode::TwoPlayers => "TWO PLAYERS",
         }
     }
 
@@ -44,7 +51,7 @@ impl Mode {
     /// fewer and slower ones.
     fn pace(self) -> Pace {
         match self {
-            Mode::Zen => Pace { gap_at_start: 0.27, gap_at_end: 0.19, gap_jitter: 0.08, rise: 1.5, most: 30 },
+            Mode::Zen | Mode::TwoPlayers => Pace { gap_at_start: 0.27, gap_at_end: 0.19, gap_jitter: 0.08, rise: 1.5, most: 30 },
             Mode::ColorMatch => Pace { gap_at_start: 0.62, gap_at_end: 0.34, gap_jitter: 0.15, rise: 1.0, most: 16 },
         }
     }
@@ -160,6 +167,9 @@ pub struct BubblePop {
     last_centers: HashMap<u32, (f32, f32)>,
     /// When the "wrong gesture" sound last played.
     last_nope: f64,
+    /// In a two-player round: each player's score, chain and when it last grew.
+    versus: [u32; 2],
+    versus_chain: [(u32, f64); 2],
     sounds: Vec<(Sfx, Option<f32>)>,
 }
 
@@ -192,12 +202,14 @@ impl BubblePop {
             popups: Vec::new(),
             last_centers: HashMap::new(),
             last_nope: 0.0,
+            versus: [0; 2],
+            versus_chain: [(0, 0.0); 2],
             sounds: Vec::new(),
         }
     }
 
     fn scores(&self) -> &Scores {
-        &self.scores[self.mode as usize]
+        &self.scores[(self.mode as usize).min(1)]
     }
 
     fn begin(&mut self, mode: Mode) {
@@ -215,10 +227,18 @@ impl BubblePop {
         self.bursts.clear();
         self.popups.clear();
         self.last_centers.clear();
+        (self.versus, self.versus_chain) = ([0; 2], [(0, 0.0); 2]);
         self.sounds.extend(ui::sfx_select().map(|s| (s, None)));
     }
 
     fn finish(&mut self) {
+        if self.mode == Mode::TwoPlayers {
+            // Two-player scores are not kept: the top-five lists are for one player.
+            self.sounds.extend(ui::sfx_round_over(true).into_iter().map(|s| (s, None)));
+            self.popups.clear();
+            self.phase = Phase::Over { previous_best: 0 };
+            return;
+        }
         let previous_best = self.scores[self.mode as usize].add(self.score);
         let new_best = self.score > previous_best && self.score > 0;
         self.sounds.extend(ui::sfx_round_over(new_best).into_iter().map(|s| (s, None)));
@@ -231,17 +251,24 @@ impl BubblePop {
         let r = self.rng.range(0.042, 0.078) * h;
         // Small bubbles rise faster, so they are the harder catch.
         let size = (r / h - 0.042) / 0.036;
-        self.bubbles.push(Bubble {
-            x: self.rng.range(0.08, 0.92) * w,
+        let two = self.mode == Mode::TwoPlayers;
+        let bubble = Bubble {
+            x: if two { self.rng.range(0.07, 0.43) } else { self.rng.range(0.08, 0.92) } * w,
             y: h + r,
             r,
             rise: (self.rng.range(0.15, 0.2) - 0.05 * size) * h * self.mode.pace().rise,
             sway: self.rng.range(0.015, 0.045) * h,
             sway_rate: self.rng.range(0.7, 1.4),
             age: self.rng.range(0.0, 6.0),
-            tint: if self.rng.unit() < 0.5 { Tint::Blue } else { Tint::Pink },
+            tint: if two || self.rng.unit() < 0.5 { Tint::Blue } else { Tint::Pink },
             wobble: 0.0,
-        });
+        };
+        if two {
+            // Player 1's blue bubble on the left, and its mirror image in
+            // pink on the right for player 2, so both get the same round.
+            self.bubbles.push(Bubble { x: w - bubble.x, sway: -bubble.sway, tint: Tint::Pink, ..bubble });
+        }
+        self.bubbles.push(bubble);
     }
 
     /// Moves bubbles and effects. Bubbles keep drifting behind the results.
@@ -270,18 +297,32 @@ impl BubblePop {
         let (x, y) = bubble.center();
         let size = bubble.r / self.h;
         let base = if size < 0.054 { 15 } else if size < 0.066 { 10 } else { 5 };
-        self.chain = if now - self.chain_time < CHAIN_GAP { self.chain + 1 } else { 1 };
-        self.chain_time = now;
-        self.best_chain = self.best_chain.max(self.chain);
-        let points = base + (self.chain - 1).min(10);
-        self.score += points;
+        // In a two-player round a bubble counts for the player whose colour it is.
+        let two = self.mode == Mode::TwoPlayers;
+        let player = bubble.tint as usize;
+        let (chain, chain_time) = if two {
+            let (chain, time) = &mut self.versus_chain[player];
+            (chain, time)
+        } else {
+            (&mut self.chain, &mut self.chain_time)
+        };
+        *chain = if now - *chain_time < CHAIN_GAP { *chain + 1 } else { 1 };
+        *chain_time = now;
+        let chain = *chain;
+        self.best_chain = self.best_chain.max(chain);
+        let points = base + (chain - 1).min(10);
+        if two {
+            self.versus[player] += points;
+        } else {
+            self.score += points;
+        }
         self.popped += 1;
         self.bursts.push(Burst { x, y, r: bubble.r, tint: bubble.tint, age: 0.0 });
         self.popups.push(Popup { x, y: y - bubble.r * 0.4, text: format!("+{points}"), age: 0.0 });
 
         // A rising "bloop" with a click on top. Each pop in a chain steps up a
         // five-note scale, so a run of quick pops plays a little tune.
-        let step = (self.chain - 1).min(9) as usize;
+        let step = (chain - 1).min(9) as usize;
         let scale = [0.0, 2.0, 4.0, 7.0, 9.0];
         let pitch = note(scale[step % 5] + 12.0 * (step / 5) as f32 - if size > 0.066 { 12.0 } else { 0.0 });
         self.sounds.push((Sfx::new(Wave::Sine, pitch * 0.6, pitch * 1.25, 0.11, 0.55), Some(x)));
@@ -318,8 +359,18 @@ impl BubblePop {
                     i += 1;
                     continue;
                 }
-                if self.mode == Mode::Zen || hand.gesture == bubble.tint.gesture() {
+                let pops = match self.mode {
+                    Mode::Zen => true,
+                    Mode::ColorMatch => hand.gesture == bubble.tint.gesture(),
+                    // Each player pops their own colour.
+                    Mode::TwoPlayers => hand.player as usize == bubble.tint as usize,
+                };
+                if pops {
                     self.pop(i, now);
+                    continue;
+                }
+                if self.mode == Mode::TwoPlayers {
+                    i += 1;
                     continue;
                 }
                 // The wrong gesture: the bubble shivers and stays.
@@ -334,6 +385,23 @@ impl BubblePop {
         }
         self.last_centers = input.hands.iter().map(|hand| (hand.id, hand.center)).collect();
 
+        // Any movement in the camera picture pops a bubble too: wave an arm
+        // through a cluster and they all go. Color match is left out, because
+        // movement has no gesture.
+        if self.mode != Mode::ColorMatch && input.motion.is_on() {
+            let mut i = 0;
+            while i < self.bubbles.len() {
+                let bubble = &self.bubbles[i];
+                let (x, y) = bubble.center();
+                // Not until the whole bubble has risen into view.
+                if y < h - bubble.r && input.motion.energy_near(x, y, bubble.r * 0.8) >= MOTION_POPS {
+                    self.pop(i, now);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+
         let seconds_left = self.time_left.ceil() as u32;
         if seconds_left <= 5 && seconds_left > 0 && seconds_left != self.last_tick {
             self.last_tick = seconds_left;
@@ -343,6 +411,11 @@ impl BubblePop {
             self.time_left = 0.0;
             self.finish();
         }
+    }
+
+    /// Both players' scores in a two-player round.
+    pub fn versus(&self) -> [u32; 2] {
+        self.versus
     }
 
     /// For the test bot: every bubble on screen as (x, y, radius, colour).
@@ -356,7 +429,7 @@ impl BubblePop {
         let b = match (&self.phase, mode) {
             (Phase::Playing, _) => return None,
             (Phase::Over { .. }, _) => &self.modes,
-            (Phase::Ready, Mode::Zen) => &self.zen,
+            (Phase::Ready, Mode::Zen | Mode::TwoPlayers) => &self.zen,
             (Phase::Ready, Mode::ColorMatch) => &self.color,
         };
         Some((b.x + b.w / 2.0, b.y + b.h / 2.0))
@@ -430,12 +503,17 @@ impl BubblePop {
         let (w, u) = (self.w, g.unit());
 
         // The camera picture is bright in this game, so the score sits on a panel.
-        let score = self.score.to_string();
-        let score_w = Shapes::text_width(10.0 * u, &score).max(150.0 * u);
-        g.rrect(28.0 * u, 24.0 * u, score_w + 40.0 * u, 134.0 * u, 20.0 * u, rgb(PANEL, 0.72));
-        g.text(48.0 * u, 40.0 * u, 10.0 * u, &score, rgb(PAPER, 1.0));
-        let best = self.scores().best().map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
-        g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
+        if self.mode == Mode::TwoPlayers {
+            ui::divider(g);
+            ui::versus_scores(g, self.versus, None);
+        } else {
+            let score = self.score.to_string();
+            let score_w = Shapes::text_width(10.0 * u, &score).max(150.0 * u);
+            g.rrect(28.0 * u, 24.0 * u, score_w + 40.0 * u, 134.0 * u, 20.0 * u, rgb(PANEL, 0.72));
+            g.text(48.0 * u, 40.0 * u, 10.0 * u, &score, rgb(PAPER, 1.0));
+            let best = self.scores().best().map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
+            g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
+        }
 
         // Mode and time left.
         let (pill_w, pill_h) = (460.0 * u, 70.0 * u);
@@ -450,7 +528,7 @@ impl BubblePop {
         let color = if self.time_left < 10.0 { 0xFF6B81 } else { 0x3DD9FF };
         g.rrect(bar_x, py0 + 50.0 * u, (bar_w * left).max(bar_h), bar_h, bar_h / 2.0, rgb(color, 1.0));
 
-        if self.chain >= 3 && input.now - self.chain_time < CHAIN_GAP {
+        if self.mode != Mode::TwoPlayers && self.chain >= 3 && input.now - self.chain_time < CHAIN_GAP {
             g.text_centered(w / 2.0, py0 + pill_h + 16.0 * u, 3.0 * u, &format!("CHAIN {}", self.chain), rgb(0xFFD47A, 1.0));
         }
 
@@ -491,10 +569,15 @@ impl BubblePop {
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "POP BUBBLES WITH ANY PART OF YOUR HAND.", rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, "60 SECONDS   QUICK POPS BUILD A CHAIN   SMALL BUBBLES SCORE MORE", rgb(MUTED, 1.0));
 
-        self.zen.draw(g, "ZEN", 0x3DD9FF, INK);
-        self.color.draw(g, "COLOR MATCH", PINK, PINK_INK);
+        if input.players == 2 {
+            self.zen.draw(g, "START", 0x3DD9FF, INK);
+            g.text_centered(w / 2.0, 662.0 * u, 2.5 * u, "PLAYER 1 POPS BLUE ON THE LEFT   PLAYER 2 POPS PINK ON THE RIGHT", rgb(MUTED, 1.0));
+        } else {
+            self.zen.draw(g, "ZEN", 0x3DD9FF, INK);
+            self.color.draw(g, "COLOR MATCH", PINK, PINK_INK);
+        }
         let notes = [(&self.zen, "ANY TOUCH POPS", 0), (&self.color, "PINCH = BLUE   OPEN PALM = PINK", 1)];
-        for (button, text, index) in notes {
+        for (button, text, index) in notes.into_iter().filter(|_| input.players != 2) {
             let x = button.x + button.w / 2.0;
             g.text_centered(x, button.y + button.h + 14.0 * u, 2.0 * u, text, rgb(MUTED, 1.0));
             if let Some(best) = self.scores[index].best() {
@@ -502,7 +585,9 @@ impl BubblePop {
             }
         }
 
-        let hint = if input.cursors.is_empty() {
+        let hint = if input.players == 2 {
+            ("HOLD A HAND ON START, OR PRESS RETURN", MUTED)
+        } else if input.cursors.is_empty() {
             ("NO HAND IN VIEW. RAISE A HAND, OR PRESS 1 OR 2.", 0xFFB020)
         } else {
             ("HOLD YOUR FINGER ON A MODE, OR PRESS 1 OR 2", MUTED)
@@ -512,6 +597,12 @@ impl BubblePop {
     }
 
     fn draw_over(&self, g: &mut Shapes, previous_best: u32) {
+        if self.mode == Mode::TwoPlayers {
+            ui::draw_versus(g, "BUBBLE POP   TWO PLAYERS   ROUND OVER", self.versus, &[]);
+            self.again.draw(g, "PLAY AGAIN", 0x3DD9FF, INK);
+            self.modes.draw_quiet(g, "START SCREEN");
+            return;
+        }
         let seen = self.popped + self.missed;
         let caught = if seen > 0 { self.popped * 100 / seen } else { 0 };
         ui::draw_results(
@@ -570,7 +661,15 @@ impl Game for BubblePop {
                 self.color.place(w / 2.0 + 20.0 * u, 510.0 * u, 380.0 * u, 130.0 * u);
                 self.library.place(w / 2.0 - 140.0 * u, 762.0 * u, 280.0 * u, 84.0 * u);
                 self.drift(input.dt);
-                if self.zen.update(input) || input.typed == Some('1') || input.confirm {
+                if input.players == 2 {
+                    self.zen.place(w / 2.0 - 190.0 * u, 510.0 * u, 380.0 * u, 130.0 * u);
+                    if self.zen.update(input) || input.confirm {
+                        self.begin(Mode::TwoPlayers);
+                    } else if self.library.update(input) {
+                        out.leave = true;
+                        out.sounds.extend(ui::sfx_select());
+                    }
+                } else if self.zen.update(input) || input.typed == Some('1') || input.confirm {
                     self.begin(Mode::Zen);
                 } else if self.color.update(input) || input.typed == Some('2') {
                     self.begin(Mode::ColorMatch);
@@ -635,6 +734,10 @@ impl Game for BubblePop {
     fn open_palm_pauses(&self) -> bool {
         // In Color match an open palm is how you pop pink bubbles.
         self.mode != Mode::ColorMatch
+    }
+
+    fn wants_motion(&self) -> bool {
+        true
     }
 }
 
@@ -710,5 +813,57 @@ mod tests {
         let (popped, chain, score) = game.progress();
         assert_eq!((popped, chain), (2, 2));
         assert_eq!(score - first, first + 1, "the second pop of a chain earns one point more");
+    }
+
+    /// A motion grid that is still everywhere except around (`x`, `y`).
+    fn movement_at(x: f32, y: f32) -> crate::sdk::Motion {
+        let (columns, rows) = (64, 36);
+        let mut cells = vec![0.0; columns * rows];
+        let (column, row) = ((x / 1440.0 * columns as f32) as usize, (y / 900.0 * rows as f32) as usize);
+        cells[row * columns + column] = 1.0;
+        crate::sdk::Motion { columns, rows, cells, w: 1440.0, h: 900.0 }
+    }
+
+    #[test]
+    fn movement_on_a_bubble_pops_it_in_zen_but_not_in_color_match() {
+        for (mode, pops) in [(Mode::Zen, true), (Mode::ColorMatch, false)] {
+            let mut game = game_with_bubble(mode, Tint::Blue);
+            let mut frame = input(1.0, Vec::new());
+            // Movement somewhere else does nothing.
+            frame.motion = movement_at(200.0, 200.0);
+            game.update(&frame, 1440.0, 900.0, &mut Out::default());
+            assert_eq!(game.bubbles.len(), 1);
+            frame.motion = movement_at(700.0, 450.0);
+            game.update(&frame, 1440.0, 900.0, &mut Out::default());
+            assert_eq!(game.bubbles.is_empty(), pops, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn with_two_players_each_pops_only_their_own_colour_and_scores_apart() {
+        let mut game = game_with_bubble(Mode::TwoPlayers, Tint::Blue);
+        let mut pink_players_hand = hand_at(700.0, 450.0, Gesture::None);
+        pink_players_hand.player = 1;
+        game.update(&input(1.0, vec![pink_players_hand]), 1440.0, 900.0, &mut Out::default());
+        assert_eq!((game.bubbles.len(), game.versus), (1, [0, 0]));
+        game.update(&input(1.1, vec![hand_at(700.0, 450.0, Gesture::None)]), 1440.0, 900.0, &mut Out::default());
+        assert!(game.bubbles.is_empty());
+        assert!(game.versus[0] > 0 && game.versus[1] == 0);
+        assert_eq!(game.score, 0);
+    }
+
+    #[test]
+    fn a_two_player_round_gives_both_sides_mirror_image_bubbles() {
+        let mut game = game_with_bubble(Mode::TwoPlayers, Tint::Blue);
+        game.bubbles.clear();
+        for _ in 0..20 {
+            game.spawn();
+        }
+        let (blue, pink): (Vec<&Bubble>, Vec<&Bubble>) = game.bubbles.iter().partition(|b| b.tint == Tint::Blue);
+        assert_eq!((blue.len(), pink.len()), (20, 20));
+        assert!(blue.iter().all(|b| b.x < 720.0) && pink.iter().all(|b| b.x > 720.0));
+        for (a, b) in blue.iter().zip(&pink) {
+            assert!((a.x + b.x - 1440.0).abs() < 0.01 && a.r == b.r && a.rise == b.rise);
+        }
     }
 }

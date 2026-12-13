@@ -33,6 +33,8 @@ struct Item {
     vy: f32,
     turn: f32,
     spin: f32,
+    /// Whose half it falls in: 0, or 1 for player 2 in a two-player round.
+    side: usize,
 }
 
 pub struct Catch {
@@ -45,12 +47,17 @@ pub struct Catch {
     time_left: f32,
     spawn_in: f32,
     last_x: f32,
-    score: u32,
-    caught: u32,
-    missed: u32,
-    spikes: u32,
-    streak: u32,
-    best_streak: u32,
+    w: f32,
+    /// In a two-player round the same things fall on both halves of the
+    /// screen and each player catches on their own. Everything below is kept
+    /// per player; one player uses the first of each pair.
+    two: bool,
+    score: [u32; 2],
+    caught: [u32; 2],
+    missed: [u32; 2],
+    spikes: [u32; 2],
+    streak: [u32; 2],
+    best_streak: [u32; 2],
     flash: f32,
 }
 
@@ -66,26 +73,35 @@ impl Catch {
             time_left: ROUND_SECONDS,
             spawn_in: 0.6,
             last_x: 0.5,
-            score: 0,
-            caught: 0,
-            missed: 0,
-            spikes: 0,
-            streak: 0,
-            best_streak: 0,
+            w: 1440.0,
+            two: false,
+            score: [0; 2],
+            caught: [0; 2],
+            missed: [0; 2],
+            spikes: [0; 2],
+            streak: [0; 2],
+            best_streak: [0; 2],
             flash: 0.0,
         }
     }
 
-    fn begin(&mut self) {
+    fn begin(&mut self, players: u8) {
         self.items.clear();
         self.popups.clear();
+        self.two = players == 2;
         (self.time_left, self.spawn_in, self.flash) = (ROUND_SECONDS, 0.6, 0.0);
-        (self.score, self.caught, self.missed, self.spikes, self.streak, self.best_streak) = (0, 0, 0, 0, 0, 0);
+        (self.score, self.caught, self.missed) = ([0; 2], [0; 2], [0; 2]);
+        (self.spikes, self.streak, self.best_streak) = ([0; 2], [0; 2], [0; 2]);
     }
 
     /// For the test bot: each falling thing as (x, y, what it is).
     pub fn targets(&self) -> Vec<(f32, f32, What)> {
         self.items.iter().map(|i| (i.x, i.y, i.what)).collect()
+    }
+
+    /// Both players' scores in a two-player round.
+    pub fn versus(&self) -> [u32; 2] {
+        self.score
     }
 
     /// For the test bot: the centre of the button that starts a round, if one is showing.
@@ -95,19 +111,25 @@ impl Catch {
 
     /// For the test bot: (fruit and coins caught, fruit missed, spikes caught, best streak, score).
     pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
-        (self.caught, self.missed, self.spikes, self.best_streak, self.score)
+        (self.caught[0], self.missed[0], self.spikes[0], self.best_streak[0], self.score[0])
     }
 
     fn drop_one(&mut self, what: What, x: f32, speed: f32, h: f32) {
         let fast = if what == What::Coin { 1.35 } else { 1.0 };
-        self.items.push(Item {
+        let item = Item {
             what,
             x,
             y: -0.08 * h,
             vy: speed * fast * self.rng.range(0.9, 1.15) * h,
             turn: self.rng.range(0.0, 6.0),
             spin: self.rng.range(-2.5, 2.5),
-        });
+            side: 0,
+        };
+        if self.two {
+            // The same thing, mirrored, on player 2's half.
+            self.items.push(Item { x: self.w - item.x, spin: -item.spin, side: 1, ..item });
+        }
+        self.items.push(item);
     }
 
     fn spawn(&mut self, progress: f32, w: f32, h: f32) {
@@ -130,7 +152,9 @@ impl Catch {
         } else {
             What::Fruit(Kind::FRUIT[self.rng.below(Kind::FRUIT.len())])
         };
-        self.drop_one(what, x * w, 0.26 + 0.22 * progress, h);
+        // With two players it falls in the left half; `drop_one` mirrors it.
+        let span = if self.two { w / 2.0 } else { w };
+        self.drop_one(what, x * span, 0.26 + 0.22 * progress, h);
     }
 
     fn glow(&self, id: u32) -> f32 {
@@ -140,8 +164,9 @@ impl Catch {
 
 impl Game for Catch {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        self.w = w;
         if self.shell.menus(input, w, h, out) {
-            self.begin();
+            self.begin(input.players);
         }
         self.popups.update(input.dt, h);
         self.flash = (self.flash - input.dt * 2.5).max(0.0);
@@ -157,7 +182,11 @@ impl Game for Catch {
         self.time_left -= dt;
         if self.time_left <= 0.0 {
             self.items.clear();
-            self.shell.finish(self.score, out);
+            if self.two {
+                self.shell.finish_versus(out);
+            } else {
+                self.shell.finish(self.score[0], out);
+            }
             return;
         }
         if self.time_left.ceil() < seconds_before && self.time_left < 5.0 {
@@ -172,33 +201,36 @@ impl Game for Catch {
         }
 
         let mut items = std::mem::take(&mut self.items);
+        let two = self.two;
         items.retain_mut(|item| {
+            let side = item.side;
             item.y += item.vy * dt;
             item.turn += item.spin * dt;
             // In the basket: over its mouth and just below its rim. The rim
             // is at the palm.
-            let basket = input.cursors.iter().find(|c| {
+            // With two players, only a basket of the player whose half it is in.
+            let basket = input.cursors.iter().filter(|c| !two || c.player as usize == side).find(|c| {
                 (item.x - c.x).abs() < BASKET_HALF * h && item.y > c.y - 0.03 * h && item.y < c.y + 0.07 * h
             });
             if let Some(basket) = basket {
                 let (x, y) = (basket.x, basket.y - 70.0 * u);
                 match item.what {
                     What::Spike => {
-                        self.score = self.score.saturating_sub(SPIKE_COST);
-                        self.spikes += 1;
-                        self.streak = 0;
+                        self.score[side] = self.score[side].saturating_sub(SPIKE_COST);
+                        self.spikes[side] += 1;
+                        self.streak[side] = 0;
                         self.flash = 1.0;
                         self.popups.add(x, y, format!("-{SPIKE_COST}"), 0xFF6B81);
                         out.play_at(Sfx::new(Wave::Square, 150.0, 70.0, 0.3, 0.2), item.x, w);
                         out.play_at(Sfx::new(Wave::Noise, 400.0, 150.0, 0.25, 0.3), item.x, w);
                     }
                     What::Fruit(_) | What::Coin => {
-                        let bonus = self.streak.min(MOST_STREAK_BONUS);
+                        let bonus = self.streak[side].min(MOST_STREAK_BONUS);
                         let points = bonus + if item.what == What::Coin { COIN_POINTS } else { FRUIT_POINTS };
-                        self.score += points;
-                        self.caught += 1;
-                        self.streak += 1;
-                        self.best_streak = self.best_streak.max(self.streak);
+                        self.score[side] += points;
+                        self.caught[side] += 1;
+                        self.streak[side] += 1;
+                        self.best_streak[side] = self.best_streak[side].max(self.streak[side]);
                         self.popups.add(x, y, format!("+{points}"), if item.what == What::Coin { AMBER } else { PAPER });
                         self.glows.retain(|g| g.0 != basket.id);
                         self.glows.push((basket.id, 1.0));
@@ -219,8 +251,8 @@ impl Game for Catch {
             }
             if item.y > h + 0.1 * h {
                 if matches!(item.what, What::Fruit(_)) {
-                    self.missed += 1;
-                    self.streak = 0;
+                    self.missed[side] += 1;
+                    self.streak[side] = 0;
                 }
                 return false;
             }
@@ -260,27 +292,42 @@ impl Game for Catch {
                 }
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
-                self.shell.draw_score(g, self.score);
+                if self.two {
+                    ui::divider(g);
+                    ui::versus_scores(g, self.score, None);
+                } else {
+                    self.shell.draw_score(g, self.score[0]);
+                }
                 ui::timer_bar(g, self.time_left, ROUND_SECONDS);
-                if self.streak >= 3 {
-                    g.text_centered(w / 2.0, 126.0 * u, 4.0 * u, &format!("STREAK {}", self.streak), rgb(AMBER, 1.0));
+                if self.streak[0] >= 3 && !self.two {
+                    g.text_centered(w / 2.0, 126.0 * u, 4.0 * u, &format!("STREAK {}", self.streak[0]), rgb(AMBER, 1.0));
                 } else if input.cursors.is_empty() {
                     g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
-                } else if self.caught == 0 {
+                } else if self.caught == [0; 2] {
                     g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "THE BASKET FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
                 ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
-                let dropped = self.caught + self.missed;
-                let share = if dropped > 0 { self.caught * 100 / dropped } else { 0 };
+                if self.two {
+                    let rows = [
+                        ("CAUGHT", self.caught.map(|n| n.to_string())),
+                        ("BEST STREAK", self.best_streak.map(|n| n.to_string())),
+                        ("SPIKES", self.spikes.map(|n| n.to_string())),
+                    ];
+                    self.shell.draw_versus(g, input, "CATCH   TWO PLAYERS   ROUND OVER", self.score, &rows);
+                    return;
+                }
+                let (caught, spikes) = (self.caught[0], self.spikes[0]);
+                let dropped = caught + self.missed[0];
+                let share = if dropped > 0 { caught * 100 / dropped } else { 0 };
                 let stats = [
-                    ("CAUGHT", format!("{} ({share}%)", self.caught), PAPER),
-                    ("BEST STREAK", self.best_streak.to_string(), AMBER),
-                    ("SPIKES CAUGHT", self.spikes.to_string(), if self.spikes > 0 { 0xFF6B81 } else { PAPER }),
+                    ("CAUGHT", format!("{caught} ({share}%)"), PAPER),
+                    ("BEST STREAK", self.best_streak[0].to_string(), AMBER),
+                    ("SPIKES CAUGHT", spikes.to_string(), if spikes > 0 { 0xFF6B81 } else { PAPER }),
                 ];
-                self.shell.draw_over(g, input, "CATCH   ROUND OVER", self.score, stats);
+                self.shell.draw_over(g, input, "CATCH   ROUND OVER", self.score[0], stats);
             }
         }
     }
@@ -383,7 +430,7 @@ mod tests {
         game.drop_one(What::Fruit(Kind::Pear), 900.0, 0.5, H);
         run(&mut game, 3.0, Some((600.0, 650.0)));
         let (caught, missed, ..) = game.progress();
-        assert_eq!((caught, missed, game.streak), (1, 1, 0));
+        assert_eq!((caught, missed, game.streak[0]), (1, 1, 0));
     }
 
     #[test]
@@ -406,5 +453,27 @@ mod tests {
         assert!(game.shell.playing());
         run(&mut game, 1.5, None);
         assert!(matches!(game.shell.phase, Phase::Over { .. }));
+    }
+
+    #[test]
+    fn with_two_players_each_catches_only_on_their_own_half_and_scores_apart() {
+        let mut game = Catch::new(false, 3);
+        let mut start = frame(Vec::new(), true);
+        start.players = 2;
+        game.update(&start, W, H, &mut Out::default());
+        game.spawn_in = 100.0;
+        game.drop_one(What::Fruit(Kind::Apple), 300.0, 0.3, H);
+        // The same apple falls on both halves.
+        assert_eq!(game.items.len(), 2);
+        assert!((game.items[0].x + game.items[1].x - W).abs() < 0.01);
+        // Player 1 has a basket under each apple; only their own counts.
+        for _ in 0..(5.0 / DT) as usize {
+            let cursors = vec![Cursor { player: 0, id: 1, x: 300.0, y: H * 0.6 }, Cursor { player: 0, id: 2, x: W - 300.0, y: H * 0.6 }];
+            let mut input = frame(cursors, false);
+            input.players = 2;
+            game.update(&input, W, H, &mut Out::default());
+        }
+        assert_eq!((game.caught, game.missed), ([1, 0], [0, 1]));
+        assert!(game.score[0] > 0 && game.score[1] == 0);
     }
 }

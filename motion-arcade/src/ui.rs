@@ -292,7 +292,9 @@ impl Shell {
         g.text_centered(w / 2.0, 250.0 * u, title_px, front.title, rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, front.tagline, rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, front.rules, rgb(MUTED, 1.0));
-        if let Some(best) = self.scores.best() {
+        if input.players == 2 {
+            g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, "2 PLAYERS: LEFT HALF AGAINST RIGHT HALF", rgb(PAPER, 1.0));
+        } else if let Some(best) = self.scores.best() {
             g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
         }
         self.start.draw(g, "START", CYAN, INK);
@@ -391,5 +393,85 @@ impl Popups {
 pub fn hurt_flash(g: &mut Shapes, amount: f32) {
     if amount > 0.0 {
         g.rect(0.0, 0.0, g.w, g.h, rgb(0xFF3B3B, 0.14 * amount));
+    }
+}
+
+/// A dashed line down the middle of the screen, between two players' sides.
+pub fn divider(g: &mut Shapes) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    let mut y = 180.0 * u;
+    while y < h - 90.0 * u {
+        g.rect(w / 2.0 - 2.0 * u, y, 4.0 * u, 22.0 * u, rgb(PAPER, 0.35));
+        y += 40.0 * u;
+    }
+}
+
+/// Both scores in a two-player round: player 1's top left, player 2's top
+/// right, each in that player's colour. `lives` adds hearts under each: how
+/// many each player has left, and out of how many.
+pub fn versus_scores(g: &mut Shapes, scores: [u32; 2], lives: Option<([u32; 2], u32)>) {
+    let (w, u) = (g.w, g.unit());
+    for player in 0..2 {
+        let text = scores[player].to_string();
+        // With hearts to fit in, the score is a little smaller.
+        let (size, tall) = if lives.is_some() { (8.0, 146.0) } else { (10.0, 134.0) };
+        let width = Shapes::text_width(size * u, &text).max(210.0 * u) + 40.0 * u;
+        let x = if player == 0 { 28.0 * u } else { w - 28.0 * u - width };
+        g.rrect(x, 24.0 * u, width, tall * u, 20.0 * u, rgb(PANEL, 0.72));
+        g.rect(x, 44.0 * u, 8.0 * u, (tall - 40.0) * u, rgb(PLAYER_COLORS[player], 1.0));
+        g.text(x + 24.0 * u, 36.0 * u, 2.5 * u, &format!("PLAYER {}", player + 1), rgb(PLAYER_COLORS[player], 1.0));
+        g.text(x + 24.0 * u, 64.0 * u, size * u, &text, rgb(PAPER, 1.0));
+        if let Some((left, of)) = lives {
+            for i in 0..of {
+                let color = if i < left[player] { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
+                crate::blade_rush::art::heart(g, x + 38.0 * u + i as f32 * 36.0 * u, 146.0 * u, 17.0 * u, color);
+            }
+        }
+    }
+}
+
+/// The screen that closes a two-player round: who won, both scores, and a
+/// few rows comparing the players. The caller draws its buttons on top.
+pub fn draw_versus(g: &mut Shapes, heading: &str, scores: [u32; 2], rows: &[(&str, [String; 2])]) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
+    g.text_centered(w / 2.0, 56.0 * u, 3.0 * u, heading, rgb(0x8BE9FF, 1.0));
+    let (line, color) = match scores[0].cmp(&scores[1]) {
+        std::cmp::Ordering::Greater => ("PLAYER 1 WINS", PLAYER_COLORS[0]),
+        std::cmp::Ordering::Less => ("PLAYER 2 WINS", PLAYER_COLORS[1]),
+        std::cmp::Ordering::Equal => ("A DRAW", PAPER),
+    };
+    g.text_centered(w / 2.0, 110.0 * u, 12.0 * u, line, rgb(color, 1.0));
+    for player in 0..2 {
+        let x = w / 2.0 + (player as f32 - 0.5) * 620.0 * u;
+        g.rrect(x - 270.0 * u, 232.0 * u, 540.0 * u, 200.0 * u + rows.len() as f32 * 50.0 * u, 26.0 * u, rgb(CARD, 1.0));
+        g.text_centered(x, 252.0 * u, 3.0 * u, &format!("PLAYER {}", player + 1), rgb(PLAYER_COLORS[player], 1.0));
+        g.text_centered(x, 296.0 * u, 14.0 * u, &scores[player].to_string(), rgb(PAPER, 1.0));
+        for (i, (label, values)) in rows.iter().enumerate() {
+            let y = (424.0 + 50.0 * i as f32) * u;
+            g.text(x - 230.0 * u, y + 4.0 * u, 2.5 * u, label, rgb(MUTED, 1.0));
+            g.text_right(x + 230.0 * u, y, 3.5 * u, &values[player], rgb(PAPER, 1.0));
+        }
+    }
+    g.text(left_edge(w, h), 760.0 * u, 2.0 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+}
+
+impl Shell {
+    /// Ends a two-player round. Its scores are not kept: the top-five list
+    /// is for one player.
+    pub fn finish_versus(&mut self, out: &mut Out) {
+        out.sounds.extend(sfx_round_over(true));
+        self.phase = Phase::Over { previous_best: 0 };
+    }
+
+    /// The results of a two-player round, if the round is over.
+    pub fn draw_versus(&self, g: &mut Shapes, input: &Input, heading: &str, scores: [u32; 2], rows: &[(&str, [String; 2])]) {
+        if !matches!(self.phase, Phase::Over { .. }) {
+            return;
+        }
+        draw_versus(g, heading, scores, rows);
+        self.again.draw(g, "PLAY AGAIN", CYAN, INK);
+        self.library.draw_quiet(g, "LIBRARY");
+        input.cursors.iter().for_each(|c| crate::sdk::draw_pointer(g, c));
     }
 }
