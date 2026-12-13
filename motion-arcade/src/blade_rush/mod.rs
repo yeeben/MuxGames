@@ -469,24 +469,45 @@ impl BladeRush {
 
     fn draw_ribbons(&self, g: &mut Shapes, now: f64) {
         let u = g.unit();
+        // Round each trail's corners (Chaikin's corner cutting, twice) so the
+        // ribbon reads as one stroke even where the tracking wobbles.
+        let trails: Vec<Vec<(f64, f32, f32)>> = self
+            .blades
+            .values()
+            .map(|blade| {
+                let mut points: Vec<(f64, f32, f32)> = blade.points.iter().copied().collect();
+                for _ in 0..2 {
+                    if points.len() < 3 {
+                        break;
+                    }
+                    let mut rounded = vec![points[0]];
+                    for pair in points.windows(2) {
+                        let (a, b) = (pair[0], pair[1]);
+                        let mix = |k: f32| (a.0 + (b.0 - a.0) * k as f64, a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k);
+                        rounded.push(mix(0.25));
+                        rounded.push(mix(0.75));
+                    }
+                    rounded.push(*points.last().unwrap());
+                    points = rounded;
+                }
+                points
+            })
+            .collect();
         let passes = [(2.8, CYAN, 0.2), (1.4, CYAN, 0.55), (0.5, 0xE9FBFF, 1.0)];
         for (scale, color, alpha) in passes {
-            for blade in self.blades.values() {
-                let mut previous: Option<(f32, f32)> = None;
-                for &(t, x, y) in &blade.points {
+            for trail in &trails {
+                for pair in trail.windows(2) {
+                    let ((_, px, py), (t, x, y)) = (pair[0], pair[1]);
                     let fresh = 1.0 - ((now - t) / RIBBON_SECONDS).clamp(0.0, 1.0) as f32;
-                    if let Some((px, py)) = previous {
-                        let width = 16.0 * u * scale * fresh.max(0.08);
-                        if alpha < 1.0 {
-                            // No round joints on the see-through glow: they would
-                            // stack up and show as beads along the ribbon.
-                            let (dx, dy) = (x - px, y - py);
-                            g.bar((px + x) / 2.0, (py + y) / 2.0, dx.hypot(dy) / 2.0, width / 2.0, dy.atan2(dx), rgb(color, alpha));
-                        } else {
-                            g.line(px, py, x, y, width, rgb(color, alpha));
-                        }
+                    let width = 16.0 * u * scale * fresh.max(0.08);
+                    if alpha < 1.0 {
+                        // No round joints on the see-through glow: they would
+                        // stack up and show as beads along the ribbon.
+                        let (dx, dy) = (x - px, y - py);
+                        g.bar((px + x) / 2.0, (py + y) / 2.0, dx.hypot(dy) / 2.0, width / 2.0, dy.atan2(dx), rgb(color, alpha));
+                    } else {
+                        g.line(px, py, x, y, width, rgb(color, alpha));
                     }
-                    previous = Some((x, y));
                 }
             }
         }

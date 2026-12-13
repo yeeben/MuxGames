@@ -1,17 +1,28 @@
 //! Turns Vision's raw fingertips into steady, predicted cursors.
 //!
 //! The M0 spike measured about 110 ms from a hand moving to pixels changing, and
-//! the camera only delivers 30 frames a second. So each fingertip is smoothed
-//! (One Euro filter), given a velocity, and pushed forward along that velocity
-//! to where it should be when the frame reaches the display. That also gives
-//! smooth motion at the display's rate between camera frames.
+//! the camera only delivers 30 frames a second. Vision's fingertips are also
+//! noisy, most of all on a fast hand: they wobble, the index fingertip drops out,
+//! and now and then one lands somewhere else for a single frame.
+//!
+//! So each fingertip goes through four steps:
+//!   1. A reading that jumps too far is held back until the next frame agrees.
+//!   2. A One Euro filter smooths it: heavily at rest, lightly in a swipe.
+//!   3. It is pushed forward along its (smoothed) speed to where it should be
+//!      when the frame reaches the display.
+//!   4. The cursor on screen glides towards that point every display frame,
+//!      instead of snapping to it each time a camera frame arrives.
 
 use crate::capture::{INDEX_TIP, Snapshot};
 use crate::sdk::Cursor;
 
 /// How much of the measured delay to predict across. 1.0 hides it all but
 /// overshoots when a hand stops; 0 is raw tracking.
-pub const DEFAULT_LEAD: f32 = 0.6;
+pub const DEFAULT_LEAD: f32 = 0.5;
+
+/// How long the on-screen cursor takes to close most of the gap to where the
+/// tracker says the fingertip is, in seconds. More is smoother and later.
+pub const DEFAULT_SMOOTHING: f32 = 0.045;
 
 /// Never predict further ahead than this, in seconds.
 const MAX_LEAD_SECONDS: f64 = 0.16;
@@ -21,16 +32,13 @@ const FORGET_SECONDS: f64 = 0.3;
 
 /// One Euro filter (Casiez et al.): heavy smoothing when slow, little lag when fast.
 struct OneEuro {
-    min_cutoff: f32,
-    beta: f32,
     value: Option<f32>,
     rate: f32,
 }
 
 impl OneEuro {
     fn new() -> Self {
-        // Tuned for positions in screen heights: steady at rest, loose in a swipe.
-        Self { min_cutoff: 1.5, beta: 10.0, value: None, rate: 0.0 }
+        Self { value: None, rate: 0.0 }
     }
 
     fn alpha(cutoff: f32, dt: f32) -> f32 {
@@ -38,14 +46,14 @@ impl OneEuro {
         1.0 / (1.0 + tau / dt)
     }
 
-    fn filter(&mut self, x: f32, dt: f32) -> f32 {
+    fn filter(&mut self, x: f32, dt: f32, min_cutoff: f32, beta: f32) -> f32 {
         let Some(previous) = self.value else {
             self.value = Some(x);
             return x;
         };
         let rate = (x - previous) / dt;
         self.rate += Self::alpha(1.0, dt) * (rate - self.rate);
-        let cutoff = self.min_cutoff + self.beta * self.rate.abs();
+        let cutoff = min_cutoff + beta * self.rate.abs();
         let filtered = previous + Self::alpha(cutoff, dt) * (x - previous);
         self.value = Some(filtered);
         filtered
@@ -58,9 +66,21 @@ struct Track {
     fy: OneEuro,
     /// Smoothed position at `t_capture`, in screen heights.
     pos: (f32, f32),
+    /// The last reading that was accepted, unsmoothed.
+    raw: (f32, f32),
     /// Screen heights per second.
     vel: (f32, f32),
     t_capture: f64,
+    /// Where the index fingertip sits relative to each other fingertip, so a
+    /// neighbour can stand in for it when Vision loses it in motion blur.
+    offsets: [Option<(f32, f32)>; 5],
+    /// A reading that jumped too far, waiting for the next frame to confirm it.
+    doubted: Option<(f32, f32)>,
+    /// Where the cursor was last drawn.
+    shown: Option<(f32, f32)>,
+    /// 1.0 while the hand holds or gains speed, less while it slows. Prediction
+    /// is scaled by this, so the cursor does not run on when a hand stops.
+    trust: f32,
 }
 
 pub struct Tracker {
@@ -68,13 +88,37 @@ pub struct Tracker {
     next_id: u32,
     last_seq: u64,
     pub lead: f32,
+    pub smoothing: f32,
+    /// One Euro settings, for positions in screen heights.
+    pub min_cutoff: f32,
+    pub beta: f32,
+    /// How quickly the speed estimate follows new readings, 0 to 1.
+    pub speed_gain: f32,
+    /// The furthest a reading may land from where the fingertip was heading, in
+    /// screen heights, before it is doubted for a frame. A real hand does not
+    /// move this abruptly between two camera frames; a misread fingertip does.
+    pub jump_limit: f32,
+    /// Readings held back as doubtful so far.
+    pub held_back: u64,
     /// Smoothed age of the newest camera frame when it is first used, in ms.
     pub latency_ms: f32,
 }
 
 impl Tracker {
     pub fn new() -> Self {
-        Self { tracks: Vec::new(), next_id: 1, last_seq: 0, lead: DEFAULT_LEAD, latency_ms: 0.0 }
+        Self {
+            tracks: Vec::new(),
+            next_id: 1,
+            last_seq: 0,
+            lead: DEFAULT_LEAD,
+            smoothing: DEFAULT_SMOOTHING,
+            min_cutoff: 1.0,
+            beta: 5.0,
+            speed_gain: 0.4,
+            jump_limit: 0.13,
+            held_back: 0,
+            latency_ms: 0.0,
+        }
     }
 
     pub fn hands(&self) -> usize {
@@ -93,79 +137,333 @@ impl Tracker {
             self.latency_ms = if self.latency_ms == 0.0 { age_ms } else { self.latency_ms * 0.9 + age_ms * 0.1 };
         }
 
-        // One point per hand: the index fingertip, or the next best fingertip when
-        // Vision loses the index in motion blur.
-        let points: Vec<(f32, f32)> = snapshot
+        // Each hand's fingertips in screen heights. Its anchor, used to tell hands
+        // apart, is the index fingertip or the next best one.
+        const ORDER: [usize; 5] = [INDEX_TIP, 2, 3, 0, 4];
+        let hands: Vec<([Option<(f32, f32)>; 5], (f32, f32))> = snapshot
             .hands
             .iter()
             .filter_map(|hand| {
-                let order = [INDEX_TIP, 2, 3, 0, 4];
-                order.iter().find_map(|&i| hand.tips[i])
-            })
-            .map(|tip| {
-                let (x, y) = to_screen(tip.x, tip.y);
-                (x / height, y / height)
+                let tips = hand.tips.map(|tip| {
+                    tip.map(|tip| {
+                        let (x, y) = to_screen(tip.x, tip.y);
+                        (x / height, y / height)
+                    })
+                });
+                let anchor = ORDER.iter().find_map(|&i| tips[i])?;
+                Some((tips, anchor))
             })
             .collect();
 
-        // Match each point to the nearest existing track, closest pairs first.
+        // Match each hand to the nearest existing track, closest pairs first.
         let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
-        for (p, point) in points.iter().enumerate() {
+        for (h, (_, anchor)) in hands.iter().enumerate() {
             for (t, track) in self.tracks.iter().enumerate() {
-                let distance = (point.0 - track.pos.0).hypot(point.1 - track.pos.1);
+                let distance = (anchor.0 - track.pos.0).hypot(anchor.1 - track.pos.1);
                 if distance < 0.5 {
-                    pairs.push((distance, p, t));
+                    pairs.push((distance, h, t));
                 }
             }
         }
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut point_used = vec![false; points.len()];
+        let mut hand_used = vec![false; hands.len()];
         let mut track_used = vec![false; self.tracks.len()];
-        for (_, p, t) in pairs {
-            if point_used[p] || track_used[t] {
+        let (min_cutoff, beta, speed_gain, jump_limit) = (self.min_cutoff, self.beta, self.speed_gain, self.jump_limit);
+        let mut held_back = 0;
+        for (_, h, t) in pairs {
+            if hand_used[h] || track_used[t] {
                 continue;
             }
-            point_used[p] = true;
+            hand_used[h] = true;
             track_used[t] = true;
             let track = &mut self.tracks[t];
+            let tips = &hands[h].0;
             let dt = ((snapshot.t_capture - track.t_capture) as f32).clamp(0.005, 0.2);
-            let (x, y) = (track.fx.filter(points[p].0, dt), track.fy.filter(points[p].1, dt));
+
+            // The index fingertip, or a neighbour shifted to where the index
+            // fingertip usually sits relative to it.
+            let point = match tips[INDEX_TIP] {
+                Some(index) => {
+                    for i in ORDER.into_iter().skip(1) {
+                        if let Some(tip) = tips[i] {
+                            let fresh = (index.0 - tip.0, index.1 - tip.1);
+                            let kept = track.offsets[i].unwrap_or(fresh);
+                            track.offsets[i] = Some((kept.0 + (fresh.0 - kept.0) * 0.2, kept.1 + (fresh.1 - kept.1) * 0.2));
+                        }
+                    }
+                    index
+                }
+                None => ORDER
+                    .into_iter()
+                    .skip(1)
+                    .find_map(|i| {
+                        let (tip, offset) = (tips[i]?, track.offsets[i].unwrap_or((0.0, 0.0)));
+                        Some((tip.0 + offset.0, tip.1 + offset.1))
+                    })
+                    .unwrap_or(hands[h].1),
+            };
+
+            // Doubt a reading that is far from where the fingertip was heading,
+            // unless the previous frame's doubted reading already pointed that way.
+            // Measured from the last raw reading: the smoothed position trails
+            // behind a fast hand and would make every reading look off course.
+            let heading = (track.raw.0 + track.vel.0 * dt, track.raw.1 + track.vel.1 * dt);
+            let off_course = (point.0 - heading.0).hypot(point.1 - heading.1);
+            let limit = jump_limit + 0.5 * track.vel.0.hypot(track.vel.1) * dt;
+            let confirmed = track
+                .doubted
+                .is_some_and(|d| (point.0 - d.0).hypot(point.1 - d.1) < off_course);
+            if off_course > limit && !confirmed {
+                // Coast on the old speed, slowing, and wait for the next frame.
+                track.doubted = Some(point);
+                held_back += 1;
+                track.vel = (track.vel.0 * 0.7, track.vel.1 * 0.7);
+                track.trust = 0.5;
+                track.pos = (track.pos.0 + track.vel.0 * dt, track.pos.1 + track.vel.1 * dt);
+                track.raw = (track.raw.0 + track.vel.0 * dt, track.raw.1 + track.vel.1 * dt);
+                track.fx.value = Some(track.pos.0);
+                track.fy.value = Some(track.pos.1);
+                track.t_capture = snapshot.t_capture;
+                continue;
+            }
+            track.doubted = None;
+
+            let (x, y) = (track.fx.filter(point.0, dt, min_cutoff, beta), track.fy.filter(point.1, dt, min_cutoff, beta));
             let raw_vel = ((x - track.pos.0) / dt, (y - track.pos.1) / dt);
-            track.vel = (track.vel.0 * 0.35 + raw_vel.0 * 0.65, track.vel.1 * 0.35 + raw_vel.1 * 0.65);
+            let (speed_now, speed_before) = (raw_vel.0.hypot(raw_vel.1), track.vel.0.hypot(track.vel.1));
+            track.trust = if speed_before > 0.3 { (speed_now / speed_before).clamp(0.0, 1.0) } else { 1.0 };
+            track.vel = (
+                track.vel.0 + (raw_vel.0 - track.vel.0) * speed_gain,
+                track.vel.1 + (raw_vel.1 - track.vel.1) * speed_gain,
+            );
             track.pos = (x, y);
+            track.raw = point;
             track.t_capture = snapshot.t_capture;
         }
-        for (p, point) in points.iter().enumerate() {
-            if !point_used[p] {
+        for (h, (_, anchor)) in hands.iter().enumerate() {
+            if !hand_used[h] {
                 let mut track = Track {
                     id: self.next_id,
                     fx: OneEuro::new(),
                     fy: OneEuro::new(),
-                    pos: *point,
+                    pos: *anchor,
+                    raw: *anchor,
                     vel: (0.0, 0.0),
                     t_capture: snapshot.t_capture,
+                    offsets: [None; 5],
+                    doubted: None,
+                    shown: None,
+                    trust: 1.0,
                 };
-                track.fx.filter(point.0, 0.033);
-                track.fy.filter(point.1, 0.033);
+                track.fx.filter(anchor.0, 0.033, min_cutoff, beta);
+                track.fy.filter(anchor.1, 0.033, min_cutoff, beta);
                 self.next_id += 1;
                 self.tracks.push(track);
             }
         }
+        self.held_back += held_back;
         self.tracks.retain(|track| snapshot.t_capture - track.t_capture < FORGET_SECONDS);
     }
 
     /// Where each hand's cursor should be drawn for a frame shown at `t_display`.
-    pub fn cursors(&self, t_display: f64, height: f32) -> Vec<Cursor> {
+    /// Call once per display frame; `dt` is the time since the previous one.
+    pub fn cursors(&mut self, t_display: f64, dt: f32, height: f32) -> Vec<Cursor> {
+        let glide = if self.smoothing > 0.0 { 1.0 - (-dt / self.smoothing).exp() } else { 1.0 };
+        // The part of the delay that is left showing: the cursor is drawn where
+        // the fingertip was this long ago, as near as the tracker can tell.
+        let delay = self.latency_ms as f64 / 1000.0 + 0.017;
+        let behind = (1.0 - self.lead as f64) * delay;
         self.tracks
-            .iter()
+            .iter_mut()
             .map(|track| {
-                let lead = (t_display - track.t_capture).clamp(0.0, MAX_LEAD_SECONDS) as f32 * self.lead;
-                Cursor {
-                    id: track.id,
-                    x: (track.pos.0 + track.vel.0 * lead) * height,
-                    y: (track.pos.1 + track.vel.1 * lead) * height,
-                }
+                let ahead = (t_display - track.t_capture - behind).clamp(0.0, MAX_LEAD_SECONDS) as f32;
+                let ahead = ahead * track.trust;
+                let target = (track.pos.0 + track.vel.0 * ahead, track.pos.1 + track.vel.1 * ahead);
+                // Carry the cursor along at the hand's speed, then close part of
+                // the gap to the target. A steady swipe is not held back at all;
+                // only the correction each camera frame brings is spread out.
+                let shown = match track.shown {
+                    Some(last) => {
+                        let carried = (last.0 + track.vel.0 * dt, last.1 + track.vel.1 * dt);
+                        (carried.0 + (target.0 - carried.0) * glide, carried.1 + (target.1 - carried.1) * glide)
+                    }
+                    None => target,
+                };
+                track.shown = Some(shown);
+                Cursor { id: track.id, x: shown.0 * height, y: shown.1 * height }
             })
             .collect()
+    }
+}
+
+/// A simulated hand, to put numbers on how steady and how late the cursor is.
+/// The noise is a guess at what Vision does to a fingertip in motion blur; it
+/// is there to compare tunings, not to stand in for a real hand.
+///
+///   cargo test --release -- --nocapture
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::capture::{Hand, Tip};
+    use crate::sdk::Rng;
+
+    const H: f32 = 900.0;
+    const CAMERA_FPS: f64 = 30.0;
+    const DISPLAY_HZ: f64 = 120.0;
+    /// Camera timestamp to the tracker seeing the frame, as the M0 spike measured.
+    const DELAY: f64 = 0.075;
+
+    struct Measured {
+        /// How far behind the real fingertip the cursor runs, in ms.
+        lag_ms: f64,
+        /// How much the cursor's step changes from one display frame to the
+        /// next, in pixels (RMS). This is what reads as jumpiness.
+        jerk_px: f64,
+        /// The biggest single-frame change of step, in pixels.
+        worst_jerk_px: f64,
+        /// How far the cursor strays from the real path once lag is taken out, in pixels (RMS).
+        wander_px: f64,
+    }
+
+    fn gauss(rng: &mut Rng) -> f32 {
+        (0..6).map(|_| rng.unit()).sum::<f32>() * 1.41421 - 4.24264
+    }
+
+    /// The cursor's path on a 120 Hz display, as (display time, x, y) in pixels,
+    /// for a fingertip following `truth` (screen heights at a time) in front of
+    /// a noisy 30 fps camera.
+    fn run(truth: &impl Fn(f64) -> (f32, f32), seconds: f64) -> Vec<(f64, f32, f32)> {
+        let mut rng = Rng::new(7);
+        let mut tracker = Tracker::new();
+        let speed_at = |t: f64| {
+            let (a, b) = (truth(t - 0.005), truth(t + 0.005));
+            (b.0 - a.0).hypot(b.1 - a.1) / 0.01
+        };
+
+        let mut frames: Vec<Arc<Snapshot>> = Vec::new();
+        for k in 0..(seconds * CAMERA_FPS) as u64 {
+            let t = k as f64 / CAMERA_FPS;
+            let speed = speed_at(t);
+            // Wobble grows with speed, as motion blur does.
+            let sigma = 0.004 + 0.010 * speed;
+            let (x, y) = truth(t);
+            let mut index = (x + gauss(&mut rng) * sigma, y + gauss(&mut rng) * sigma);
+            if rng.unit() < 0.03 {
+                // Now and then Vision puts the fingertip somewhere else entirely.
+                let angle = rng.range(0.0, std::f32::consts::TAU);
+                index = (index.0 + 0.15 * angle.cos(), index.1 + 0.15 * angle.sin());
+            }
+            let middle = (x + 0.03 + gauss(&mut rng) * sigma, y + 0.04 + gauss(&mut rng) * sigma);
+            // A fast fingertip sometimes drops out, leaving its neighbour.
+            let index_lost = speed > 1.5 && rng.unit() < 0.1;
+            let mut tips = [None; 5];
+            if !index_lost {
+                tips[INDEX_TIP] = Some(Tip { x: index.0, y: index.1 });
+            }
+            tips[2] = Some(Tip { x: middle.0, y: middle.1 });
+            frames.push(Arc::new(Snapshot {
+                seq: k + 1,
+                t_capture: t,
+                t_callback: t + DELAY - 0.03,
+                t_vision_done: t + DELAY,
+                hands: vec![Hand { tips }],
+            }));
+        }
+
+        let mut shown = Vec::new();
+        for n in 0..(seconds * DISPLAY_HZ) as u64 {
+            let now = n as f64 / DISPLAY_HZ;
+            let ready = ((now - DELAY) * CAMERA_FPS).floor();
+            if ready >= 0.0 {
+                tracker.ingest(&frames[(ready as usize).min(frames.len() - 1)], now, H, |x, y| (x * H, y * H));
+            }
+            let t_display = now + 2.0 / DISPLAY_HZ;
+            let cursors = tracker.cursors(t_display, (1.0 / DISPLAY_HZ) as f32, H);
+            if let (Some(c), true) = (cursors.first(), now > 1.0) {
+                shown.push((t_display, c.x, c.y));
+            }
+        }
+        shown
+    }
+
+    fn measure(truth: impl Fn(f64) -> (f32, f32), seconds: f64) -> Measured {
+        let shown = run(&truth, seconds);
+        let error_at = |lag: f64| {
+            let sum: f64 = shown
+                .iter()
+                .map(|&(t, x, y)| {
+                    let (tx, ty) = truth(t - lag);
+                    ((x - tx * H) as f64).powi(2) + ((y - ty * H) as f64).powi(2)
+                })
+                .sum();
+            (sum / shown.len() as f64).sqrt()
+        };
+        // The lag is the delay at which the real path fits the cursor's best.
+        let (lag, wander) = (0..150)
+            .map(|i| i as f64 * 0.002)
+            .map(|lag| (lag, error_at(lag)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        let jerks: Vec<f64> = shown
+            .windows(3)
+            .map(|w| ((w[2].1 - 2.0 * w[1].1 + w[0].1) as f64).hypot((w[2].2 - 2.0 * w[1].2 + w[0].2) as f64))
+            .collect();
+        Measured {
+            lag_ms: lag * 1000.0,
+            jerk_px: (jerks.iter().map(|j| j * j).sum::<f64>() / jerks.len() as f64).sqrt(),
+            worst_jerk_px: jerks.iter().cloned().fold(0.0, f64::max),
+            wander_px: wander,
+        }
+    }
+
+    /// Sweeping back and forth across the screen, peaking near 2.5 screen heights a second.
+    fn swiping(t: f64) -> (f32, f32) {
+        let tau = std::f64::consts::TAU;
+        ((0.8 + 0.45 * (tau * 0.9 * t).sin()) as f32, (0.5 + 0.25 * (tau * 1.3 * t + 1.0).sin()) as f32)
+    }
+
+    fn still(_t: f64) -> (f32, f32) {
+        (0.8, 0.5)
+    }
+
+    /// Moves right at 2.5 screen heights a second, then stops dead at 2.5 s.
+    fn stopping(t: f64) -> (f32, f32) {
+        ((0.2 + 2.5 * (t.clamp(2.0, 2.5) - 2.0)) as f32, 0.5)
+    }
+
+    // The limits below sit a little above what the current tuning measures. The
+    // tracker before smoothing was added measured, on the same simulated hand:
+    // swiping jerk 86 px (worst 481), lag 66 ms; still jerk 26 px, wander 32 px.
+
+    #[test]
+    fn a_swiping_hand_is_smooth_and_not_too_late() {
+        let m = measure(swiping, 20.0);
+        println!(
+            "swiping: jerk {:.1} px (worst {:.0}), lag {:.0} ms, wander {:.0} px",
+            m.jerk_px, m.worst_jerk_px, m.lag_ms, m.wander_px
+        );
+        assert!(m.jerk_px < 13.0, "jerk {:.1} px", m.jerk_px);
+        assert!(m.worst_jerk_px < 100.0, "worst jerk {:.0} px", m.worst_jerk_px);
+        assert!(m.lag_ms < 125.0, "lag {:.0} ms", m.lag_ms);
+    }
+
+    #[test]
+    fn a_still_hand_is_steady_despite_misread_fingertips() {
+        let m = measure(still, 10.0);
+        println!("still: jerk {:.2} px (worst {:.1}), wander {:.1} px", m.jerk_px, m.worst_jerk_px, m.wander_px);
+        assert!(m.jerk_px < 0.5, "jerk {:.2} px", m.jerk_px);
+        assert!(m.wander_px < 4.0, "wander {:.1} px", m.wander_px);
+    }
+
+    #[test]
+    fn the_cursor_does_not_run_far_past_a_hand_that_stops() {
+        let shown = run(&stopping, 4.0);
+        let overshoot = shown.iter().map(|s| s.1 - 1.45 * H).fold(0.0, f32::max);
+        let settled = shown.last().unwrap().1 - 1.45 * H;
+        println!("stopping: runs {overshoot:.0} px past, settles {settled:.1} px off");
+        assert!(overshoot < 140.0, "overshoot {overshoot:.0} px");
+        assert!(settled.abs() < 8.0, "settles {settled:.1} px off");
     }
 }

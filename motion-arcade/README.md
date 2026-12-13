@@ -45,6 +45,7 @@ plain background where the dimmed camera picture would be.
 | Key | What it does |
 | --- | --- |
 | Return or Space | Presses the button on screen (start, play again) |
+| `-` and `=` | Less or more smoothing of hand movement |
 | `[` and `]` | Less or more prediction of hand movement |
 | `` ` `` | Shows tracking numbers |
 | C | Camera picture on or off |
@@ -64,13 +65,23 @@ better number:
 - Each fingertip is smoothed, and its speed is used to draw it where it should
   be by the time the frame reaches the display. This also gives smooth motion at
   120 frames a second from a 30 frames a second camera. `[` and `]` change how
-  far ahead it predicts (60% of the delay to start with).
+  far ahead it predicts (50% of the delay to start with).
+- A fingertip reading that jumps too far in one camera frame is held back until
+  the next frame agrees with it. When the index fingertip drops out of a fast
+  swipe, a neighbouring fingertip stands in for it, shifted to where the index
+  fingertip usually sits.
+- The cursor glides to each new position instead of snapping to it. `-` and `=`
+  change how long the glide takes (45 ms to start with). More is smoother and
+  later; less is quicker and jumpier.
 - Fruit flies slowly: over two seconds in the air.
 - A swipe cuts everything between two tracked positions, so a fast swipe that the
   camera only catches at both ends still counts.
 - The speed needed to cut is lower than the design document's starting figure.
 
-These are first guesses. The numbers to tune are at the top of
+These are first guesses. Press `` ` `` while playing to see the current
+settings. `cargo test --release -- --nocapture` runs a simulated noisy hand
+through the tracker and prints how jumpy and how late the cursor is. The numbers
+to tune are at the top of
 [src/blade_rush/mod.rs](src/blade_rush/mod.rs) and
 [src/tracker.rs](src/tracker.rs).
 

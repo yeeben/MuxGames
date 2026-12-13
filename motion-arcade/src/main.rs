@@ -40,6 +40,7 @@ motion-arcade [options]
 
 Keys while playing
   Return or Space   press the button on screen
+  - and =           less or more smoothing of hand movement
   [ and ]           less or more prediction of hand movement
   `                 show tracking numbers
   C                 camera picture on or off
@@ -130,7 +131,7 @@ impl App {
         let input = Input {
             now,
             dt,
-            cursors: self.tracker.cursors(t_display, h),
+            cursors: self.tracker.cursors(t_display, dt, h),
             confirm: std::mem::take(&mut self.confirm),
             fps: self.frame_times.len() as f32,
             latency_ms: self.tracker.latency_ms,
@@ -143,12 +144,14 @@ impl App {
             let u = shapes.unit();
             let lines = [
                 format!("CAMERA TO SCREEN  {:.0} MS", self.tracker.latency_ms + 2000.0 / self.refresh_hz),
+                format!("SMOOTHING  {:.0} MS   ( - AND = CHANGE IT )", self.tracker.smoothing * 1000.0),
                 format!("PREDICTION  {:.0}%   ( [ AND ] CHANGE IT )", self.tracker.lead * 100.0),
+                format!("READINGS HELD BACK AS MISREAD  {}", self.tracker.held_back),
                 format!("HANDS {}   {:.0} FPS   DISPLAY {:.0} HZ", self.tracker.hands(), input.fps, self.refresh_hz),
                 format!("CAMERA {}X{}  {:.0} FPS", cam.width, cam.height, cam.fps),
             ];
             let y0 = h / 2.0 - 60.0 * u;
-            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 118.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
+            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 166.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
             for (i, line) in lines.iter().enumerate() {
                 shapes.text(52.0 * u, y0 + i as f32 * 24.0 * u, 2.0 * u, line, rgb(0xF5F7FA, 1.0));
             }
@@ -165,6 +168,8 @@ impl App {
             Key::Character(c) => match c.as_str() {
                 "[" => self.tracker.lead = (self.tracker.lead - 0.1).max(0.0),
                 "]" => self.tracker.lead = (self.tracker.lead + 0.1).min(1.5),
+                "-" => self.tracker.smoothing = (self.tracker.smoothing - 0.01).max(0.0),
+                "=" | "+" => self.tracker.smoothing = (self.tracker.smoothing + 0.01).min(0.2),
                 "`" => self.show_debug = !self.show_debug,
                 "c" | "C" => {
                     self.show_camera = !self.show_camera;
@@ -307,5 +312,10 @@ fn main() {
     }
     let dropped = app.shared.frames_dropped.load(Ordering::Relaxed);
     let delivered = app.shared.frames_delivered.load(Ordering::Relaxed);
-    println!("Camera frames: {delivered} tracked, {dropped} dropped. Tracking delay: {:.0} ms.", app.tracker.latency_ms);
+    println!(
+        "Camera frames: {delivered} tracked, {dropped} dropped. Tracking delay: {:.0} ms. Smoothing {:.0} ms, prediction {:.0}%.",
+        app.tracker.latency_ms,
+        app.tracker.smoothing * 1000.0,
+        app.tracker.lead * 100.0
+    );
 }
