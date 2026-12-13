@@ -478,8 +478,8 @@ impl Scripted for WhackAMole {
     }
 
     fn result(&self) -> (u32, String) {
-        let (bopped, escaped, golden, best_streak, score) = self.progress();
-        (bopped, format!("score {score}, {bopped} moles bopped ({golden} golden), {escaped} got away, best streak {best_streak}"))
+        let (hits, moles, escaped, most, score) = self.progress();
+        (hits, format!("score {score}, {hits} hits on {moles} moles, most on one mole {most}, {escaped} got away"))
     }
 }
 
@@ -813,38 +813,46 @@ fn two_players(rec: &mut Recorder) -> Result<(), String> {
         (cursors.into_iter().filter(|_| now < 45.0).collect(), Vec::new())
     })?;
 
-    // Whack-a-Mole: each mallet goes to the nearest mole on its half.
+    // Whack-a-Mole: each mallet goes to the nearest mole on its half and
+    // hits it as often as it can. Player 2's is slower.
     let mut game = WhackAMole::new(false, 20261224);
-    let mut palms = TwoPalms::new(h * 0.5, [800.0, 330.0]);
-    versus_round(rec, 45, "whack-a-mole", &mut game, WhackAMole::versus, |game, _| {
+    let mut palms = TwoPalms::new(h * 0.3, [800.0, 330.0]);
+    versus_round(rec, 45, "whack-a-mole", &mut game, WhackAMole::versus, |game, now| {
         let moles = game.targets(w, h);
-        let cursors = palms.step(|player, at| {
-            moles
-                .iter()
-                .filter(|m| m.2 == player)
-                .min_by(|a, b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1)))
-                .map(|m| (m.0, m.1))
-        });
-        (cursors, Vec::new())
+        (palms.step(|player, at| mole_aim(&moles, player, at, now)), Vec::new())
     })
 }
 
-/// Whack-a-Mole: one palm goes from mole to mole at an unhurried pace, so
-/// some get away late in the round when they come two at a time.
+/// Where a stand-in hand playing Whack-a-Mole should head: onto the nearest
+/// mole's face for 0.3 seconds, then lifted clear of it for 0.3, so the
+/// mallet comes down on the same mole again and again.
+fn mole_aim(moles: &[(f32, f32, usize, bool)], side: usize, at: (f32, f32), now: f64) -> Option<(f32, f32)> {
+    let lift = if now % 0.6 < 0.3 { 0.0 } else { whack_a_mole::REACH * whack_a_mole::LIFT * HEIGHT as f32 + 20.0 };
+    moles
+        .iter()
+        .filter(|m| m.2 == side)
+        .min_by(|a, b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1)))
+        .map(|m| (m.0, m.1 - lift))
+}
+
+/// Whack-a-Mole: one palm goes from mole to mole at an unhurried pace and
+/// hits each as often as it can, so some get away late in the round when
+/// they come three at a time.
 fn whack_a_mole(rec: &mut Recorder) -> Result<(), String> {
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
     let mut game = WhackAMole::new(false, 20261222);
-    let mut palm = (w / 2.0, h * 0.5);
-    shell_round(rec, 42, "whack-a-mole", &mut game, 25, |game, _| {
-        let nearest = game
-            .targets(w, h)
-            .into_iter()
-            .min_by(|a, b| (a.0 - palm.0).hypot(a.1 - palm.1).total_cmp(&(b.0 - palm.0).hypot(b.1 - palm.1)));
-        if let Some((x, y, ..)) = nearest {
-            palm = towards(palm, (x, y), 700.0 * DT);
+    let mut palm = (w / 2.0, h * 0.3);
+    shell_round(rec, 42, "whack-a-mole", &mut game, 60, |game, now| {
+        if let Some(to) = mole_aim(&game.targets(w, h), 0, palm, now) {
+            palm = towards(palm, to, 700.0 * DT);
         }
         vec![Cursor { player: 0, id: 1, x: palm.0, y: palm.1 }]
-    })
+    })?;
+    let (hits, moles, _, most, _) = game.progress();
+    if hits <= moles || most < 3 {
+        return Err(format!("Whack-a-Mole: {hits} hits on {moles} moles, {most} at most on one; a mole should take several hits."));
+    }
+    Ok(())
 }
 
 /// Blade Rush's Just fruit mode: key 2 starts it, the same stand-in hand

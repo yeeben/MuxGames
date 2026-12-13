@@ -9,7 +9,8 @@ front of the built-in camera, alone or two at a time. It comes with six games:
 - **Keep-up:** bounce balls off your palms and keep them in the air.
 - **Catch:** catch falling fruit in a basket that follows your palm.
 - **Goalie:** block shots at goal with both hands.
-- **Whack-a-Mole:** bop moles with a mallet as they pop out of their holes.
+- **Whack-a-Mole:** hit moles with a mallet, again and again, as they pop up
+  from the bottom of the screen.
 
 ![The library screen](docs/0-library.png)
 
@@ -102,7 +103,7 @@ the winner. Two-player scores are not added to the top-five lists.
   and the round runs until both are out.
 - **Catch:** the same fruit, coins and spikes fall on both halves.
 - **Goalie:** each guards half of the goal and has 3 lives.
-- **Whack-a-Mole:** six holes each, and the same moles pop up on both halves.
+- **Whack-a-Mole:** the same moles pop up on both halves, up to two at a time.
 
 A hand only counts on its own player's half.
 
@@ -223,17 +224,23 @@ A hand that arrives up to a tenth of a second after the ball still saves it.
 
 ## Whack-a-Mole
 
-Nine holes. Moles pop out of them, and a mallet follows the middle of your
-palm. Put the mallet on a mole while it is up to bop it. Both hands work.
+Moles pop up from the earth along the bottom of the screen, anywhere across
+it and to different heights. A mallet follows the middle of your palm. Bring
+it onto a mole's face to hit it. Both hands work.
 
+- A mole can be hit as many times as you can manage before it ducks. To hit
+  it again, lift the mallet clear of it and bring it back; a mallet resting on
+  a mole only counts once.
+- The first hit on a mole is worth 10 points and each one after it 2 more than
+  the last, up to 20. A count beside the mole shows how many it has taken.
+- A golden mole turns up rarely, ducks sooner, and every hit on it is worth
+  three times as much.
 - A round lasts 60 seconds. There are no lives.
-- A mole is worth 10 points, plus 1 for every mole in a row before it, up to 10
-  extra. A mole that gets away ends the run.
-- A golden mole is worth 50, turns up rarely and ducks back sooner.
-- Moles stay up for 2 seconds at the start and 1.2 by the end. They come one at
-  a time for the first 12 seconds, then up to two at once.
-- A mole never comes up in a hole a hand is already resting on, so you have to
-  move to it.
+- Moles stay up for 2.8 seconds at the start and 1.7 by the end. They come one
+  at a time for the first 9 seconds, then two at once, and three in the last
+  24 seconds.
+- A mole does not come up under a hand that is waiting low on the screen, so
+  you have to move to it.
 
 ![Whack-a-Mole](docs/43-whack-a-mole.png)
 
@@ -245,7 +252,7 @@ where on screen it happened. In Blade Rush each fruit has its own pitch and a
 combo plays a rising run of notes. In Bubble Pop each pop in a chain steps up a
 five-note scale, so a quick run of pops plays a tune, and a rally in Keep-up
 does the same. In Goalie a save's note climbs with your run of saves, and in
-Whack-a-Mole each bop in a run is a little higher than the last.
+Whack-a-Mole each hit on the same mole is a little higher than the last.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -449,7 +456,8 @@ been played by a person yet. In particular:
   by accident.
 - Nobody has listened to the sounds.
 - Keep-up's slower fall and Whack-a-Mole's timings (how long a mole stays up,
-  how close the mallet must be) are set by reasoning, not by play.
+  how close the mallet must be, how far it must lift before it can hit the
+  same mole again) are set by reasoning, not by play.
 
 ## Where it differs from the design document
 

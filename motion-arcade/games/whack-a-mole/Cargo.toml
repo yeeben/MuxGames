@@ -4,7 +4,7 @@ version = "1.0.0"
 edition = "2024"
 rust-version = "1.87"
 publish = false
-description = "Bop the moles with your palm as they pop out of their holes."
+description = "Hit the moles with a mallet on your palm as they pop up from the bottom of the screen."
 
 [lib]
 # A dynamic library for the app to load, and an ordinary one so the scripted
