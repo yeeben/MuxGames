@@ -16,3 +16,4 @@ catch = { path = "../games/catch" }
 goalie = { path = "../games/goalie" }
 whack-a-mole = { path = "../games/whack-a-mole" }
 pose-match = { path = "../games/pose-match" }
+dodge = { path = "../games/dodge" }

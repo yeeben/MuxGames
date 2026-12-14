@@ -1,0 +1,15 @@
+id = "dodge"
+name = "Dodge"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Duck and dodge what comes at you"
+players = { min = 1, max = 4 }
+scores = ["dodge"]
+
+[tracking]
+hands = true
+motion_grid = false
+body = true
+
+[display]
+camera_layer = "full"

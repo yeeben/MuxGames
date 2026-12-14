@@ -93,9 +93,9 @@ round (in `check/src/main.rs`).
   closes by itself.
 - A healthy run ends with a line such as `Camera frames: 181 tracked, 0
   dropped.` About 30 frames are tracked each second.
-- Pose Match tracks whole bodies as well as hands. A run of it also prints a
-  line such as `Bodies: seen in 2757 of 2759 camera frames, at most 2 at
-  once.`
+- Pose Match and Dodge track whole bodies as well as hands. A run of either
+  also prints a line such as `Bodies: seen in 2757 of 2759 camera frames, at
+  most 2 at once.`
 - With nobody in front of the camera the games still start and run, which is
   enough to show that the app, the packages and the renderer work.
 - It does not start on a machine without a built-in camera. It prints

@@ -586,12 +586,12 @@ impl PoseMatch {
                 Some(p) => p.color(),
                 None => DIM,
             };
-            draw_skeleton(g, body, color, 1.0, u);
+            ui::draw_body(g, body, color, 1.0);
             let Some(player) = player else { continue };
             // Their number just above their head, with a tick once they
             // have the pose, or a ring filling round their head while they hold it.
             let head = body.joint(Joint::Nose).or(body.center()).unwrap();
-            let ring = shoulder_width(body).map_or(40.0 * u, |w| w * 0.3);
+            let ring = ui::shoulder_width(body).map_or(40.0 * u, |w| w * 0.3);
             let label_y = head.1 - ring - 44.0 * u;
             let label = format!("P{}", player.number);
             g.text_centered(head.0, label_y, 2.8 * u, &label, rgb(player.color(), 1.0));
@@ -720,46 +720,6 @@ fn feet_line(bodies: &[Body]) -> (&'static str, u32) {
         ("FEET IN VIEW: THERE WILL BE LEG POSES TOO.", GREEN)
     } else {
         ("FEET NOT IN VIEW: ARM POSES ONLY. STAND FURTHER BACK FOR LEG POSES.", AMBER)
-    }
-}
-
-fn shoulder_width(body: &Body) -> Option<f32> {
-    let (a, b) = (body.joint(Joint::LeftShoulder)?, body.joint(Joint::RightShoulder)?);
-    Some((a.0 - b.0).hypot(a.1 - b.1))
-}
-
-/// A body's skeleton: lines between the joints that can be seen, and a ring
-/// for the head.
-fn draw_skeleton(g: &mut Shapes, body: &Body, color: u32, alpha: f32, u: f32) {
-    use Joint::*;
-    const BONES: [(Joint, Joint); 13] = [
-        (Neck, LeftShoulder),
-        (Neck, RightShoulder),
-        (LeftShoulder, LeftElbow),
-        (LeftElbow, LeftWrist),
-        (RightShoulder, RightElbow),
-        (RightElbow, RightWrist),
-        (LeftShoulder, LeftHip),
-        (RightShoulder, RightHip),
-        (LeftHip, RightHip),
-        (LeftHip, LeftKnee),
-        (LeftKnee, LeftAnkle),
-        (RightHip, RightKnee),
-        (RightKnee, RightAnkle),
-    ];
-    for (a, b) in BONES {
-        if let (Some(a), Some(b)) = (body.joint(a), body.joint(b)) {
-            g.line(a.0, a.1, b.0, b.1, 8.0 * u, rgb(color, 0.85 * alpha));
-        }
-    }
-    for joint in [LeftElbow, RightElbow, LeftWrist, RightWrist] {
-        if let Some(p) = body.joint(joint) {
-            g.circle(p.0, p.1, 9.0 * u, rgb(PAPER, 0.9 * alpha));
-        }
-    }
-    if let Some(nose) = body.joint(Nose) {
-        let r = shoulder_width(body).map_or(40.0 * u, |w| w * 0.3);
-        g.arc(nose.0, nose.1, r, 6.0 * u, 1.0, rgb(color, 0.85 * alpha));
     }
 }
 

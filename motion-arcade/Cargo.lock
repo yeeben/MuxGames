@@ -109,6 +109,7 @@ dependencies = [
  "blade-rush",
  "bubble-pop",
  "catch",
+ "dodge",
  "goalie",
  "motion-arcade",
  "pose-match",
@@ -479,6 +480,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
+]
+
+[[package]]
+name = "dodge"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
 ]
 
 [[package]]

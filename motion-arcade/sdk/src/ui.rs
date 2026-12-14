@@ -354,6 +354,49 @@ pub fn hearts(g: &mut Shapes, lives: u32, of: u32) {
     }
 }
 
+/// The distance between a body's shoulders, if both can be seen: a measure
+/// of how big the person looks, so how near they stand.
+pub fn shoulder_width(body: &crate::Body) -> Option<f32> {
+    let (a, b) = (body.joint(crate::Joint::LeftShoulder)?, body.joint(crate::Joint::RightShoulder)?);
+    Some((a.0 - b.0).hypot(a.1 - b.1))
+}
+
+/// A body's skeleton: lines between the joints that can be seen, dots on
+/// the elbows and wrists, and a ring for the head.
+pub fn draw_body(g: &mut Shapes, body: &crate::Body, color: u32, alpha: f32) {
+    use crate::Joint::*;
+    const BONES: [(crate::Joint, crate::Joint); 13] = [
+        (Neck, LeftShoulder),
+        (Neck, RightShoulder),
+        (LeftShoulder, LeftElbow),
+        (LeftElbow, LeftWrist),
+        (RightShoulder, RightElbow),
+        (RightElbow, RightWrist),
+        (LeftShoulder, LeftHip),
+        (RightShoulder, RightHip),
+        (LeftHip, RightHip),
+        (LeftHip, LeftKnee),
+        (LeftKnee, LeftAnkle),
+        (RightHip, RightKnee),
+        (RightKnee, RightAnkle),
+    ];
+    let u = g.unit();
+    for (a, b) in BONES {
+        if let (Some(a), Some(b)) = (body.joint(a), body.joint(b)) {
+            g.line(a.0, a.1, b.0, b.1, 8.0 * u, rgb(color, 0.85 * alpha));
+        }
+    }
+    for joint in [LeftElbow, RightElbow, LeftWrist, RightWrist] {
+        if let Some(p) = body.joint(joint) {
+            g.circle(p.0, p.1, 9.0 * u, rgb(PAPER, 0.9 * alpha));
+        }
+    }
+    if let Some(nose) = body.joint(Nose) {
+        let r = shoulder_width(body).map_or(40.0 * u, |w| w * 0.3);
+        g.arc(nose.0, nose.1, r, 6.0 * u, 1.0, rgb(color, 0.85 * alpha));
+    }
+}
+
 /// Short messages that rise and fade where something happened, like "+10".
 #[derive(Default)]
 pub struct Popups {

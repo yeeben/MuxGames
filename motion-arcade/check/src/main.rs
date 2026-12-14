@@ -21,6 +21,7 @@ use goalie::Goalie;
 use volleyball::Volleyball;
 use whack_a_mole::WhackAMole;
 use pose_match::{AT_REST, PoseMatch, body_in_pose};
+use dodge::{Dodge, Kind, Obstacle, standing_body};
 use motion_arcade::app::entries;
 use motion_arcade::audio::{Mixer, write_wav};
 use motion_arcade::framing::{Framing, Outcome};
@@ -282,7 +283,7 @@ fn built_in_entries() -> Vec<Entry> {
         title: title.into(),
         tagline: tagline.into(),
         scores: Vec::new(),
-        players: (1, if title == "Pose Match" { 4 } else { 2 }),
+        players: (1, if title == "Pose Match" || title == "Dodge" { 4 } else { 2 }),
         cover: Some(Box::new(cover)),
         problem: None,
     };
@@ -294,6 +295,7 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Goalie", "Block shots with both hands", goalie::cover),
         entry("Whack-a-Mole", "Bop the moles as they pop up", whack_a_mole::cover),
         entry("Pose Match", "Copy the pose before anyone else", pose_match::cover),
+        entry("Dodge", "Duck and dodge what comes at you", dodge::cover),
     ]
 }
 
@@ -347,6 +349,120 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     let chosen = library.update(&input, w, h, &mut Out::default());
     if chosen != Some(6) {
         return Err(format!("Key 1 on the second page chose {chosen:?}, not the seventh game."));
+    }
+    Ok(())
+}
+
+/// A stand-in person for Dodge: where they stand, and how long after an
+/// obstacle first shows they move out of its way (`None` for someone who
+/// never moves).
+struct Dodger {
+    home: f32,
+    react: Option<f32>,
+    /// How far they have stepped aside, and ducked.
+    moved: (f32, f32),
+}
+
+impl Dodger {
+    /// Moves for one frame: clear of every rock they have noticed that is
+    /// still above their head, keeping within a long stride of their place,
+    /// and down under any bar.
+    fn step(&mut self, obstacles: &[Obstacle], size: f32, head: f32) {
+        let Some(react) = self.react else { return };
+        let warned = |o: &Obstacle| {
+            let warning = if o.kind == Kind::Rock { dodge::ROCK_WARNING } else { dodge::BAR_WARNING };
+            warning - o.warning + o.moving >= react
+        };
+        let rocks: Vec<f32> = obstacles.iter().filter(|o| o.kind == Kind::Rock && warned(o) && o.y < head).map(|o| o.x).collect();
+        let (now, gap) = (self.home + self.moved.0, 1.6 * size);
+        let mut spots = vec![self.home, now];
+        rocks.iter().for_each(|&r| spots.extend([r - gap, r + gap]));
+        let x = spots
+            .into_iter()
+            .filter(|&x| x > 80.0 && x < WIDTH as f32 - 80.0 && (x - self.home).abs() <= 3.0 * size)
+            .filter(|&x| rocks.iter().all(|&r| (x - r).abs() >= gap - 1.0))
+            .min_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs()))
+            .unwrap_or(now);
+        let duck = if obstacles.iter().any(|o| o.kind == Kind::Bar && warned(o)) { 0.9 * size } else { 0.0 };
+        let reach = 6.0 * size * DT;
+        self.moved.0 += (x - self.home - self.moved.0).clamp(-reach, reach);
+        self.moved.1 += (duck - self.moved.1).clamp(-reach, reach);
+    }
+}
+
+/// Plays a round of Dodge with stand-in bodies, saving pictures named from
+/// `names`: the start screen, play with a bar flying, and the results.
+fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&str; 3]) -> Result<Dodge, String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let size = if people.len() > 1 { h * 0.16 } else { h * 0.2 };
+    let neck = h * 0.4;
+    let bodies = |people: &[Dodger]| -> Vec<Body> {
+        people.iter().enumerate().map(|(i, p)| standing_body(i as u32 + 1, p.home + p.moved.0, neck, size, p.moved.1)).collect()
+    };
+    let mut game = Dodge::new(false, seed);
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.bodies = bodies(people);
+    game.update(&input, w, h, &mut Out::default());
+    rec.shoot(names[0], 0x1B222C, |g| game.render(g, &input))?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+
+    let (mut now, mut shot) = (0.0f64, false);
+    while game.in_play() {
+        now += DT as f64;
+        if now > 120.0 {
+            return Err("Dodge: the round never ended.".into());
+        }
+        for person in people.iter_mut() {
+            person.step(game.obstacles(), size, neck - 0.4 * size);
+        }
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.bodies = bodies(people);
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+        // A bar halfway across, with something else on the way.
+        let bar = game.obstacles().iter().any(|o| o.kind == Kind::Bar && o.warning == 0.0 && o.moving > o.crossing * 0.35);
+        if bar && game.obstacles().len() >= 2 && !shot && game.clock() > 15.0 {
+            shot = true;
+            rec.shoot(names[1], 0x1B222C, |g| game.render(g, &input))?;
+        }
+    }
+    if !shot {
+        return Err("Dodge: no bar flew while another obstacle was coming.".into());
+    }
+    let input = frame(now + DT as f64, Vec::new(), Vec::new());
+    game.update(&input, w, h, &mut Out::default());
+    rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
+    Ok(game)
+}
+
+/// Dodge: one person who dodges well, then a quick one, one who never moves
+/// and a slow one.
+fn dodge(rec: &mut Recorder) -> Result<(), String> {
+    println!("dodge");
+    let w = WIDTH as f32;
+    let mut solo = [Dodger { home: w * 0.45, react: Some(0.25), moved: (0.0, 0.0) }];
+    let game = dodge_round(rec, 20261227, &mut solo, ["55-dodge-start", "56-dodge", "57-dodge-results"])?;
+    let (score, dodged, hits, lives) = game.standings().first().copied().ok_or("Dodge: the stand-in never became a player.")?;
+    println!("  round over: score {score}, {dodged} dodged, {hits} hits, {lives} lives left");
+    if lives == 0 || dodged < 30 {
+        return Err(format!("Dodge: a quick dodger dodged {dodged} and has {lives} lives left."));
+    }
+    rec.save_sound("dodge")?;
+
+    println!("dodge, three people");
+    let mut group = [
+        Dodger { home: w * 0.14, react: Some(0.15), moved: (0.0, 0.0) },
+        Dodger { home: w * 0.5, react: None, moved: (0.0, 0.0) },
+        Dodger { home: w * 0.86, react: Some(1.0), moved: (0.0, 0.0) },
+    ];
+    let game = dodge_round(rec, 20261228, &mut group, ["58-dodge-group-start", "58-dodge-group", "59-dodge-group-results"])?;
+    let s = game.standings();
+    let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} ({} dodged, {} hits)", i + 1, p.0, p.1, p.2)).collect();
+    println!("  round over: {}", line.join(", "));
+    if s.len() != 3 || !(s[0].0 > s[2].0 && s[2].0 > s[1].0) || s[1].3 != 0 {
+        return Err(format!("Dodge: the quickest should win and the one who never moves be out; got {s:?}."));
     }
     Ok(())
 }
@@ -1274,12 +1390,13 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     whack_a_mole(&mut rec)?;
     just_fruit(&mut rec)?;
     pose_match(&mut rec)?;
+    dodge(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }
-    println!("{} pictures and 8 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 9 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 

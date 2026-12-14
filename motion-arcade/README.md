@@ -2,7 +2,7 @@
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
 front of the built-in camera, alone or two at a time, or with your whole
-body in Pose Match, up to four at a time. It comes with seven games:
+body in Pose Match and Dodge, up to four at a time. It comes with eight games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -14,6 +14,7 @@ body in Pose Match, up to four at a time. It comes with seven games:
   from the bottom of the screen.
 - **Pose Match:** copy the pose on screen with your arms before anyone else
   does.
+- **Dodge:** step aside from falling rocks and duck under flying bars.
 
 ![The library screen](docs/0-library.png)
 
@@ -124,8 +125,8 @@ players out.
 
 ## Two players
 
-Every built-in game but Pose Match has a two-player round, and Pose Match
-takes up to four (see [Pose Match](#pose-match)). Each player has half of the screen
+Every built-in game but Pose Match and Dodge has a two-player round, and those
+two take up to four (see [Pose Match](#pose-match) and [Dodge](#dodge)). Each player has half of the screen
 and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
@@ -332,6 +333,43 @@ later joins.
 ![Pose Match with three players](docs/52-pose-match-group.png)
 ![Pose Match results](docs/53-pose-match-group-results.png)
 
+## Dodge
+
+Rocks fall and bars fly, and you get out of their way with your whole body.
+As in Pose Match, the app tracks every body it can see, everyone in view
+during the 3-second count plays, up to four, numbered from the left, and there
+is no framing check. Stand back far enough for the camera to see your head,
+shoulders and hips.
+
+- **Rocks** are aimed at each player in turn: one falls where you are
+  standing, give or take a quarter of your shoulder width. A red column and a
+  warning sign show where for 0.8 seconds before it drops. Step aside.
+- **Bars** fly across the whole screen at one player's head height, a
+  different player's each time, from alternate sides. A red band at that
+  height and DUCK! show for 1 second first. Duck, and so does anyone else
+  that tall. They start 8 seconds in.
+- Only your head and your body from the shoulders to the hips can be hit, not
+  your arms, and both are shaded in so you can see them. Obstacles are sized
+  to the player they are aimed at, so it plays the same near the camera or
+  far from it.
+- A hit costs one of 3 lives, and for 1.2 seconds after it you cannot be hit
+  again. With no lives left you are out.
+- Every obstacle you get out of the way of scores 10 points, 2 more for each
+  dodge before it in a row, up to 30. A hit starts the run again.
+- A round lasts 60 seconds, or until everyone is out. Each player's rocks
+  come every 2.4 seconds or so at first and every 1.2 by the end, and fall
+  faster; bars come every 6 seconds at first and every 3 by the end.
+- Bars aim at the height of your head when standing, so a bar that comes
+  while you are still crouched from the last one can be got under too.
+- With one player the results show obstacles dodged, the best run and hits,
+  and the score joins the top five. With more, the results rank everyone.
+- An open palm does not pause it; Esc does, and so does everyone leaving the
+  camera's view.
+
+![Dodge](docs/56-dodge.png)
+![Dodge with three players](docs/58-dodge-group.png)
+![Dodge results](docs/59-dodge-group-results.png)
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
@@ -341,7 +379,9 @@ combo plays a rising run of notes. In Bubble Pop each pop in a chain steps up a
 five-note scale, so a quick run of pops plays a tune, and a rally on one ball
 in Volleyball does the same. In Goalie a save's note climbs with your run of saves, in
 Whack-a-Mole each hit on the same mole is a little higher than the last, and in
-Pose Match each new pose sounds a chord and getting it a rising run.
+Pose Match each new pose sounds a chord and getting it a rising run. In Dodge
+each warning beeps twice, bars whoosh, and each dodge in a run is a note
+higher.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -419,7 +459,7 @@ pause.
 
 The app looks for packages in three places, in this order:
 
-1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the seven
+1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the eight
    built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
@@ -538,7 +578,7 @@ synthesiser, and the simulated noisy hand.
 | `src/render.rs` | Draws the camera picture and a game's shapes on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, the fruit drawings, the manifest reader and the export line |
-| `games/` | The seven built-in games, one crate each, with their manifests |
+| `games/` | The eight built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
@@ -571,6 +611,10 @@ been played by a person yet. In particular:
   long way off to see a person's feet, the angles of a thigh lifted towards
   the camera are hard to read in a flat picture, and Tree and On one leg ask
   you to balance for 0.4 seconds.
+- Dodge has only been played by stand-in bodies too. Its warning times, fall
+  and flight speeds, and how far you must step or duck are set by reasoning.
+  The camera sees about 30 pictures a second, a little behind, so a quick
+  rock may seem to hit a player who felt they had moved.
 
 ## Where it differs from the design document
 
