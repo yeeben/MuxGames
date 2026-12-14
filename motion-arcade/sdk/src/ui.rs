@@ -456,6 +456,63 @@ pub fn draw_versus(g: &mut Shapes, heading: &str, scores: [u32; 2], rows: &[(&st
     g.text(left_edge(w, h), 760.0 * u, 2.0 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
+/// One player's line on the results of a round with several players.
+pub struct Standing {
+    /// For example "PLAYER 3".
+    pub label: String,
+    pub color: u32,
+    pub score: u32,
+    /// A few words under the label, such as "6 POSES, FASTEST 1.4 S".
+    pub detail: String,
+}
+
+/// The screen that closes a round with any number of players: who won, and
+/// everyone's score, best first. The caller draws its buttons on top.
+pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
+    let x0 = left_edge(w, h);
+    g.text(x0, 60.0 * u, 2.5 * u, heading, rgb(0x9BEBFF, 1.0));
+    let mut order: Vec<&Standing> = standings.iter().collect();
+    order.sort_by(|a, b| b.score.cmp(&a.score));
+    let (line, color) = match order.as_slice() {
+        [] => ("NOBODY PLAYED".to_string(), PAPER),
+        [first, second, ..] if first.score == second.score => ("A DRAW AT THE TOP".to_string(), PAPER),
+        [first, ..] => (format!("{} WINS", first.label), first.color),
+    };
+    let size = (12.0 * u).min((w - 2.0 * x0) / Shapes::text_width(1.0, &line).max(1.0));
+    g.text(x0, 96.0 * u, size, &line, rgb(color, 1.0));
+    let row_w = (w - 2.0 * x0).min(1100.0 * u);
+    // Up to four rows fit above the buttons; past that each row is thinner.
+    let row_h = (92.0 * u).min(380.0 * u / order.len().max(1) as f32);
+    for (rank, standing) in order.iter().enumerate() {
+        let y = 216.0 * u + rank as f32 * row_h;
+        let inner = row_h - 12.0 * u;
+        g.rrect(x0, y, row_w, inner, 18.0 * u, rgb(CARD, 0.95));
+        g.rect(x0, y + 12.0 * u, 8.0 * u, inner - 24.0 * u, rgb(standing.color, 1.0));
+        let middle = y + inner / 2.0;
+        g.text(x0 + 30.0 * u, middle - 14.0 * u, 4.0 * u, &format!("{}", rank + 1), rgb(DIM, 1.0));
+        g.text(x0 + 90.0 * u, middle - 24.0 * u, 3.0 * u, &standing.label, rgb(standing.color, 1.0));
+        g.text(x0 + 90.0 * u, middle + 8.0 * u, 2.0 * u, &standing.detail, rgb(MUTED, 1.0));
+        g.text_right(x0 + row_w - 30.0 * u, middle - 24.0 * u, 7.0 * u, &standing.score.to_string(), rgb(PAPER, 1.0));
+    }
+    g.text(x0, 760.0 * u, 2.0 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+}
+
+impl Shell {
+    /// The results of a round with several players, if the round is over.
+    /// End such a round with `finish_versus`: its scores are not kept.
+    pub fn draw_standings(&self, g: &mut Shapes, input: &Input, heading: &str, standings: &[Standing]) {
+        if !matches!(self.phase, Phase::Over { .. }) {
+            return;
+        }
+        draw_standings(g, heading, standings);
+        self.again.draw(g, "PLAY AGAIN", CYAN, INK);
+        self.library.draw_quiet(g, "LIBRARY");
+        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
+    }
+}
+
 impl Shell {
     /// Ends a two-player round. Its scores are not kept: the top-five list
     /// is for one player.

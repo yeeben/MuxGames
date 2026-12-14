@@ -1,7 +1,8 @@
 # Motion Arcade
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
-front of the built-in camera, alone or two at a time. It comes with six games:
+front of the built-in camera, alone or two at a time, or with your whole
+body in Pose Match, up to four at a time. It comes with seven games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -11,8 +12,16 @@ front of the built-in camera, alone or two at a time. It comes with six games:
 - **Goalie:** block shots at goal with both hands.
 - **Whack-a-Mole:** hit moles with a mallet, again and again, as they pop up
   from the bottom of the screen.
+- **Pose Match:** copy the pose on screen with your arms before anyone else
+  does.
 
 ![The library screen](docs/0-library.png)
+
+The library shows six games to a page. With more than six, PREVIOUS and NEXT
+buttons under the cards turn the pages: hold a fingertip on one, or press the
+left and right arrow keys.
+
+![The library's second page](docs/54-library-page-2.png)
 
 Each game is a separate package that the app loads when it starts. You can
 write another and install it without rebuilding the app: see
@@ -64,7 +73,8 @@ below do the same without a hand.
 
 | Key | What it does |
 | --- | --- |
-| 1 to 9 | Pick a game in the library (1 and 2 pick the number of players at the framing check, and a mode in Bubble Pop) |
+| 1 to 6 | Pick a game on the library page showing (1 and 2 pick the number of players at the framing check, and a mode in Bubble Pop and Blade Rush) |
+| Left and Right arrows | Turn the library's pages |
 | Return or Space | Presses the main button on screen (start, play again, resume); skips the framing check |
 | M | Sound on or off |
 | P | Swaps what the pointer follows: palm or index fingertip |
@@ -112,7 +122,8 @@ players out.
 
 ## Two players
 
-Every built-in game has a two-player round. Each player has half of the screen
+Every built-in game but Pose Match has a two-player round, and Pose Match
+takes up to four (see [Pose Match](#pose-match)). Each player has half of the screen
 and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
@@ -275,6 +286,42 @@ it onto a mole's face to hit it. Both hands work.
 
 ![Whack-a-Mole](docs/43-whack-a-mole.png)
 
+## Pose Match
+
+A stick figure appears in a pose, and everyone in front of the camera races
+to copy it with their arms. It is played with the whole upper body, so stand
+back far enough for the camera to see your head, both elbows and both hands.
+The app tracks every body it can see, and everyone in view plays, up to four.
+There is no framing check: the round starts with whoever is in view when the
+3-second count runs out, numbered from the left, and someone who walks in
+later joins.
+
+- A round is 8 poses, picked at random from 11, none twice. Each waits up to
+  15 seconds. It ends sooner once everyone in view has it.
+- Copy the figure like a mirror: its arm on the screen's left is your own
+  left arm, as it looks in the camera picture.
+- A pose counts when both upper arms and both forearms point within 30
+  degrees of the figure's, held for 0.4 seconds. A ring fills round your head
+  while you hold it, so a pose swept through on the way to another does not
+  count.
+- The sooner you get it, the more it is worth: 100 points the moment it
+  appears, falling steadily to 10 as its 15 seconds run out. The card under
+  the figure counts the points down ("WORTH 82").
+- With more than one player, the first to get each pose earns 20 points more.
+- When you have it your skeleton turns green, a tick appears by your number
+  and over your score, and the points float up from your head with a chime.
+  Until then a bar by your score shows how close you are.
+- Someone out of view for a second is not waited for.
+- With one player the results show poses matched and the fastest and average
+  times, and the score joins the top five. With more, the results rank
+  everyone, and the scores are not kept.
+- An open palm does not pause it, since poses are struck with open hands. Esc
+  does, and so does everyone leaving the camera's view.
+
+![Pose Match](docs/49-pose-match.png)
+![Pose Match with three players](docs/52-pose-match-group.png)
+![Pose Match results](docs/53-pose-match-group-results.png)
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
@@ -282,8 +329,9 @@ files. Sounds play on the frame the hit lands and sit left or right according to
 where on screen it happened. In Blade Rush each fruit has its own pitch and a
 combo plays a rising run of notes. In Bubble Pop each pop in a chain steps up a
 five-note scale, so a quick run of pops plays a tune, and a rally on one ball
-in Volleyball does the same. In Goalie a save's note climbs with your run of saves, and in
-Whack-a-Mole each hit on the same mole is a little higher than the last.
+in Volleyball does the same. In Goalie a save's note climbs with your run of saves, in
+Whack-a-Mole each hit on the same mole is a little higher than the last, and in
+Pose Match each new pose sounds a chord and getting it a rising run.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -344,14 +392,24 @@ scores = ["blade-rush"]
 [tracking]
 hands = true
 motion_grid = false
+body = false
 
 [display]
 camera_layer = "dim"
 ```
 
+`body = true` asks the app to track whole bodies as well as hands, which costs
+a little more of each camera frame. The game then gets every body in view in
+`Input::bodies`: 14 joints each (nose, neck, shoulders, elbows, wrists, hips,
+knees and ankles) in screen pixels, mirrored like the camera picture, with an
+id that stays the same while that person stays in view. A game can also ask
+for bodies from its code, with `Game::wants_bodies`. A body game skips the
+framing check, and counts anyone in view as present when deciding whether to
+pause.
+
 The app looks for packages in three places, in this order:
 
-1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the six
+1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the seven
    built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
@@ -425,7 +483,8 @@ share.
 cargo run --release -p arcade-check -- runs/check --packages target/games
 ```
 
-This plays scripted rounds of every game with stand-in hands, with no window,
+This plays scripted rounds of every game with stand-in hands (and, for Pose
+Match, stand-in bodies), with no window,
 camera or sound card: one-player rounds, two-player rounds, the framing check
 and the pause screens. It saves pictures (BMP files) of each screen and a sound
 recording (WAV file) of each round, which you can listen to. It fails if a
@@ -435,7 +494,8 @@ players does not win, or a spike ball ever appears in Blade Rush's Just fruit
 mode.
 
 With `--packages` it also loads every package in that folder the way the app
-does and plays a little of each through its library. Then it checks that
+does and plays a little of each through its library, turning to the second
+page and picking a game there. Then it checks that
 packages the app must not run are turned away: one made for another SDK, one
 holding another game's library, one whose library is not a library, and one
 with an unreadable manifest. Pack the games first with
@@ -462,12 +522,13 @@ synthesiser, and the simulated noisy hand.
 | `src/pause.rs` | Pausing when players step away; open palm and Esc as "back" |
 | `src/players.rs` | Which hands belong to which player, and which to ignore |
 | `src/motion.rs` | The motion grid |
-| `src/capture.rs` | Camera and Apple Vision hand tracking (from the M0 spike) |
+| `src/bodies.rs` | Gives each body in view an id that stays the same from frame to frame |
+| `src/capture.rs` | Camera and Apple Vision hand and body tracking (hands from the M0 spike) |
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; reads gestures |
 | `src/render.rs` | Draws the camera picture and a game's shapes on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, the fruit drawings, the manifest reader and the export line |
-| `games/` | The six built-in games, one crate each, with their manifests |
+| `games/` | The seven built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
@@ -491,6 +552,12 @@ been played by a person yet. In particular:
 - Volleyball's slow fall and points, and Whack-a-Mole's timings (how long a mole stays up,
   how close the mallet must be, how far it must lift before it can hit the
   same mole again) are set by reasoning, not by play.
+- Pose Match has only been played by stand-in bodies. Nobody knows yet whether
+  Vision finds elbows and wrists reliably with several people in view, whether
+  30 degrees is too strict or too loose, whether 0.4 seconds of holding is
+  right, or whether a pose such as Hands on head reads well when the hands
+  hide behind the head. Its skeletons follow the body tracking with no
+  smoothing.
 
 ## Where it differs from the design document
 

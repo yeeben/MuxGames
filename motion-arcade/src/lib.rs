@@ -9,6 +9,7 @@
 
 pub mod app;
 pub mod audio;
+pub mod bodies;
 pub mod capture;
 pub mod clock;
 pub mod framing;

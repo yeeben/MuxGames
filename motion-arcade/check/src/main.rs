@@ -13,13 +13,14 @@
 
 use std::path::{Path, PathBuf};
 
-use arcade_sdk::{Cursor, Game, Gesture, HandPose, Input, Out, Shapes, distance_to_stretch, rgb};
+use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Out, Shapes, distance_to_stretch, rgb};
 use blade_rush::{BladeRush, GRAVITY};
 use bubble_pop::{BubblePop, Mode};
 use catch::{Catch, What};
 use goalie::Goalie;
 use volleyball::Volleyball;
 use whack_a_mole::WhackAMole;
+use pose_match::{AT_REST, PoseMatch, body_in_pose};
 use motion_arcade::app::entries;
 use motion_arcade::audio::{Mixer, write_wav};
 use motion_arcade::framing::{Framing, Outcome};
@@ -265,13 +266,13 @@ fn frame(now: f64, cursors: Vec<Cursor>, hands: Vec<HandPose>) -> Input {
     Input { now, dt: DT, cursors, hands, confirm: false, typed: None, fps: 120.0, latency_ms: 85.0, ..Default::default() }
 }
 
-/// The library's cards for the five built-in games, linked in.
+/// The library's cards for the built-in games, linked in.
 fn built_in_entries() -> Vec<Entry> {
     let entry = |title: &str, tagline: &str, cover: fn(&mut Shapes, f32, f32, f32)| Entry {
         title: title.into(),
         tagline: tagline.into(),
         scores: Vec::new(),
-        players: (1, 2),
+        players: (1, if title == "Pose Match" { 4 } else { 2 }),
         cover: Some(Box::new(cover)),
         problem: None,
     };
@@ -282,6 +283,7 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Catch", "Catch fruit in a basket", catch::cover),
         entry("Goalie", "Block shots with both hands", goalie::cover),
         entry("Whack-a-Mole", "Bop the moles as they pop up", whack_a_mole::cover),
+        entry("Pose Match", "Copy the pose before anyone else", pose_match::cover),
     ]
 }
 
@@ -307,6 +309,128 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     }
     if chosen != Some(1) {
         return Err(format!("Resting a fingertip on the second card, Bubble Pop, chose {chosen:?}."));
+    }
+
+    // Seven games make two pages. Rest a fingertip on NEXT, then pick the
+    // first card on the second page by its key.
+    let (x, y) = library.next_button().ok_or("The library has only one page for seven games.")?;
+    let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y };
+    let mut now = 0.0;
+    while library.page() == 0 && now < 3.0 {
+        let input = frame(now, vec![cursor], Vec::new());
+        library.update(&input, w, h, &mut Out::default());
+        now += DT as f64;
+    }
+    if library.page() != 1 {
+        return Err("Resting a fingertip on NEXT did not turn the library's page.".into());
+    }
+    let input = frame(now, vec![cursor], Vec::new());
+    library.update(&input, w, h, &mut Out::default());
+    rec.shoot("54-library-page-2", 0x15181D, |g| library.render(g, &input, "ON"))?;
+    let mut input = frame(now, Vec::new(), Vec::new());
+    input.typed = Some('1');
+    let chosen = library.update(&input, w, h, &mut Out::default());
+    if chosen != Some(6) {
+        return Err(format!("Key 1 on the second page chose {chosen:?}, not the seventh game."));
+    }
+    Ok(())
+}
+
+/// One stand-in person for Pose Match: where they stand, and how long into
+/// each pose they take to copy it (`None` for a pose they never get).
+struct Poser {
+    x: f32,
+    ready: fn(usize) -> Option<f32>,
+}
+
+/// Plays a round of Pose Match with stand-in bodies. Saves pictures named
+/// from `names` (start, mid-round, results) and returns the game when the
+/// round is over.
+fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3]) -> Result<PoseMatch, String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    // Neck to hips: people further back, to fit more of them in.
+    let size = if people.len() > 1 { h * 0.16 } else { h * 0.22 };
+    let mut game = PoseMatch::new(false, seed);
+    let bodies = |target: Option<[f32; 4]>, pose: usize, into: f32| -> Vec<Body> {
+        people
+            .iter()
+            .enumerate()
+            .map(|(i, person)| {
+                let copying = target.filter(|_| (person.ready)(pose).is_some_and(|ready| into >= ready));
+                // A little sway, so the arms are never exactly on the pose.
+                let sway = 6.0 * (into * 2.0 + i as f32).sin();
+                let arms = copying.unwrap_or(AT_REST).map(|a| a + sway);
+                body_in_pose(i as u32 + 1, person.x, h * 0.4, size, arms)
+            })
+            .collect()
+    };
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.bodies = bodies(None, 0, 0.0);
+    game.update(&input, w, h, &mut Out::default());
+    rec.shoot(names[0], 0x1B222C, |g| game.render(g, &input))?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+
+    let (mut now, mut into, mut pose, mut shot) = (0.0f64, 0.0f32, 0usize, false);
+    while game.in_play() {
+        now += DT as f64;
+        if now > 200.0 {
+            return Err("Pose Match: the round never ended.".into());
+        }
+        if game.pose_number() != pose {
+            (pose, into) = (game.pose_number(), 0.0);
+        }
+        let target = game.target();
+        if target.is_some() {
+            into += DT;
+        }
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.bodies = bodies(target, pose, into);
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+        if pose == 1 && !shot && into >= 3.0 {
+            shot = true;
+            rec.shoot(names[1], 0x1B222C, |g| game.render(g, &input))?;
+        }
+    }
+    // One more frame, so the results screen has placed its buttons.
+    let input = frame(now + DT as f64, Vec::new(), Vec::new());
+    game.update(&input, w, h, &mut Out::default());
+    rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
+    Ok(game)
+}
+
+/// Pose Match: one person who copies most poses at varying speeds, then
+/// three people of different speeds.
+fn pose_match(rec: &mut Recorder) -> Result<(), String> {
+    println!("pose-match");
+    let solo = [Poser { x: WIDTH as f32 * 0.4, ready: |pose| (pose != 5).then_some(1.0 + (pose % 3) as f32 * 2.0) }];
+    let game = pose_round(rec, 20261225, &solo, ["48-pose-match-start", "49-pose-match", "50-pose-match-results"])?;
+    let standings = game.standings();
+    let Some(&(score, matched, _)) = standings.first() else {
+        return Err("Pose Match: the stand-in person never became a player.".into());
+    };
+    println!("  round over: score {score}, {matched} of {} poses matched", pose_match::ROUND_POSES);
+    if matched != pose_match::ROUND_POSES as u32 - 1 || score == 0 {
+        return Err(format!("Pose Match: {matched} poses matched for {score} points; expected all but one."));
+    }
+    rec.save_sound("pose-match")?;
+
+    println!("pose-match, three people");
+    let w = WIDTH as f32;
+    let group = [
+        Poser { x: w * 0.2, ready: |_| Some(0.8) },
+        Poser { x: w * 0.42, ready: |_| Some(2.5) },
+        Poser { x: w * 0.64, ready: |pose| (pose % 4 != 3).then_some(5.0) },
+    ];
+    let game = pose_round(rec, 20261226, &group, ["51-pose-match-group-start", "52-pose-match-group", "53-pose-match-group-results"])?;
+    let standings = game.standings();
+    let line: Vec<String> = standings.iter().enumerate().map(|(i, s)| format!("player {} {} ({} poses, {} first)", i + 1, s.0, s.1, s.2)).collect();
+    println!("  round over: {}", line.join(", "));
+    let fastest_won = standings.len() == 3 && standings[0].0 > standings[1].0 && standings[1].0 > standings[2].0;
+    if !fastest_won || standings[0].2 != pose_match::ROUND_POSES as u32 {
+        return Err(format!("Pose Match: the quickest person should win every pose and the round; got {standings:?}."));
     }
     Ok(())
 }
@@ -1129,12 +1253,13 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     goalie(&mut rec)?;
     whack_a_mole(&mut rec)?;
     just_fruit(&mut rec)?;
+    pose_match(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }
-    println!("{} pictures and 7 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 8 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 

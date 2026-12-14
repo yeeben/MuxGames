@@ -23,6 +23,7 @@ use crate::clock::host_now;
 use crate::framing::{Framing, Outcome};
 use crate::library::{Entry, Library};
 use crate::motion::MotionGrid;
+use crate::bodies::Bodies;
 use crate::packages::{self, Package, Packages, State};
 use crate::pause::{Pauser, Step};
 use crate::players::Players;
@@ -141,6 +142,9 @@ struct App {
     /// it asked for no camera picture behind it.
     manifest_motion: bool,
     manifest_no_camera: bool,
+    /// From the running game's manifest: it tracks whole bodies.
+    manifest_body: bool,
+    bodies: Bodies,
     /// The framing check for the game about to start, with its package's
     /// id, when that is showing.
     framing: Option<(Framing, String)>,
@@ -171,6 +175,7 @@ impl App {
             let manifest = package.manifest.as_ref();
             self.manifest_motion = manifest.is_some_and(|m| m.motion_grid);
             self.manifest_no_camera = manifest.is_some_and(|m| m.camera_layer == "off");
+            self.manifest_body = manifest.is_some_and(|m| m.body);
             self.playing = Some((id.to_string(), package.generation));
             self.game = Some(game);
             self.pauser.reset();
@@ -223,6 +228,8 @@ impl App {
         // A game asks for the motion grid in its manifest or in its code.
         let wants_motion = self.game.as_ref().is_some_and(|game| game.wants_motion() || self.manifest_motion);
         let wants_pixels = self.show_camera || wants_motion || self.framing.is_some();
+        let wants_bodies = self.game.as_ref().is_some_and(|game| game.wants_bodies() || self.manifest_body);
+        self.shared.want_bodies.store(wants_bodies, Ordering::Relaxed);
         self.shared.want_pixels.store(wants_pixels, Ordering::Relaxed);
         let pixels = self.shared.frame.lock().unwrap().take();
         if let Some(pixels) = pixels {
@@ -244,6 +251,12 @@ impl App {
         });
         if let Some(snapshot) = &snapshot {
             self.tracker.ingest(snapshot, now, h, |x, y| cam_rect.to_screen(x, y));
+            if wants_bodies {
+                self.bodies.ingest(snapshot, now, h, |x, y| cam_rect.to_screen(x, y));
+            }
+        }
+        if !wants_bodies {
+            self.bodies.reset();
         }
 
         // This frame reaches the screen about two refreshes from now.
@@ -272,6 +285,7 @@ impl App {
             latency_ms: self.tracker.latency_ms,
             players: if in_game { self.players.count } else { 1 },
             motion: if wants_motion { self.motion.snapshot(w, h) } else { Motion::default() },
+            bodies: if wants_bodies { self.bodies.current() } else { Vec::new() },
         };
         let back = std::mem::take(&mut self.back);
         let mut out = Out::default();
@@ -304,9 +318,17 @@ impl App {
         } else {
             let picked = self.library.update(&input, w, h, &mut out).and_then(|index| self.packages.list.get(index));
             if let Some(manifest) = picked.and_then(|package| package.manifest.as_ref()) {
-                // The host enrols at most two players.
-                let framing = Framing::new(&manifest.name.to_uppercase(), manifest.players.1.min(2));
-                self.framing = Some((framing, manifest.id.clone()));
+                if manifest.body {
+                    // Everyone in view plays a body game, so there is nobody
+                    // to enrol: it starts straight away.
+                    self.players = Players::solo();
+                    let id = manifest.id.clone();
+                    self.start(&id);
+                } else {
+                    // The host enrols at most two players.
+                    let framing = Framing::new(&manifest.name.to_uppercase(), manifest.players.1.min(2));
+                    self.framing = Some((framing, manifest.id.clone()));
+                }
             }
             self.library.render(&mut shapes, &input, if self.audio.is_on() { "ON" } else { "OFF" });
             0.12
@@ -539,6 +561,8 @@ pub fn run() {
         game: None,
         playing: None,
         manifest_motion: false,
+        manifest_body: false,
+        bodies: Bodies::new(),
         manifest_no_camera: false,
         framing: None,
         players: Players::solo(),
@@ -570,6 +594,10 @@ pub fn run() {
         std::process::exit(1);
     }
     println!("Sound: {:.1} s sent to the output ({}).", app.audio.seconds_played(), app.audio.status);
+    if app.bodies.frames > 0 {
+        let b = &app.bodies;
+        println!("Bodies: seen in {} of {} camera frames, at most {} at once.", b.frames_with_bodies, b.frames, b.most);
+    }
     let dropped = app.shared.frames_dropped.load(Ordering::Relaxed);
     let delivered = app.shared.frames_delivered.load(Ordering::Relaxed);
     println!(

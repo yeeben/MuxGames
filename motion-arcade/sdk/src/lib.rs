@@ -66,6 +66,77 @@ pub struct HandPose {
     pub player: u8,
 }
 
+/// A point on a body that the host tracks, for games played with the whole
+/// body. Left and right are the person's own, as Apple Vision names them; in
+/// the mirrored picture a person's left side is on the left of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Joint {
+    Nose,
+    Neck,
+    LeftShoulder,
+    RightShoulder,
+    LeftElbow,
+    RightElbow,
+    LeftWrist,
+    RightWrist,
+    LeftHip,
+    RightHip,
+    LeftKnee,
+    RightKnee,
+    LeftAnkle,
+    RightAnkle,
+}
+
+impl Joint {
+    pub const COUNT: usize = 14;
+    pub const ALL: [Joint; Joint::COUNT] = [
+        Joint::Nose,
+        Joint::Neck,
+        Joint::LeftShoulder,
+        Joint::RightShoulder,
+        Joint::LeftElbow,
+        Joint::RightElbow,
+        Joint::LeftWrist,
+        Joint::RightWrist,
+        Joint::LeftHip,
+        Joint::RightHip,
+        Joint::LeftKnee,
+        Joint::RightKnee,
+        Joint::LeftAnkle,
+        Joint::RightAnkle,
+    ];
+}
+
+/// One person's body, as the camera last saw it. Positions are in screen
+/// pixels and are not smoothed. A game asks for bodies with
+/// `Game::wants_bodies`; the host then looks for everyone in view.
+#[derive(Clone, Debug)]
+pub struct Body {
+    /// Stays the same for as long as the host keeps track of this person.
+    pub id: u32,
+    /// Indexed by `Joint as usize`. `None` where the camera could not see it.
+    pub joints: [Option<(f32, f32)>; Joint::COUNT],
+}
+
+impl Body {
+    pub fn joint(&self, joint: Joint) -> Option<(f32, f32)> {
+        self.joints[joint as usize]
+    }
+
+    /// Roughly the middle of the upper body: the neck if it can be seen,
+    /// otherwise the average of the joints that can.
+    pub fn center(&self) -> Option<(f32, f32)> {
+        if let Some(neck) = self.joint(Joint::Neck) {
+            return Some(neck);
+        }
+        let seen: Vec<(f32, f32)> = self.joints.iter().flatten().copied().collect();
+        (!seen.is_empty()).then(|| {
+            let n = seen.len() as f32;
+            (seen.iter().map(|p| p.0).sum::<f32>() / n, seen.iter().map(|p| p.1).sum::<f32>() / n)
+        })
+    }
+}
+
 /// How much the camera picture is changing in each part of the screen: a
 /// grid of cells laid over it. A game asks for it with `Game::wants_motion`
 /// and can then react to any movement, not only to hands.
@@ -130,6 +201,9 @@ pub struct Input {
     pub players: u8,
     /// Empty unless the game asked for it.
     pub motion: Motion,
+    /// Everyone the camera can see, whether or not they are a player. Empty
+    /// unless the game asked for bodies.
+    pub bodies: Vec<Body>,
 }
 
 impl Default for Input {
@@ -145,6 +219,7 @@ impl Default for Input {
             latency_ms: 85.0,
             players: 1,
             motion: Motion::default(),
+            bodies: Vec::new(),
         }
     }
 }
@@ -244,6 +319,11 @@ pub trait Game {
     }
     /// Should the host work out the motion grid for this game?
     fn wants_motion(&self) -> bool {
+        false
+    }
+    /// Should the host track whole bodies for this game? It costs the camera
+    /// thread some time on every frame, so it is off unless asked for.
+    fn wants_bodies(&self) -> bool {
         false
     }
     /// Everything needed to carry on from here, as bytes in a form of the

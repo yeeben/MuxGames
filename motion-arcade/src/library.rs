@@ -133,7 +133,7 @@ impl Library {
             let row_w = in_row as f32 * card_w + (in_row - 1) as f32 * gap;
             self.cards[index].place(w / 2.0 - row_w / 2.0 + column as f32 * (card_w + gap), top + row as f32 * (card_h + gap), card_w, card_h);
         }
-        let (button_w, button_y) = (300.0 * u, top + 2.0 * card_h + gap + 22.0 * u);
+        let (button_w, button_y) = (360.0 * u, top + 2.0 * card_h + gap + 22.0 * u);
         self.previous.place(w / 2.0 - 620.0 * u, button_y, button_w, 66.0 * u);
         self.next.place(w / 2.0 + 620.0 * u - button_w, button_y, button_w, 66.0 * u);
 
@@ -216,7 +216,8 @@ impl Library {
                     g.text(card.x + 24.0 * cu, foot_y, foot, &best, rgb(AMBER, 1.0));
                     if entry.players.1 >= 2 {
                         // In the top corner, clear of the picture.
-                        g.text_right(card.x + card.w - 22.0 * cu, top + 16.0 * cu, 1.8 * cu, "1-2 PLAYERS", rgb(DIM, 1.0));
+                        let label = format!("{}-{} PLAYERS", entry.players.0, entry.players.1);
+                        g.text_right(card.x + card.w - 22.0 * cu, top + 16.0 * cu, 1.8 * cu, &label, rgb(DIM, 1.0));
                     }
                 }
             }

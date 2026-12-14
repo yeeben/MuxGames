@@ -32,7 +32,7 @@ every game's rules and how to write a new game.
 
 | Folder or file | What it is |
 | --- | --- |
-| [`motion-arcade/`](motion-arcade) | The app, its six games, the SDK games are built against, and the tools |
+| [`motion-arcade/`](motion-arcade) | The app, its seven games, the SDK games are built against, and the tools |
 | [`Design Document`](Design%20Document) | The specification the app is built from |
 | [`mockups/`](mockups) | The first designs for the library, game and score screens |
 | [`m0-latency-spike/`](m0-latency-spike) | A finished experiment that measured the delay from a hand moving to the screen changing |

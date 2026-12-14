@@ -495,6 +495,7 @@ mod tests {
                 t_callback: t + DELAY - 0.03,
                 t_vision_done: t + DELAY,
                 hands: vec![Hand { tips, wrist: None, middle_base: None }],
+                bodies: Vec::new(),
             }));
         }
 
@@ -616,6 +617,7 @@ mod tests {
                 wrist: wrist_seen.then_some(Tip { x: palm.0, y: palm.1 + 0.04 }),
                 middle_base: Some(Tip { x: palm.0, y: palm.1 - 0.04 }),
             }],
+            bodies: Vec::new(),
         }
     }
 

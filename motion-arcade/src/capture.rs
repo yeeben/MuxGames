@@ -1,8 +1,9 @@
 #![allow(dead_code)] // shared with the M0 spike; the game does not read every field
-//! Camera capture (AVFoundation) and hand pose (Apple Vision).
+//! Camera capture (AVFoundation) and hand and body pose (Apple Vision).
 //!
 //! The capture delegate runs on its own dispatch queue. For each frame it runs
-//! Vision, publishes the fingertips into `Shared::latest`, and (if the camera
+//! Vision, publishes the fingertips (and, while a game wants them, everyone's
+//! body joints) into `Shared::latest`, and (if the camera
 //! layer is on) copies the pixels for the renderer. The render loop never waits
 //! on any of this: it only reads the newest snapshot.
 
@@ -31,6 +32,14 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 use objc2_vision::{
+    VNDetectHumanBodyPoseRequest, VNHumanBodyPoseObservationJointName,
+    VNHumanBodyPoseObservationJointNameLeftAnkle, VNHumanBodyPoseObservationJointNameLeftElbow,
+    VNHumanBodyPoseObservationJointNameLeftHip, VNHumanBodyPoseObservationJointNameLeftKnee,
+    VNHumanBodyPoseObservationJointNameLeftShoulder, VNHumanBodyPoseObservationJointNameLeftWrist,
+    VNHumanBodyPoseObservationJointNameNeck, VNHumanBodyPoseObservationJointNameNose,
+    VNHumanBodyPoseObservationJointNameRightAnkle, VNHumanBodyPoseObservationJointNameRightElbow,
+    VNHumanBodyPoseObservationJointNameRightHip, VNHumanBodyPoseObservationJointNameRightKnee,
+    VNHumanBodyPoseObservationJointNameRightShoulder, VNHumanBodyPoseObservationJointNameRightWrist,
     VNDetectHumanHandPoseRequest, VNHumanHandPoseObservationJointName,
     VNHumanHandPoseObservationJointNameIndexTip, VNHumanHandPoseObservationJointNameLittleTip,
     VNHumanHandPoseObservationJointNameMiddleMCP, VNHumanHandPoseObservationJointNameMiddleTip,
@@ -46,6 +55,15 @@ pub const MIN_CONFIDENCE: f32 = 0.3;
 
 /// Index into `Hand::tips`.
 pub const INDEX_TIP: usize = 1;
+
+/// Body joints below this confidence are dropped. Vision is less sure of
+/// body joints than of fingertips, so this is a little lower.
+pub const MIN_BODY_CONFIDENCE: f32 = 0.2;
+
+/// One person's joints, in camera coordinates, in the order of the SDK's
+/// `Joint`: nose, neck, shoulders, elbows, wrists, hips, knees, ankles (each
+/// pair left then right).
+pub type BodyJoints = [Option<Tip>; 14];
 
 /// A fingertip in camera coordinates: 0..1, origin bottom-left, not mirrored.
 #[derive(Clone, Copy, Debug)]
@@ -75,6 +93,8 @@ pub struct Snapshot {
     /// When Vision returned.
     pub t_vision_done: f64,
     pub hands: Vec<Hand>,
+    /// Empty unless `Shared::want_bodies` was set for this frame.
+    pub bodies: Vec<BodyJoints>,
 }
 
 /// One camera frame's pixels, BGRA, for the camera layer.
@@ -92,6 +112,8 @@ pub struct Shared {
     /// Buffers handed back by the renderer so the capture thread can reuse them.
     pub spare: Mutex<Option<Vec<u8>>>,
     pub want_pixels: AtomicBool,
+    /// Run body pose as well as hand pose on each frame.
+    pub want_bodies: AtomicBool,
     pub frames_delivered: AtomicU64,
     pub frames_dropped: AtomicU64,
     pub vision_errors: AtomicU64,
@@ -101,6 +123,9 @@ struct Ivars {
     shared: Arc<Shared>,
     request: Retained<VNDetectHumanHandPoseRequest>,
     requests: Retained<NSArray<VNRequest>>,
+    body_request: Retained<VNDetectHumanBodyPoseRequest>,
+    /// Hand pose and body pose together.
+    with_bodies: Retained<NSArray<VNRequest>>,
     handler: Retained<VNSequenceRequestHandler>,
     seq: Cell<u64>,
 }
@@ -177,11 +202,16 @@ impl FrameDelegate {
         }
         let as_request: &VNRequest = &request;
         let requests = NSArray::from_slice(&[as_request]);
+        let body_request = unsafe { VNDetectHumanBodyPoseRequest::new() };
+        let as_body: &VNRequest = &body_request;
+        let with_bodies = NSArray::from_slice(&[as_request, as_body]);
         let handler = unsafe { VNSequenceRequestHandler::new() };
         let this = Self::alloc().set_ivars(Ivars {
             shared,
             request,
             requests,
+            body_request,
+            with_bodies,
             handler,
             seq: Cell::new(0),
         });
@@ -198,9 +228,12 @@ impl FrameDelegate {
         };
 
         let mut hands = Vec::new();
+        let mut bodies = Vec::new();
+        let want_bodies = iv.shared.want_bodies.load(Ordering::Relaxed);
+        let requests = if want_bodies { &iv.with_bodies } else { &iv.requests };
         let performed = unsafe {
             iv.handler
-                .performRequests_onCVPixelBuffer_error(&iv.requests, &pixels)
+                .performRequests_onCVPixelBuffer_error(requests, &pixels)
         };
         match performed {
             Ok(()) => {
@@ -238,6 +271,9 @@ impl FrameDelegate {
                         });
                     }
                 }
+                if want_bodies {
+                    bodies = read_bodies(&iv.body_request);
+                }
             }
             Err(_) => {
                 iv.shared.vision_errors.fetch_add(1, Ordering::Relaxed);
@@ -253,6 +289,7 @@ impl FrameDelegate {
             t_callback,
             t_vision_done,
             hands,
+            bodies,
         }));
         iv.shared.frames_delivered.fetch_add(1, Ordering::Relaxed);
 
@@ -281,6 +318,48 @@ impl FrameDelegate {
             }
         }
     }
+}
+
+/// Everyone's joints from a body pose request that has just been performed.
+fn read_bodies(request: &VNDetectHumanBodyPoseRequest) -> Vec<BodyJoints> {
+    let Some(results) = (unsafe { request.results() }) else {
+        return Vec::new();
+    };
+    let names: [&VNHumanBodyPoseObservationJointName; 14] = unsafe {
+        [
+            VNHumanBodyPoseObservationJointNameNose,
+            VNHumanBodyPoseObservationJointNameNeck,
+            VNHumanBodyPoseObservationJointNameLeftShoulder,
+            VNHumanBodyPoseObservationJointNameRightShoulder,
+            VNHumanBodyPoseObservationJointNameLeftElbow,
+            VNHumanBodyPoseObservationJointNameRightElbow,
+            VNHumanBodyPoseObservationJointNameLeftWrist,
+            VNHumanBodyPoseObservationJointNameRightWrist,
+            VNHumanBodyPoseObservationJointNameLeftHip,
+            VNHumanBodyPoseObservationJointNameRightHip,
+            VNHumanBodyPoseObservationJointNameLeftKnee,
+            VNHumanBodyPoseObservationJointNameRightKnee,
+            VNHumanBodyPoseObservationJointNameLeftAnkle,
+            VNHumanBodyPoseObservationJointNameRightAnkle,
+        ]
+    };
+    results
+        .iter()
+        .map(|observation| {
+            let mut joints: BodyJoints = [None; 14];
+            for (slot, name) in joints.iter_mut().zip(names) {
+                let Ok(point) = (unsafe { observation.recognizedPointForJointName_error(name) }) else {
+                    continue;
+                };
+                if unsafe { point.confidence() } >= MIN_BODY_CONFIDENCE {
+                    *slot = Some(Tip { x: unsafe { point.x() } as f32, y: unsafe { point.y() } as f32 });
+                }
+            }
+            joints
+        })
+        // Someone with almost nothing visible is not worth a game's attention.
+        .filter(|joints| joints.iter().flatten().count() >= 3)
+        .collect()
 }
 
 /// What the camera offered and what was picked, for the report.
