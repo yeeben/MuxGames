@@ -368,7 +368,16 @@ impl Rng {
 /// The design doc's menu rule: hold a fingertip on a target for 0.8 s to select it.
 pub const DWELL_SECONDS: f32 = 0.8;
 
+/// A button that has gone this long without an update was off screen, so
+/// its next update is the moment it appears.
+const UNSEEN_SECONDS: f64 = 0.25;
+
 /// A large button selected by dwelling. Sizes are in pixels.
+///
+/// A hand that is already on a button when the button appears does not
+/// press it: it has to leave the button and come back. Hands raised for the
+/// framing check, or busy in a round when the results come up, would
+/// otherwise press whatever button turned up under them.
 pub struct DwellButton {
     pub x: f32,
     pub y: f32,
@@ -377,11 +386,19 @@ pub struct DwellButton {
     progress: f32,
     /// The cursor currently on the button, for drawing the ring.
     at: Option<(f32, f32)>,
+    /// When the button was last updated, if it has been.
+    seen: Option<f64>,
+    /// Cursors that were on the button when it appeared and have not left it.
+    waiting: Vec<u32>,
 }
 
 impl DwellButton {
     pub fn new() -> Self {
-        Self { x: 0.0, y: 0.0, w: 0.0, h: 0.0, progress: 0.0, at: None }
+        Self { x: 0.0, y: 0.0, w: 0.0, h: 0.0, progress: 0.0, at: None, seen: None, waiting: Vec::new() }
+    }
+
+    fn holds(&self, c: &Cursor) -> bool {
+        c.x >= self.x && c.x <= self.x + self.w && c.y >= self.y && c.y <= self.y + self.h
     }
 
     pub fn place(&mut self, x: f32, y: f32, w: f32, h: f32) {
@@ -390,10 +407,19 @@ impl DwellButton {
 
     /// Returns true on the frame the dwell completes.
     pub fn update(&mut self, input: &Input) -> bool {
+        let appeared = self.seen.is_none_or(|seen| (input.now - seen).abs() > UNSEEN_SECONDS);
+        self.seen = Some(input.now);
+        if appeared {
+            self.progress = 0.0;
+            self.waiting = input.cursors.iter().filter(|c| self.holds(c)).map(|c| c.id).collect();
+        } else {
+            let on: Vec<u32> = input.cursors.iter().filter(|c| self.holds(c)).map(|c| c.id).collect();
+            self.waiting.retain(|id| on.contains(id));
+        }
         self.at = input
             .cursors
             .iter()
-            .find(|c| c.x >= self.x && c.x <= self.x + self.w && c.y >= self.y && c.y <= self.y + self.h)
+            .find(|c| self.holds(c) && !self.waiting.contains(&c.id))
             .map(|c| (c.x, c.y));
         if self.at.is_some() {
             self.progress += input.dt / DWELL_SECONDS;
@@ -453,4 +479,49 @@ pub fn distance_to_stretch(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let length_squared = dx * dx + dy * dy;
     let k = if length_squared > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length_squared).clamp(0.0, 1.0) } else { 0.0 };
     (p.0 - a.0 - dx * k).hypot(p.1 - a.1 - dy * k)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(now: f64, cursors: &[(u32, f32)]) -> Input {
+        let cursors = cursors.iter().map(|&(id, x)| Cursor { player: 0, id, x, y: 50.0 }).collect();
+        Input { now, dt: 0.02, cursors, ..Default::default() }
+    }
+
+    /// Frames until the button is pressed, if it is within 3 seconds.
+    fn press(button: &mut DwellButton, start: f64, cursors: &[(u32, f32)]) -> Option<usize> {
+        (0..150).find(|&i| button.update(&at(start + i as f64 * 0.02, cursors)))
+    }
+
+    #[test]
+    fn a_hand_resting_on_a_button_presses_it() {
+        let mut button = DwellButton::new();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        button.update(&at(0.0, &[(1, 300.0)]));
+        assert!(press(&mut button, 0.02, &[(1, 50.0)]).is_some_and(|n| (38..=40).contains(&n)));
+    }
+
+    #[test]
+    fn a_hand_already_on_a_button_when_it_appears_must_leave_it_first() {
+        let mut button = DwellButton::new();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        assert_eq!(press(&mut button, 0.0, &[(1, 50.0)]), None);
+        // Another hand that comes onto it still presses it.
+        assert!(press(&mut button, 3.0, &[(1, 50.0), (2, 60.0)]).is_some());
+        // The first hand, once it has left and come back, does too.
+        button.update(&at(6.0, &[(1, 300.0)]));
+        assert!(press(&mut button, 6.02, &[(1, 50.0)]).is_some());
+    }
+
+    #[test]
+    fn a_button_that_was_off_screen_appears_afresh() {
+        let mut button = DwellButton::new();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        button.update(&at(0.0, &[(1, 300.0)]));
+        // Not updated for a while (another screen was showing), then back
+        // with the hand already on it.
+        assert_eq!(press(&mut button, 10.0, &[(1, 50.0)]), None);
+    }
 }

@@ -68,8 +68,10 @@ from the screen.
 
 To choose anything on screen, hold a fingertip on it for 0.8 seconds. In every
 game but Bubble Pop the pointer follows your palm, so there you hold your palm
-on it. The keys
-below do the same without a hand.
+on it. A hand that is already on a button when the button appears does not
+press it: move it off and back. Hands still raised from the framing check, or
+busy in a round when the results come up, would otherwise press whatever
+button turns up under them. The keys below do the same without a hand.
 
 | Key | What it does |
 | --- | --- |
@@ -289,19 +291,27 @@ it onto a mole's face to hit it. Both hands work.
 ## Pose Match
 
 A stick figure appears in a pose, and everyone in front of the camera races
-to copy it with their arms. It is played with the whole upper body, so stand
-back far enough for the camera to see your head, both elbows and both hands.
-The app tracks every body it can see, and everyone in view plays, up to four.
+to copy it. Stand back far enough for the camera to see your head, both
+elbows and both hands, and further still, so it sees your feet, for the poses
+that use your legs. The app tracks every body it can see, and everyone in view
+plays, up to four.
 There is no framing check: the round starts with whoever is in view when the
 3-second count runs out, numbered from the left, and someone who walks in
 later joins.
 
-- A round is 8 poses, picked at random from 11, none twice. Each waits up to
-  15 seconds. It ends sooner once everyone in view has it.
-- Copy the figure like a mirror: its arm on the screen's left is your own
-  left arm, as it looks in the camera picture.
+- There are 19 poses. 13 use only the arms: Arms up, the letters Y, T, L and
+  O, Muscles, Robot, Disco both ways, One out one up, Hands on head, Hands on
+  hips and Penguin. 6 use the legs too: the letter X, Star, Tree, On one leg,
+  Side lunge and Side kick.
+- A round is 8 poses, none twice. If the camera saw everyone's feet for most
+  of the 3-second count, 3 of them use the legs; if not, all 8 are arm poses.
+  The count says which it will be, and a leg pose is marked LEGS TOO. Each
+  pose waits up to 15 seconds. It ends sooner once everyone in view has it.
+- Copy the figure like a mirror: its arm and leg on the screen's left are your
+  own left arm and leg, as they look in the camera picture.
 - A pose counts when both upper arms and both forearms point within 30
-  degrees of the figure's, held for 0.4 seconds. A ring fills round your head
+  degrees of the figure's, and for a leg pose both thighs and both shins too,
+  held for 0.4 seconds. In an arm pose the legs do not matter. A ring fills round your head
   while you hold it, so a pose swept through on the way to another does not
   count.
 - The sooner you get it, the more it is worth: 100 points the moment it
@@ -557,7 +567,10 @@ been played by a person yet. In particular:
   30 degrees is too strict or too loose, whether 0.4 seconds of holding is
   right, or whether a pose such as Hands on head reads well when the hands
   hide behind the head. Its skeletons follow the body tracking with no
-  smoothing.
+  smoothing. The leg poses are the least sure: a laptop camera has to be a
+  long way off to see a person's feet, the angles of a thigh lifted towards
+  the camera are hard to read in a flat picture, and Tree and On one leg ask
+  you to balance for 0.4 seconds.
 
 ## Where it differs from the design document
 

@@ -161,15 +161,25 @@ struct PopBot {
     x: f32,
     y: f32,
     gesture: Gesture,
+    /// The button it is heading for, and frames since it appeared.
+    on_button: (Option<(f32, f32)>, u32),
 }
 
 impl PopBot {
     fn step(&mut self, game: &BubblePop, wanted: Mode) {
         if let Some((x, y)) = game.button(wanted) {
             // The index fingertip, 70 px above the palm, rests on the button.
-            (self.x, self.y, self.gesture) = (x + 150.0, y + 104.0, Gesture::None);
+            // For the first few frames the hand is above it, on its way:
+            // a hand that is on a button as it appears does not press it.
+            if self.on_button.0 != Some((x, y)) {
+                self.on_button = (Some((x, y)), 0);
+            }
+            let lift = if self.on_button.1 < 5 { 260.0 } else { 0.0 };
+            (self.x, self.y, self.gesture) = (x + 150.0, y + 104.0 - lift, Gesture::None);
+            self.on_button.1 += 1;
             return;
         }
+        self.on_button = (None, 0);
         let nearest = game
             .targets()
             .into_iter()
@@ -314,8 +324,13 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     // Seven games make two pages. Rest a fingertip on NEXT, then pick the
     // first card on the second page by its key.
     let (x, y) = library.next_button().ok_or("The library has only one page for seven games.")?;
-    let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y };
+    // A hand already on a button when it appears does not press it, so the
+    // hand starts over the middle of the screen and moves onto NEXT.
     let mut now = 0.0;
+    let away = Cursor { player: 0, id: 1, x: w / 2.0, y: h / 2.0 };
+    library.update(&frame(now, vec![away], Vec::new()), w, h, &mut Out::default());
+    now += DT as f64;
+    let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y };
     while library.page() == 0 && now < 3.0 {
         let input = frame(now, vec![cursor], Vec::new());
         library.update(&input, w, h, &mut Out::default());
@@ -351,7 +366,7 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
     // Neck to hips: people further back, to fit more of them in.
     let size = if people.len() > 1 { h * 0.16 } else { h * 0.22 };
     let mut game = PoseMatch::new(false, seed);
-    let bodies = |target: Option<[f32; 4]>, pose: usize, into: f32| -> Vec<Body> {
+    let bodies = |target: Option<pose_match::Limbs>, pose: usize, into: f32| -> Vec<Body> {
         people
             .iter()
             .enumerate()
@@ -359,8 +374,8 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
                 let copying = target.filter(|_| (person.ready)(pose).is_some_and(|ready| into >= ready));
                 // A little sway, so the arms are never exactly on the pose.
                 let sway = 6.0 * (into * 2.0 + i as f32).sin();
-                let arms = copying.unwrap_or(AT_REST).map(|a| a + sway);
-                body_in_pose(i as u32 + 1, person.x, h * 0.4, size, arms)
+                let limbs = copying.unwrap_or(AT_REST).map(|a| a + sway);
+                body_in_pose(i as u32 + 1, person.x, h * 0.4, size, limbs)
             })
             .collect()
     };
@@ -389,7 +404,9 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
-        if pose == 1 && !shot && into >= 3.0 {
+        // A picture of the first pose that uses the legs.
+        let legs = game.pose().is_some_and(|p| p.legs.is_some());
+        if legs && !shot && into >= 3.0 && game.pose_number() == pose {
             shot = true;
             rec.shoot(names[1], 0x1B222C, |g| game.render(g, &input))?;
         }
@@ -407,6 +424,9 @@ fn pose_match(rec: &mut Recorder) -> Result<(), String> {
     println!("pose-match");
     let solo = [Poser { x: WIDTH as f32 * 0.4, ready: |pose| (pose != 5).then_some(1.0 + (pose % 3) as f32 * 2.0) }];
     let game = pose_round(rec, 20261225, &solo, ["48-pose-match-start", "49-pose-match", "50-pose-match-results"])?;
+    if !game.uses_legs() {
+        return Err("Pose Match: a person whose feet are in view got no leg poses.".into());
+    }
     let standings = game.standings();
     let Some(&(score, matched, _)) = standings.first() else {
         return Err("Pose Match: the stand-in person never became a player.".into());
@@ -497,7 +517,7 @@ fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
     println!("Bubble Pop");
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
     let mut game = BubblePop::new(false, 20261213);
-    let mut bot = PopBot { x: w / 2.0, y: h / 2.0, gesture: Gesture::None };
+    let mut bot = PopBot { x: w / 2.0, y: h / 2.0, gesture: Gesture::None, on_button: (None, 0) };
     // A grey like the mockup's, standing in for the bright camera picture.
     let backdrop = 0x4A5261;
 

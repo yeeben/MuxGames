@@ -1,13 +1,15 @@
 //! Pose Match: a pose appears, and everyone in view races to copy it.
 //!
 //! The host tracks every body the camera can see. A round is 8 poses, each
-//! shown as a stick figure for up to 15 seconds. Copy it with your arms, like
-//! a mirror, and hold it for a moment: the sooner you get it, the more it is
-//! worth, from 100 points at once down to 10 as the clock runs out. With
-//! several players the first to get each pose earns a bonus.
+//! shown as a stick figure for up to 15 seconds. Copy it like a mirror and
+//! hold it for a moment: the sooner you get it, the more it is worth, from
+//! 100 points at once down to 10 as the clock runs out. With several players
+//! the first to get each pose earns a bonus.
 //!
-//! A pose is four directions: each upper arm and each forearm. A body matches
-//! when all four point within `TOLERANCE` degrees of the pose's.
+//! A pose is a direction for each upper arm and forearm, and for some poses
+//! each thigh and shin too. A body matches when every one of them points
+//! within `TOLERANCE` degrees of the pose's. Poses with legs are only used
+//! when the camera can see everyone's feet.
 
 use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
@@ -29,33 +31,73 @@ pub const LEAST_POINTS: u32 = 10;
 /// For the first to match a pose, when more than one is playing.
 pub const FIRST_BONUS: u32 = 20;
 pub const MOST_PLAYERS: usize = 4;
-const COLORS: [u32; MOST_PLAYERS] = [0x4D8DFF, 0xFF6FB5, 0x4ADE80, 0xFFB020];
+const COLORS: [u32; MOST_PLAYERS] = [0x4D8DFF, 0xFF6FB5, 0xB18CFF, 0xFFB020];
 /// A player not seen for this long is not waited for.
 const AWAY: f32 = 1.0;
-/// Arms hanging down at the sides: how people stand between poses.
-pub const AT_REST: [f32; 4] = [265.0, 270.0, 275.0, 270.0];
+/// A whole pose as eight directions in degrees on screen, 0 pointing right
+/// and 90 up: the upper arm and forearm on the screen's left, the upper arm
+/// and forearm on the screen's right, then the thigh and shin on the
+/// screen's left and on the screen's right. In the mirrored picture the
+/// limbs on the screen's left are the player's own left arm and leg.
+pub type Limbs = [f32; 8];
 
-/// A pose to copy. `arms` are directions in degrees on screen, 0 pointing
-/// right and 90 up: the upper arm and forearm on the screen's left, then the
-/// upper arm and forearm on the screen's right. In the mirrored picture the
-/// arm on the screen's left is the player's own left arm.
+/// Legs straight down, a little apart.
+pub const LEGS_AT_REST: [f32; 4] = [268.0, 268.0, 272.0, 272.0];
+/// Standing with arms and legs straight down: how people stand between poses.
+pub const AT_REST: Limbs = [265.0, 270.0, 275.0, 270.0, 268.0, 268.0, 272.0, 272.0];
+/// How many of a round's poses use the legs, when everyone's feet are in view.
+pub const LEG_POSES_PER_ROUND: usize = 3;
+
+/// A pose to copy: four arm directions, and four leg directions for a pose
+/// that uses the legs. In a pose without them the legs do not matter.
 pub struct Pose {
     pub name: &'static str,
     pub arms: [f32; 4],
+    pub legs: Option<[f32; 4]>,
 }
 
-pub const POSES: [Pose; 11] = [
-    Pose { name: "ARMS UP", arms: [95.0, 95.0, 85.0, 85.0] },
-    Pose { name: "LETTER Y", arms: [135.0, 135.0, 45.0, 45.0] },
-    Pose { name: "LETTER T", arms: [180.0, 180.0, 0.0, 0.0] },
-    Pose { name: "MUSCLES", arms: [180.0, 90.0, 0.0, 90.0] },
-    Pose { name: "ROBOT", arms: [180.0, 270.0, 0.0, 270.0] },
-    Pose { name: "DISCO", arms: [225.0, 225.0, 45.0, 45.0] },
-    Pose { name: "DISCO, OTHER WAY", arms: [135.0, 135.0, 315.0, 315.0] },
-    Pose { name: "ONE UP, ONE OUT", arms: [90.0, 90.0, 0.0, 0.0] },
-    Pose { name: "ONE OUT, ONE UP", arms: [180.0, 180.0, 90.0, 90.0] },
-    Pose { name: "HANDS ON HEAD", arms: [150.0, 24.0, 30.0, 156.0] },
-    Pose { name: "PENGUIN", arms: [225.0, 225.0, 315.0, 315.0] },
+impl Pose {
+    /// All eight directions, with the legs at rest if the pose leaves them be.
+    pub fn limbs(&self) -> Limbs {
+        let legs = self.legs.unwrap_or(LEGS_AT_REST);
+        [self.arms[0], self.arms[1], self.arms[2], self.arms[3], legs[0], legs[1], legs[2], legs[3]]
+    }
+}
+
+const fn arms(name: &'static str, arms: [f32; 4]) -> Pose {
+    Pose { name, arms, legs: None }
+}
+
+const fn body(name: &'static str, arms: [f32; 4], legs: [f32; 4]) -> Pose {
+    Pose { name, arms, legs: Some(legs) }
+}
+
+pub const POSES: [Pose; 19] = [
+    arms("ARMS UP", [95.0, 95.0, 85.0, 85.0]),
+    arms("LETTER Y", [135.0, 135.0, 45.0, 45.0]),
+    arms("LETTER T", [180.0, 180.0, 0.0, 0.0]),
+    arms("LETTER L", [90.0, 90.0, 0.0, 0.0]),
+    // Hands meeting over the head.
+    arms("LETTER O", [110.0, 20.0, 70.0, 160.0]),
+    arms("MUSCLES", [180.0, 90.0, 0.0, 90.0]),
+    arms("ROBOT", [180.0, 270.0, 0.0, 270.0]),
+    arms("DISCO", [225.0, 225.0, 45.0, 45.0]),
+    arms("DISCO, OTHER WAY", [135.0, 135.0, 315.0, 315.0]),
+    arms("ONE OUT, ONE UP", [180.0, 180.0, 90.0, 90.0]),
+    arms("HANDS ON HEAD", [150.0, 24.0, 30.0, 156.0]),
+    arms("HANDS ON HIPS", [225.0, 300.0, 315.0, 240.0]),
+    arms("PENGUIN", [225.0, 225.0, 315.0, 315.0]),
+    // Arms up like a Y, feet wide apart.
+    body("LETTER X", [135.0, 135.0, 45.0, 45.0], [235.0, 235.0, 305.0, 305.0]),
+    body("STAR", [180.0, 180.0, 0.0, 0.0], [235.0, 235.0, 305.0, 305.0]),
+    // Hands together over the head, one foot against the other knee.
+    body("TREE", [105.0, 60.0, 75.0, 120.0], [268.0, 268.0, 330.0, 200.0]),
+    // Arms up, one knee lifted out to the side.
+    body("ON ONE LEG", [95.0, 95.0, 85.0, 85.0], [268.0, 268.0, 340.0, 270.0]),
+    // Arms out, a deep step to one side.
+    body("SIDE LUNGE", [180.0, 180.0, 0.0, 0.0], [210.0, 270.0, 300.0, 300.0]),
+    // Fists up, one leg kicked straight out.
+    body("SIDE KICK", [225.0, 100.0, 315.0, 80.0], [268.0, 268.0, 350.0, 350.0]),
 ];
 
 /// The direction from one point on screen to another, in degrees: 0 is
@@ -81,9 +123,28 @@ pub fn arms_of(body: &Body) -> Option<[f32; 4]> {
     Some([direction(l.0, l.1), direction(l.1, l.2), direction(r.0, r.1), direction(r.1, r.2)])
 }
 
-/// How far arms are from a pose: the worst of the four segments, in degrees.
-pub fn miss(arms: [f32; 4], pose: [f32; 4]) -> f32 {
-    (0..4).map(|i| gap(arms[i], pose[i])).fold(0.0, f32::max)
+/// A body's four leg directions, the leg on the screen's left first, if
+/// both hips, knees and ankles can be seen.
+pub fn legs_of(body: &Body) -> Option<[f32; 4]> {
+    let leg = |h: Joint, k: Joint, a: Joint| Some((body.joint(h)?, body.joint(k)?, body.joint(a)?));
+    let a = leg(Joint::LeftHip, Joint::LeftKnee, Joint::LeftAnkle)?;
+    let b = leg(Joint::RightHip, Joint::RightKnee, Joint::RightAnkle)?;
+    let (l, r) = if a.0.0 <= b.0.0 { (a, b) } else { (b, a) };
+    Some([direction(l.0, l.1), direction(l.1, l.2), direction(r.0, r.1), direction(r.1, r.2)])
+}
+
+/// How far directions are from a pose's: the worst of them, in degrees.
+pub fn miss(limbs: &[f32], pose: &[f32]) -> f32 {
+    limbs.iter().zip(pose).map(|(&a, &b)| gap(a, b)).fold(0.0, f32::max)
+}
+
+/// How far a body is from a pose, if the camera can see the limbs it uses.
+pub fn body_miss(body: &Body, pose: &Pose) -> Option<f32> {
+    let off = miss(&arms_of(body)?, &pose.arms);
+    match pose.legs {
+        Some(legs) => Some(off.max(miss(&legs_of(body)?, &legs))),
+        None => Some(off),
+    }
 }
 
 /// Points for matching a pose `elapsed` seconds after it appeared.
@@ -92,9 +153,10 @@ pub fn points_at(elapsed: f32) -> u32 {
     (LEAST_POINTS as f32 + (MOST_POINTS - LEAST_POINTS) as f32 * left).round() as u32
 }
 
-/// A body standing with its arms in `arms`, its neck at (`x`, `y`) and
-/// `size` pixels from neck to hips: for tests and the scripted checks.
-pub fn body_in_pose(id: u32, x: f32, y: f32, size: f32, arms: [f32; 4]) -> Body {
+/// A body standing in `limbs`, its neck at (`x`, `y`) and `size` pixels from
+/// neck to hips: for tests and the scripted checks.
+pub fn body_in_pose(id: u32, x: f32, y: f32, size: f32, limbs: Limbs) -> Body {
+    let arms = &limbs[..4];
     let mut body = Body { id, joints: [None; Joint::COUNT] };
     let toward = |from: (f32, f32), degrees: f32, length: f32| {
         let a = degrees.to_radians();
@@ -112,12 +174,15 @@ pub fn body_in_pose(id: u32, x: f32, y: f32, size: f32, arms: [f32; 4]) -> Body 
     set(Joint::RightElbow, right_elbow);
     set(Joint::LeftWrist, toward(left_elbow, arms[1], size * 0.5));
     set(Joint::RightWrist, toward(right_elbow, arms[3], size * 0.5));
-    set(Joint::LeftHip, (x - size * 0.28, y + size));
-    set(Joint::RightHip, (x + size * 0.28, y + size));
-    set(Joint::LeftKnee, (x - size * 0.3, y + size * 1.55));
-    set(Joint::RightKnee, (x + size * 0.3, y + size * 1.55));
-    set(Joint::LeftAnkle, (x - size * 0.32, y + size * 2.1));
-    set(Joint::RightAnkle, (x + size * 0.32, y + size * 2.1));
+    let (left_hip, right_hip) = ((x - size * 0.28, y + size), (x + size * 0.28, y + size));
+    let left_knee = toward(left_hip, limbs[4], size * 0.55);
+    let right_knee = toward(right_hip, limbs[6], size * 0.55);
+    set(Joint::LeftHip, left_hip);
+    set(Joint::RightHip, right_hip);
+    set(Joint::LeftKnee, left_knee);
+    set(Joint::RightKnee, right_knee);
+    set(Joint::LeftAnkle, toward(left_knee, limbs[5], size * 0.55));
+    set(Joint::RightAnkle, toward(right_knee, limbs[7], size * 0.55));
     body
 }
 
@@ -166,9 +231,16 @@ pub struct PoseMatch {
     shell: Shell,
     rng: Rng,
     stage: Stage,
-    /// The round's poses, as indexes into `POSES`, and which one is up.
+    /// The round's poses, as indexes into `POSES`, and which one is up. They
+    /// are picked when the countdown ends.
     order: Vec<usize>,
     index: usize,
+    /// During the countdown: frames looked at, and frames in which every
+    /// player's feet could be seen.
+    frames: u32,
+    feet_frames: u32,
+    /// Whether this round has poses that use the legs.
+    legs: bool,
     players: Vec<Player>,
     popups: Popups,
     /// 1 just after a pose appears, fading to 0.
@@ -184,6 +256,9 @@ impl PoseMatch {
             stage: Stage::Countdown(COUNTDOWN),
             order: Vec::new(),
             index: 0,
+            frames: 0,
+            feet_frames: 0,
+            legs: false,
             players: Vec::new(),
             popups: Popups::default(),
             flash: 0.0,
@@ -191,25 +266,50 @@ impl PoseMatch {
     }
 
     fn begin(&mut self) {
-        // Every pose at most once, in a random order.
-        let mut all: Vec<usize> = (0..POSES.len()).collect();
         self.order.clear();
-        while self.order.len() < ROUND_POSES && !all.is_empty() {
-            let pick = self.rng.below(all.len());
-            self.order.push(all.swap_remove(pick));
-        }
+        (self.frames, self.feet_frames, self.legs) = (0, 0, false);
         self.index = 0;
         self.stage = Stage::Countdown(COUNTDOWN);
         self.players.clear();
         self.popups.clear();
     }
 
+    /// Picks the round's poses, each at most once: with the legs in view,
+    /// `LEG_POSES_PER_ROUND` that use them and the rest arms only.
+    fn pick_poses(&mut self) {
+        let (mut legs, mut arms): (Vec<usize>, Vec<usize>) = (0..POSES.len()).partition(|&i| POSES[i].legs.is_some());
+        let leg_count = if self.legs { LEG_POSES_PER_ROUND.min(legs.len()) } else { 0 };
+        let mut chosen = Vec::new();
+        for (from, count) in [(&mut legs, leg_count), (&mut arms, ROUND_POSES - leg_count)] {
+            for _ in 0..count.min(from.len()) {
+                let pick = self.rng.below(from.len());
+                chosen.push(from.swap_remove(pick));
+            }
+        }
+        // Shuffled, so the leg poses come anywhere in the round.
+        self.order.clear();
+        while !chosen.is_empty() {
+            let pick = self.rng.below(chosen.len());
+            self.order.push(chosen.swap_remove(pick));
+        }
+    }
+
+    /// The pose that is up, once the countdown is over.
+    pub fn pose(&self) -> Option<&'static Pose> {
+        self.order.get(self.index).map(|&i| &POSES[i])
+    }
+
     /// For the test bot: the pose to copy, while one is up.
-    pub fn target(&self) -> Option<[f32; 4]> {
+    pub fn target(&self) -> Option<Limbs> {
         match self.stage {
-            Stage::Posing(_) if self.shell.playing() => Some(POSES[self.order[self.index]].arms),
+            Stage::Posing(_) if self.shell.playing() => self.pose().map(Pose::limbs),
             _ => None,
         }
+    }
+
+    /// For the test bot: whether this round has poses that use the legs.
+    pub fn uses_legs(&self) -> bool {
+        self.legs
     }
 
     /// For the test bot: the centre of the button that starts a round, if one is showing.
@@ -319,6 +419,9 @@ impl Game for PoseMatch {
 
         match self.stage {
             Stage::Countdown(left) => {
+                let in_view: Vec<&Body> = seen.iter().flatten().copied().collect();
+                self.frames += 1;
+                self.feet_frames += (!in_view.is_empty() && in_view.iter().all(|b| legs_of(b).is_some())) as u32;
                 let left_now = left - dt;
                 if left_now.ceil() < left.ceil() && left_now > 0.0 {
                     out.play(ui::sfx_tick());
@@ -330,19 +433,21 @@ impl Game for PoseMatch {
                 // Number the players from the left, as they stand now.
                 self.players.sort_by(|a, b| a.x.total_cmp(&b.x));
                 self.players.iter_mut().enumerate().for_each(|(i, p)| p.number = i + 1);
+                // Leg poses if everyone's feet were in view for most of the count.
+                self.legs = self.feet_frames * 2 > self.frames;
+                self.pick_poses();
                 self.next_pose(out);
             }
             Stage::Posing(elapsed) => {
                 let elapsed = elapsed + dt;
-                let pose = POSES[self.order[self.index]].arms;
+                let pose = self.pose().expect("a pose is up");
                 let several = self.players.len() >= 2;
                 let mut anyone_matched = self.players.iter().any(|p| p.matched.is_some());
                 for (player, body) in self.players.iter_mut().zip(&seen) {
                     if player.matched.is_some() {
                         continue;
                     }
-                    let arms = body.and_then(arms_of);
-                    let off = arms.map(|arms| miss(arms, pose));
+                    let off = body.and_then(|body| body_miss(body, pose));
                     player.close = off.map_or(0.0, |off| (1.0 - off / 120.0).clamp(0.0, 1.0));
                     // A frame where the pose slips only takes back some of the hold.
                     if off.is_some_and(|off| off <= TOLERANCE) {
@@ -412,6 +517,10 @@ impl Game for PoseMatch {
                     n => (format!("{n} PEOPLE IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4."), GREEN),
                 };
                 g.text_centered(w / 2.0, 506.0 * u + 46.0 * u, 2.4 * u, &people.0, rgb(people.1, 1.0));
+                if !input.bodies.is_empty() {
+                    let (text, color) = feet_line(&input.bodies);
+                    g.text_centered(w / 2.0, 506.0 * u + 78.0 * u, 2.0 * u, text, rgb(color, 1.0));
+                }
             }
             Phase::Playing => self.render_round(g, input),
             Phase::Over { .. } => {
@@ -465,7 +574,7 @@ impl Game for PoseMatch {
 impl PoseMatch {
     fn render_round(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (g.w, g.h, g.unit());
-        let pose = POSES[self.order[self.index]].arms;
+        let pose = self.pose();
         let posing = matches!(self.stage, Stage::Posing(_));
 
         // Everyone's skeleton, over the camera picture: green once they have
@@ -495,7 +604,7 @@ impl PoseMatch {
         }
 
         // The pose to copy, top right.
-        let (card_w, card_h) = (330.0 * u, 420.0 * u);
+        let (card_w, card_h) = (330.0 * u, 440.0 * u);
         let (card_x, card_y) = (w - card_w - 28.0 * u, 24.0 * u);
         g.rrect(card_x, card_y, card_w, card_h, 24.0 * u, rgb(PANEL, 0.85));
         let cx = card_x + card_w / 2.0;
@@ -503,15 +612,25 @@ impl PoseMatch {
             Stage::Countdown(left) => {
                 g.text_centered(cx, card_y + 40.0 * u, 3.0 * u, "GET READY", rgb(MUTED, 1.0));
                 g.text_centered(cx, card_y + 120.0 * u, 20.0 * u, &format!("{}", left.ceil() as u32), rgb(PAPER, 1.0));
-                g.text_centered(cx, card_y + 300.0 * u, 2.0 * u, "COPY EACH POSE", rgb(MUTED, 1.0));
-                g.text_centered(cx, card_y + 330.0 * u, 2.0 * u, "LIKE A MIRROR", rgb(MUTED, 1.0));
+                g.text_centered(cx, card_y + 290.0 * u, 2.0 * u, "COPY EACH POSE", rgb(MUTED, 1.0));
+                g.text_centered(cx, card_y + 320.0 * u, 2.0 * u, "LIKE A MIRROR", rgb(MUTED, 1.0));
+                let (text, color) = feet_line(&input.bodies);
+                let short = if color == GREEN { "LEG POSES ON" } else { "FEET NOT IN VIEW:" };
+                g.text_centered(cx, card_y + 366.0 * u, 2.0 * u, short, rgb(color, 1.0));
+                if color != GREEN {
+                    g.text_centered(cx, card_y + 392.0 * u, 2.0 * u, "ARMS ONLY", rgb(color, 1.0));
+                }
+                let _ = text;
             }
             Stage::Posing(_) | Stage::Reveal(..) => {
-                let name = POSES[self.order[self.index]].name;
-                let size = (3.0 * u).min(300.0 * u / Shapes::text_width(1.0, name).max(1.0));
-                g.text_centered(cx, card_y + 22.0 * u, size, name, rgb(PAPER, 1.0));
+                let pose = pose.expect("a pose is up");
+                let size = (3.0 * u).min(300.0 * u / Shapes::text_width(1.0, pose.name).max(1.0));
+                g.text_centered(cx, card_y + 22.0 * u, size, pose.name, rgb(PAPER, 1.0));
+                if pose.legs.is_some() {
+                    g.text_centered(cx, card_y + 58.0 * u, 2.0 * u, "LEGS TOO", rgb(AMBER, 1.0));
+                }
                 let pop = 1.0 + 0.15 * self.flash;
-                draw_figure(g, cx, card_y + 172.0 * u, 88.0 * u * pop, pose, rgb(PAPER, 1.0), 11.0 * u);
+                draw_figure(g, cx, card_y + 172.0 * u, 80.0 * u * pop, pose, rgb(PAPER, 1.0), 10.0 * u);
                 let line = match self.stage {
                     Stage::Posing(_) => (format!("WORTH {}", points_at(elapsed_of(self.stage))), AMBER),
                     Stage::Reveal(_, true) => ("EVERYONE GOT IT".to_string(), GREEN),
@@ -528,7 +647,9 @@ impl PoseMatch {
             Stage::Reveal(..) => 0.0,
         };
         ui::timer_bar(g, left, POSE_SECONDS);
-        g.text_centered(w / 2.0, 126.0 * u, 2.4 * u, &format!("POSE {} OF {}", self.index + 1, self.order.len()), rgb(MUTED, 1.0));
+        if !self.order.is_empty() {
+            g.text_centered(w / 2.0, 126.0 * u, 2.4 * u, &format!("POSE {} OF {}", self.index + 1, self.order.len()), rgb(MUTED, 1.0));
+        }
 
         // Scores, top left.
         if self.players.len() <= 1 {
@@ -552,10 +673,13 @@ impl PoseMatch {
         }
         self.popups.draw(g);
 
+        let feet_hidden = pose.is_some_and(|p| p.legs.is_some()) && input.bodies.iter().any(|b| legs_of(b).is_none());
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD, ARMS AND HANDS", AMBER))
+        } else if posing && feet_hidden {
+            Some(("THIS POSE USES YOUR LEGS: STAND BACK SO YOUR FEET ARE IN VIEW", AMBER))
         } else if self.index == 0 && posing && self.players.iter().all(|p| p.matched.is_none()) {
-            Some(("COPY THE FIGURE WITH YOUR ARMS, LIKE A MIRROR, AND HOLD IT", MUTED))
+            Some(("COPY THE FIGURE LIKE A MIRROR, AND HOLD IT", MUTED))
         } else {
             None
         };
@@ -587,6 +711,16 @@ fn summary(player: &Player) -> String {
         n => format!("   {n} TIMES FIRST"),
     };
     format!("{matched} OF {ROUND_POSES} POSES{fastest}{firsts}")
+}
+
+/// Whether the camera can see the feet of everyone in view, which decides
+/// whether a round has leg poses.
+fn feet_line(bodies: &[Body]) -> (&'static str, u32) {
+    if !bodies.is_empty() && bodies.iter().all(|b| legs_of(b).is_some()) {
+        ("FEET IN VIEW: THERE WILL BE LEG POSES TOO.", GREEN)
+    } else {
+        ("FEET NOT IN VIEW: ARM POSES ONLY. STAND FURTHER BACK FOR LEG POSES.", AMBER)
+    }
 }
 
 fn shoulder_width(body: &Body) -> Option<f32> {
@@ -629,30 +763,45 @@ fn draw_skeleton(g: &mut Shapes, body: &Body, color: u32, alpha: f32, u: f32) {
     }
 }
 
-/// A stick figure with its arms in `arms`, its neck at (`x`, `y`), `size`
-/// from neck to hips.
-fn draw_figure(g: &mut Shapes, x: f32, y: f32, size: f32, arms: [f32; 4], color: [f32; 4], width: f32) {
+/// A stick figure in `pose`, its neck at (`x`, `y`), `size` from neck to
+/// hips. In a pose that leaves the legs be, they stand a little apart.
+fn draw_figure(g: &mut Shapes, x: f32, y: f32, size: f32, pose: &Pose, color: [f32; 4], width: f32) {
     let toward = |from: (f32, f32), degrees: f32, length: f32| {
         let a = degrees.to_radians();
         (from.0 + a.cos() * length, from.1 - a.sin() * length)
     };
     let (left, right) = ((x - size * 0.4, y), (x + size * 0.4, y));
-    let hips = y + size;
-    // Head, body and legs.
+    let hips = ((x - size * 0.16, y + size), (x + size * 0.16, y + size));
+    // Head, shoulders, body and hips.
     g.circle(x, y - size * 0.42, size * 0.27, color);
     g.line(left.0, left.1, right.0, right.1, width, color);
-    g.line(x, y, x, hips, width, color);
-    g.line(x, hips, x - size * 0.32, hips + size * 0.9, width, color);
-    g.line(x, hips, x + size * 0.32, hips + size * 0.9, width, color);
-    // The arms that make the pose.
-    for (shoulder, upper, fore) in [(left, arms[0], arms[1]), (right, arms[2], arms[3])] {
-        let elbow = toward(shoulder, upper, size * 0.55);
-        let wrist = toward(elbow, fore, size * 0.5);
-        g.line(shoulder.0, shoulder.1, elbow.0, elbow.1, width, color);
-        g.line(elbow.0, elbow.1, wrist.0, wrist.1, width, color);
-        g.circle(wrist.0, wrist.1, width * 0.9, color);
-        g.circle(elbow.0, elbow.1, width * 0.5, color);
+    g.line(x, y, x, y + size, width, color);
+    g.line(hips.0.0, hips.0.1, hips.1.0, hips.1.1, width, color);
+    let legs = pose.legs.unwrap_or([258.0, 262.0, 282.0, 278.0]);
+    let limbs = [
+        (left, pose.arms[0], pose.arms[1], 0.55, 0.5),
+        (right, pose.arms[2], pose.arms[3], 0.55, 0.5),
+        (hips.0, legs[0], legs[1], 0.5, 0.5),
+        (hips.1, legs[2], legs[3], 0.5, 0.5),
+    ];
+    for (i, (start, first, second, a, b)) in limbs.into_iter().enumerate() {
+        let joint = toward(start, first, size * a);
+        let end = toward(joint, second, size * b);
+        g.line(start.0, start.1, joint.0, joint.1, width, color);
+        g.line(joint.0, joint.1, end.0, end.1, width, color);
+        g.circle(joint.0, joint.1, width * 0.5, color);
+        // Hands are round; feet flat.
+        if i < 2 {
+            g.circle(end.0, end.1, width * 0.9, color);
+        } else {
+            g.circle(end.0, end.1, width * 0.6, color);
+        }
     }
+}
+
+/// The pose with this name.
+fn pose_named(name: &str) -> &'static Pose {
+    POSES.iter().find(|p| p.name == name).expect("a pose by that name")
 }
 
 /// A tick mark centred on (`x`, `y`).
@@ -665,9 +814,9 @@ fn draw_tick(g: &mut Shapes, x: f32, y: f32, size: f32) {
 
 /// The picture on this game's library card: three figures in three poses.
 pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let figures = [(-105.0, POSES[0].arms, COLORS[0]), (0.0, POSES[3].arms, COLORS[1]), (105.0, POSES[5].arms, COLORS[2])];
-    for (dx, arms, color) in figures {
-        draw_figure(g, cx + dx * u, cy - 14.0 * u, 30.0 * u, arms, rgb(color, 1.0), 5.0 * u);
+    let figures = [(-105.0, "ARMS UP", COLORS[0]), (0.0, "STAR", COLORS[1]), (105.0, "TREE", COLORS[2])];
+    for (dx, name, color) in figures {
+        draw_figure(g, cx + dx * u, cy - 22.0 * u, 26.0 * u, pose_named(name), rgb(color, 1.0), 5.0 * u);
     }
 }
 
@@ -725,31 +874,56 @@ mod tests {
     #[test]
     fn a_body_built_in_a_pose_reads_back_as_that_pose() {
         for pose in &POSES {
-            let body = body_in_pose(1, 700.0, 400.0, 160.0, pose.arms);
-            let arms = arms_of(&body).unwrap();
-            assert!(miss(arms, pose.arms) < 0.5, "{}", pose.name);
+            let body = body_in_pose(1, 700.0, 400.0, 160.0, pose.limbs());
+            assert!(body_miss(&body, pose).unwrap() < 0.5, "{}", pose.name);
         }
+    }
+
+    /// A body with no hips, knees or ankles: the camera sees only the top half.
+    fn top_half(mut body: Body) -> Body {
+        for joint in [Joint::LeftHip, Joint::RightHip, Joint::LeftKnee, Joint::RightKnee, Joint::LeftAnkle, Joint::RightAnkle] {
+            body.joints[joint as usize] = None;
+        }
+        body
+    }
+
+    #[test]
+    fn a_leg_pose_needs_the_legs_and_an_arm_pose_does_not() {
+        let star = pose_named("STAR");
+        let body = body_in_pose(1, 700.0, 400.0, 160.0, star.limbs());
+        assert_eq!(body_miss(&top_half(body.clone()), star), None);
+        // Arms right but legs together: not a star.
+        let mut limbs = star.limbs();
+        limbs[4..].copy_from_slice(&LEGS_AT_REST);
+        assert!(body_miss(&body_in_pose(1, 700.0, 400.0, 160.0, limbs), star).unwrap() > TOLERANCE);
+        // The letter T, whatever the legs are doing or whether they can be seen.
+        let t = pose_named("LETTER T");
+        assert!(body_miss(&body, t).unwrap() < 0.5);
+        assert!(body_miss(&top_half(body_in_pose(1, 700.0, 400.0, 160.0, t.limbs())), t).unwrap() < 0.5);
     }
 
     #[test]
     fn no_pose_is_matched_by_standing_with_arms_down_or_by_another_pose() {
         for pose in &POSES {
-            assert!(miss(AT_REST, pose.arms) > TOLERANCE, "{} is matched by arms at rest", pose.name);
+            assert!(miss(&AT_REST, &pose.limbs()) > TOLERANCE, "{} is matched by standing at rest", pose.name);
             for other in POSES.iter().filter(|other| other.name != pose.name) {
-                assert!(miss(other.arms, pose.arms) > TOLERANCE, "{} matches {}", other.name, pose.name);
+                assert!(miss(&other.limbs(), &pose.limbs()) > TOLERANCE, "{} matches {}", other.name, pose.name);
             }
         }
     }
 
     #[test]
     fn which_arm_is_which_goes_by_the_screen_not_by_name() {
-        let pose = POSES.iter().find(|p| p.name == "ONE UP, ONE OUT").unwrap();
-        let mut body = body_in_pose(1, 700.0, 400.0, 160.0, pose.arms);
+        let pose = pose_named("TREE");
+        let mut body = body_in_pose(1, 700.0, 400.0, 160.0, pose.limbs());
         // Swap Vision's left and right names: the arms are still where they are.
         body.joints.swap(Joint::LeftShoulder as usize, Joint::RightShoulder as usize);
         body.joints.swap(Joint::LeftElbow as usize, Joint::RightElbow as usize);
         body.joints.swap(Joint::LeftWrist as usize, Joint::RightWrist as usize);
-        assert!(miss(arms_of(&body).unwrap(), pose.arms) < 0.5);
+        body.joints.swap(Joint::LeftHip as usize, Joint::RightHip as usize);
+        body.joints.swap(Joint::LeftKnee as usize, Joint::RightKnee as usize);
+        body.joints.swap(Joint::LeftAnkle as usize, Joint::RightAnkle as usize);
+        assert!(body_miss(&body, pose).unwrap() < 0.5);
     }
 
     #[test]
@@ -837,6 +1011,25 @@ mod tests {
         game.update(&frame(bodies, false), W, H, &mut Out::default());
         assert_eq!(game.players.len(), 2);
         assert_eq!((game.players[1].body, game.players[1].score), (Some(77), score));
+    }
+
+    #[test]
+    fn leg_poses_come_only_when_everyone_s_feet_are_in_view() {
+        let game = round_with(&[700.0]);
+        assert!(game.uses_legs());
+        let legs = game.order.iter().filter(|&&i| POSES[i].legs.is_some()).count();
+        assert_eq!((game.order.len(), legs), (ROUND_POSES, LEG_POSES_PER_ROUND));
+
+        // Two people, one of whom shows only their top half.
+        let mut game = PoseMatch::new(false, 3);
+        let bodies = || vec![body_in_pose(1, 400.0, 400.0, 160.0, AT_REST), top_half(body_in_pose(2, 1000.0, 400.0, 160.0, AT_REST))];
+        game.update(&frame(bodies(), true), W, H, &mut Out::default());
+        while game.target().is_none() {
+            game.update(&frame(bodies(), false), W, H, &mut Out::default());
+        }
+        assert!(!game.uses_legs());
+        assert_eq!(game.order.len(), ROUND_POSES);
+        assert!(game.order.iter().all(|&i| POSES[i].legs.is_none()));
     }
 
     #[test]
