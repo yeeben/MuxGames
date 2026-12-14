@@ -161,9 +161,9 @@ different when cut, smaller fruit higher. Fruit goes up 3 to 5 at a time at
 first, up to 10 by the end, and every sixth time a burst of 10 to 15 goes up
 one after another. Catch drops the same eleven.
 
-Each hand shows as a closed hand, a white glove, with a glowing trail behind
-it. Its middle is the point that cuts. In a two-player round its outline and
-trail are the player's colour.
+Nothing is drawn over your hand: you see it in the camera picture, and a
+glowing trail follows it as it moves. In a two-player round the trail is the
+player's colour.
 
 The blade follows the middle of your palm, not a fingertip. The camera holds on
 to a palm better when a hand moves fast, at the cost of needing a bigger
@@ -191,7 +191,7 @@ screen to pick the other one.
 
 ![Blade Rush start screen](docs/1-start.png)
 ![Just fruit](docs/41-blade-rush-just-fruit.png)
-![A swipe, with the closed hand and its trail](docs/2-first-slice.png)
+![A swipe and its trail](docs/2-first-slice.png)
 ![A three-fruit combo](docs/4-combo.png)
 ![Every fruit, whole and cut, and the spike ball](docs/60-fruit.png)
 ![Round results](docs/6-results.png)

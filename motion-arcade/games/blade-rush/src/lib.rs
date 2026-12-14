@@ -81,31 +81,6 @@ struct Blade {
     player: usize,
 }
 
-/// A closed hand, a white glove seen from the front, centred on (`x`, `y`),
-/// outlined in `tint`.
-pub fn draw_fist(g: &mut Shapes, x: f32, y: f32, tint: u32) {
-    let u = g.unit();
-    let shape = |g: &mut Shapes, grow: f32, color: [f32; 4]| {
-        // The back of the hand, the four curled fingers along the top, and the cuff.
-        g.rrect(x - 25.0 * u - grow, y - 12.0 * u - grow, 50.0 * u + 2.0 * grow, 40.0 * u + 2.0 * grow, 13.0 * u + grow, color);
-        for i in 0..4 {
-            let fx = x - 25.0 * u + i as f32 * 12.5 * u;
-            g.rrect(fx - grow, y - 27.0 * u - grow, 12.5 * u + 2.0 * grow, 26.0 * u + 2.0 * grow, 6.0 * u + grow, color);
-        }
-        g.ellipse(x - 2.0 * u, y + 6.0 * u, 20.0 * u + grow, 8.0 * u + grow, -0.12, color);
-    };
-    shape(g, 3.5 * u, rgb(tint, 1.0));
-    shape(g, 0.0, rgb(0xF4F7FA, 1.0));
-    // The folds between the fingers, the thumb across them, and a cuff.
-    for i in 1..4 {
-        let fx = x - 25.0 * u + i as f32 * 12.5 * u;
-        g.line(fx, y - 24.0 * u, fx, y - 8.0 * u, 2.0 * u, rgb(0xB8C2CC, 1.0));
-    }
-    g.ellipse(x - 2.0 * u, y + 7.0 * u, 19.5 * u, 7.5 * u, -0.12, rgb(0xA9B4BF, 1.0));
-    g.ellipse(x - 2.0 * u, y + 6.0 * u, 18.0 * u, 6.0 * u, -0.12, rgb(0xF4F7FA, 1.0));
-    g.rrect(x - 19.0 * u, y + 26.0 * u, 38.0 * u, 11.0 * u, 4.0 * u, rgb(tint, 1.0));
-}
-
 #[derive(PartialEq)]
 enum Phase {
     Ready,
@@ -642,12 +617,6 @@ impl BladeRush {
                         g.line(px, py, x, y, width, rgb(color, alpha));
                     }
                 }
-            }
-        }
-        for blade in self.blades.values() {
-            // Only where a hand is right now, not where one was last seen.
-            if let Some(&(_, x, y)) = blade.points.back().filter(|p| now - p.0 < 0.05) {
-                draw_fist(g, x, y, tint(blade));
             }
         }
     }
