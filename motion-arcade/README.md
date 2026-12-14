@@ -157,9 +157,9 @@ it. Both hands work.
 
 There are eleven kinds of fruit: apple, orange, pear, lemon, watermelon,
 banana, strawberry, peach, kiwi, plum and pineapple. Each sounds a little
-different when cut, smaller fruit higher. Fruit goes up 2 to 5 at a time, more
-as the round goes on, and every sixth time a burst of 6 to 8 goes up one after
-another. Catch drops the same eleven.
+different when cut, smaller fruit higher. Fruit goes up 3 to 5 at a time at
+first, up to 10 by the end, and every sixth time a burst of 10 to 15 goes up
+one after another. Catch drops the same eleven.
 
 The blade follows the middle of your palm, not a fingertip. The camera holds on
 to a palm better when a hand moves fast, at the cost of needing a bigger

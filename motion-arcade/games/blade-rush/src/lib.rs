@@ -155,9 +155,9 @@ pub struct BladeRush {
 
 /// What a spike ball costs in a two-player round, where there are no lives.
 const HAZARD_COST: u32 = 30;
-/// Every this many volleys is a burst of at least `BURST` fruit.
+/// Every this many volleys is a burst of between `BURST.0` and `BURST.1` fruit.
 const BURST_EVERY: u32 = 6;
-const BURST: usize = 6;
+const BURST: (usize, usize) = (10, 15);
 
 impl BladeRush {
     /// With `saved` false, scores are kept in memory only.
@@ -296,9 +296,10 @@ impl BladeRush {
             self.volleys += 1;
             // Every sixth volley is a burst of fruit, one after another.
             let burst = self.volleys % BURST_EVERY == 0;
-            let most = if progress < 0.25 { 2 } else if progress < 0.65 { 3 } else { 4 };
-            let count = if burst { BURST + self.rng.below(3) } else { 2 + self.rng.below(most) };
-            let gap = if burst { 0.09 } else { 0.14 };
+            // 3 to 5 at first, up to 10 by the end.
+            let most = if progress < 0.25 { 5 } else if progress < 0.65 { 7 } else { 10 };
+            let count = if burst { self.rng.below(BURST.1 - BURST.0 + 1) + BURST.0 } else { 3 + self.rng.below(most - 2) };
+            let gap = if burst { 0.07 } else { 0.11 };
             for i in 0..count {
                 let kind = Kind::FRUIT[self.rng.below(Kind::FRUIT.len())];
                 self.pending.push((i as f32 * gap, kind));
@@ -307,7 +308,7 @@ impl BladeRush {
                 let wait = self.rng.range(0.0, 0.3);
                 self.pending.push((wait, Kind::Hazard));
             }
-            self.spawn_in = 1.3 - 0.55 * progress + self.rng.range(0.0, 0.3) + if burst { 0.8 } else { 0.0 };
+            self.spawn_in = 1.3 - 0.55 * progress + self.rng.range(0.0, 0.3) + if burst { 1.2 } else { 0.0 };
         }
         let mut ready = Vec::new();
         self.pending.retain_mut(|(wait, kind)| {
