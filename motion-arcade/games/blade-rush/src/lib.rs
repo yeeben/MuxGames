@@ -79,75 +79,31 @@ struct Blade {
     chain_at: (f32, f32),
     /// Whose hand it is.
     player: usize,
-    /// Which way the drawn blade points, in radians; `None` until the hand
-    /// has been seen, when it points straight up.
-    angle: Option<f32>,
 }
 
-/// The drawn blade turns to point the way a hand moves faster than this, in
-/// screen heights a second. Slower, it turns slowly back to point up.
-const POINT_SPEED: f32 = 0.35;
-
-impl Blade {
-    /// Turns the drawn blade towards the way the hand has moved in the last
-    /// moment, or back to upright when it is still.
-    fn turn(&mut self, now: f64, dt: f32, h: f32) {
-        let up = -std::f32::consts::FRAC_PI_2;
-        let Some(&(t, x, y)) = self.points.back().filter(|p| now - p.0 < 0.05) else { return };
-        let angle = self.angle.unwrap_or(up);
-        let (target, rate) = match self.points.iter().find(|p| t - p.0 <= 0.08) {
-            Some(&(t0, x0, y0)) if t > t0 && (x - x0).hypot(y - y0) / ((t - t0) as f32) > POINT_SPEED * h => ((y - y0).atan2(x - x0), 25.0),
-            _ => (up, 4.0),
-        };
-        let turn = (target - angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        self.angle = Some(angle + turn * (1.0 - (-rate * dt).exp()));
-    }
-}
-
-/// A sword with its tip at (`x`, `y`), pointing along `angle`, its guard and
-/// pommel in `tint`.
-pub fn draw_blade(g: &mut Shapes, x: f32, y: f32, angle: f32, tint: u32) {
-    let u = g.unit() * 1.25;
-    let (sin, cos) = angle.sin_cos();
-    // A point along the blade, `along` behind the tip and `side` across it.
-    let at = |along: f32, side: f32| (x - along * cos - side * sin, y - along * sin + side * cos);
-    let (length, half, point) = (74.0 * u, 9.0 * u, 24.0 * u);
-    // The blade, a long bar cut to a point by two clip lines through the tip.
-    let steel = |g: &mut Shapes, grow: f32, color: [f32; 4]| {
-        let (tx, ty) = at(-grow, 0.0);
-        let (hw, pt) = (half + grow, point + grow);
-        for side in [1.0, -1.0] {
-            // The inside of the edge from the tip back to the full width.
-            let (nx, ny) = (-hw, -pt * side);
-            let (wx, wy) = (nx * cos - ny * sin, nx * sin + ny * cos);
-            let n = wx.hypot(wy);
-            g.set_clip(if side > 0.0 { 0 } else { 1 }, tx, ty, wx / n, wy / n);
+/// A closed hand, a white glove seen from the front, centred on (`x`, `y`),
+/// outlined in `tint`.
+pub fn draw_fist(g: &mut Shapes, x: f32, y: f32, tint: u32) {
+    let u = g.unit();
+    let shape = |g: &mut Shapes, grow: f32, color: [f32; 4]| {
+        // The back of the hand, the four curled fingers along the top, and the cuff.
+        g.rrect(x - 25.0 * u - grow, y - 12.0 * u - grow, 50.0 * u + 2.0 * grow, 40.0 * u + 2.0 * grow, 13.0 * u + grow, color);
+        for i in 0..4 {
+            let fx = x - 25.0 * u + i as f32 * 12.5 * u;
+            g.rrect(fx - grow, y - 27.0 * u - grow, 12.5 * u + 2.0 * grow, 26.0 * u + 2.0 * grow, 6.0 * u + grow, color);
         }
-        let (cx, cy) = at(length / 2.0, 0.0);
-        g.bar(cx, cy, length / 2.0 + grow, hw, angle, color);
-        g.clear_clip(0);
-        g.clear_clip(1);
+        g.ellipse(x - 2.0 * u, y + 6.0 * u, 20.0 * u + grow, 8.0 * u + grow, -0.12, color);
     };
-    steel(g, 3.0 * u, rgb(tint, 0.9));
-    steel(g, 0.0, rgb(0xDCE5EE, 1.0));
-    // The light falls on one half; a groove runs down the middle.
-    let (hx, hy) = at(length * 0.55, -half * 0.45);
-    g.bar(hx, hy, length * 0.42, half * 0.4, angle, rgb(0xFFFFFF, 0.55));
-    let (fx, fy) = at(length * 0.6, 0.0);
-    g.bar(fx, fy, length * 0.34, 1.4 * u, angle, rgb(0x8C9AA8, 1.0));
-    // Guard, grip and pommel.
-    let (gx, gy) = at(length + 3.0 * u, 0.0);
-    g.bar(gx, gy, 4.0 * u, 20.0 * u, angle, rgb(tint, 1.0));
-    let (hx, hy) = at(length + 22.0 * u, 0.0);
-    g.bar(hx, hy, 16.0 * u, 5.5 * u, angle, rgb(0x4A3426, 1.0));
-    for k in [0.0, 1.0, 2.0] {
-        let (bx, by) = at(length + 12.0 * u + k * 10.0 * u, 0.0);
-        g.bar(bx, by, 1.5 * u, 5.5 * u, angle, rgb(0x2E2018, 1.0));
+    shape(g, 3.5 * u, rgb(tint, 1.0));
+    shape(g, 0.0, rgb(0xF4F7FA, 1.0));
+    // The folds between the fingers, the thumb across them, and a cuff.
+    for i in 1..4 {
+        let fx = x - 25.0 * u + i as f32 * 12.5 * u;
+        g.line(fx, y - 24.0 * u, fx, y - 8.0 * u, 2.0 * u, rgb(0xB8C2CC, 1.0));
     }
-    let (px, py) = at(length + 42.0 * u, 0.0);
-    g.circle(px, py, 7.0 * u, rgb(tint, 1.0));
-    // A glint at the tip, where it cuts.
-    g.circle(x, y, 3.0 * u, rgb(0xFFFFFF, 1.0));
+    g.ellipse(x - 2.0 * u, y + 7.0 * u, 19.5 * u, 7.5 * u, -0.12, rgb(0xA9B4BF, 1.0));
+    g.ellipse(x - 2.0 * u, y + 6.0 * u, 18.0 * u, 6.0 * u, -0.12, rgb(0xF4F7FA, 1.0));
+    g.rrect(x - 19.0 * u, y + 26.0 * u, 38.0 * u, 11.0 * u, 4.0 * u, rgb(tint, 1.0));
 }
 
 #[derive(PartialEq)]
@@ -593,7 +549,6 @@ impl BladeRush {
             self.end_swipe(id);
         }
         for blade in self.blades.values_mut() {
-            blade.turn(now, dt, h);
             while blade.points.front().is_some_and(|p| now - p.0 > RIBBON_SECONDS) {
                 blade.points.pop_front();
             }
@@ -692,7 +647,7 @@ impl BladeRush {
         for blade in self.blades.values() {
             // Only where a hand is right now, not where one was last seen.
             if let Some(&(_, x, y)) = blade.points.back().filter(|p| now - p.0 < 0.05) {
-                draw_blade(g, x, y, blade.angle.unwrap_or(-std::f32::consts::FRAC_PI_2), tint(blade));
+                draw_fist(g, x, y, tint(blade));
             }
         }
     }
@@ -953,47 +908,6 @@ mod tests {
         assert!(game.in_play() && game.two);
         game.spawn_in = 1000.0;
         game
-    }
-
-    /// One frame, a sixtieth of a second long, with one hand at (`x`, `y`).
-    fn hand_at(game: &mut BladeRush, now: f64, x: f32, y: f32) -> f32 {
-        let cursor = Cursor { player: 0, id: 3, x, y };
-        game.update(&Input { now, dt: 1.0 / 60.0, cursors: vec![cursor], players: 2, ..Default::default() }, W, H, &mut Out::default());
-        game.blades[&3].angle.unwrap()
-    }
-
-    #[test]
-    fn the_drawn_blade_points_the_way_the_hand_moves_and_upright_when_still() {
-        use std::f32::consts::{FRAC_PI_2, PI};
-        let near = |a: f32, b: f32| ((a - b + PI).rem_euclid(2.0 * PI) - PI).abs() < 0.15;
-        let mut game = two_player_round();
-        let (mut now, mut x, mut y) = (1.0, 300.0, 450.0);
-        let mut angle = 0.0;
-        for _ in 0..30 {
-            angle = hand_at(&mut game, now, x, y);
-            now += 1.0 / 60.0;
-        }
-        assert!(near(angle, -FRAC_PI_2), "a still hand holds the blade upright: {angle}");
-        // A fast sweep to the right, then down and to the left.
-        for _ in 0..15 {
-            x += 20.0;
-            angle = hand_at(&mut game, now, x, y);
-            now += 1.0 / 60.0;
-        }
-        assert!(near(angle, 0.0), "pointing right: {angle}");
-        for _ in 0..15 {
-            (x, y) = (x - 14.0, y + 14.0);
-            angle = hand_at(&mut game, now, x, y);
-            now += 1.0 / 60.0;
-        }
-        assert!(near(angle, 0.75 * PI), "pointing down and left: {angle}");
-        // A slow drift does not swing it about; it settles back upright.
-        for _ in 0..90 {
-            x += 1.0;
-            angle = hand_at(&mut game, now, x, y);
-            now += 1.0 / 60.0;
-        }
-        assert!(near(angle, -FRAC_PI_2), "upright again: {angle}");
     }
 
     /// Sweeps `player`'s hand left to right through (`x`, `y`).
