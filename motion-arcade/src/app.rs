@@ -44,7 +44,9 @@ Games are packages: folders ending in .mgame. The app looks inside itself
 ~/Library/Application Support/MotionArcade/games, then in each --games DIR.
 
 Keys
-  1 to 9            pick a game (1 and 2 pick a mode in Bubble Pop)
+  1 to 6            pick a game on the library page showing
+                    (1 and 2 pick a mode in Bubble Pop and Blade Rush)
+  Left and Right    turn the library's pages
   Return or Space   press the main button on screen; skip the framing check
   M                 sound on or off
   P                 swap what the pointer follows: palm or index fingertip
@@ -379,6 +381,9 @@ impl App {
                 }
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => self.confirm = true,
+            // Turn the library's pages.
+            Key::Named(NamedKey::ArrowLeft) => self.typed = Some('<'),
+            Key::Named(NamedKey::ArrowRight) => self.typed = Some('>'),
             Key::Character(c) => match c.as_str() {
                 "[" => self.tracker.lead = (self.tracker.lead - 0.1).max(0.0),
                 "]" => self.tracker.lead = (self.tracker.lead + 0.1).min(1.5),

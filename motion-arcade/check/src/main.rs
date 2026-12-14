@@ -1095,14 +1095,13 @@ fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
     }
 
     // The library with good and bad packages together; picking a bad one explains it.
-    let mut both = Packages::new(vec![folder.to_path_buf(), bad.clone()]);
-    both.list.truncate(9);
+    let both = Packages::new(vec![folder.to_path_buf(), bad.clone()]);
     let mut library = Library::new(entries(&both), false);
     let Some(needs_rebuild) = both.list.iter().position(|package| matches!(package.state, State::RebuildNeeded(_))) else {
         return Err("The package needing a rebuild is missing from the combined library.".into());
     };
     let mut input = frame(0.0, Vec::new(), Vec::new());
-    input.typed = char::from_digit(needs_rebuild as u32 + 1, 10);
+    input.typed = Some(library.turn_to(needs_rebuild));
     if library.update(&input, w, h, &mut Out::default()).is_some() {
         return Err("A package that needs rebuilding could be started.".into());
     }

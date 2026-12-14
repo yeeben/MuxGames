@@ -1,4 +1,6 @@
-//! The first screen: pick a game. One card per game package the app found.
+//! The first screen: pick a game. One card per game package the app found,
+//! six to a page. With more than six there are PREVIOUS and NEXT buttons
+//! under the cards, and the arrow keys turn the pages too.
 
 use arcade_sdk::ui::{self, AMBER, DIM, MUTED, PANEL, PAPER, Scores};
 use arcade_sdk::{DwellButton, Input, Out, Sfx, Shapes, Wave, draw_pointer, rgb};
@@ -20,12 +22,16 @@ pub struct Entry {
     pub problem: Option<(String, String)>,
 }
 
-/// As many cards as fit: three rows of three.
-const MOST_CARDS: usize = 9;
+/// Cards on one page: two rows of three.
+pub const PER_PAGE: usize = 6;
 
 pub struct Library {
     entries: Vec<Entry>,
+    /// One button per entry. Only the current page's are placed and live.
     cards: Vec<DwellButton>,
+    page: usize,
+    previous: DwellButton,
+    next: DwellButton,
     bests: Vec<Option<u32>>,
     saved: bool,
     /// How much smaller than full size the cards are drawn, to fit the rows in.
@@ -37,7 +43,17 @@ pub struct Library {
 impl Library {
     /// With `saved` false, best scores are not read from disk.
     pub fn new(entries: Vec<Entry>, saved: bool) -> Self {
-        let mut library = Self { entries: Vec::new(), cards: Vec::new(), bests: Vec::new(), saved, scale: 1.0, explain: (0, 0.0) };
+        let mut library = Self {
+            entries: Vec::new(),
+            cards: Vec::new(),
+            page: 0,
+            previous: DwellButton::new(),
+            next: DwellButton::new(),
+            bests: Vec::new(),
+            saved,
+            scale: 1.0,
+            explain: (0, 0.0),
+        };
         library.set_entries(entries);
         library
     }
@@ -45,7 +61,9 @@ impl Library {
     /// Replaces the games on show, after packages were added, removed or rebuilt.
     pub fn set_entries(&mut self, entries: Vec<Entry>) {
         self.entries = entries;
-        self.cards = (0..self.entries.len().min(MOST_CARDS)).map(|_| DwellButton::new()).collect();
+        self.cards = (0..self.entries.len()).map(|_| DwellButton::new()).collect();
+        // Stay on the same page if it is still there.
+        self.page = self.page.min(self.pages() - 1);
         self.explain.1 = 0.0;
         self.refresh();
     }
@@ -55,34 +73,88 @@ impl Library {
         self.bests = self.entries.iter().map(|entry| entry.scores.iter().filter_map(|name| Scores::load(name, self.saved).best()).max()).collect();
     }
 
-    /// For the test bot: the centre of a game's card.
+    pub fn pages(&self) -> usize {
+        self.entries.len().div_ceil(PER_PAGE).max(1)
+    }
+
+    pub fn page(&self) -> usize {
+        self.page
+    }
+
+    /// The entries on the page showing, as a range of indexes.
+    fn on_page(&self) -> std::ops::Range<usize> {
+        let first = self.page * PER_PAGE;
+        first..(first + PER_PAGE).min(self.entries.len())
+    }
+
+    fn turn(&mut self, by: isize, out: &mut Out) {
+        let pages = self.pages() as isize;
+        self.page = (self.page as isize + by).rem_euclid(pages) as usize;
+        // Fresh buttons, so a hand resting where a card was does not carry
+        // its dwell over to the card that is there now.
+        self.cards.iter_mut().for_each(|card| *card = DwellButton::new());
+        (self.previous, self.next) = (DwellButton::new(), DwellButton::new());
+        out.play(Sfx::new(Wave::Triangle, 520.0, 700.0, 0.08, 0.18));
+    }
+
+    /// For the test bot: turns to the page with entry `index` on it and
+    /// returns the number key that picks it there.
+    pub fn turn_to(&mut self, index: usize) -> char {
+        self.page = index / PER_PAGE;
+        char::from_digit((index % PER_PAGE) as u32 + 1, 10).unwrap_or('1')
+    }
+
+    /// For the test bot: the centre of a game's card, on the page showing.
     pub fn card(&self, index: usize) -> (f32, f32) {
         let card = &self.cards[index];
         (card.x + card.w / 2.0, card.y + card.h / 2.0)
     }
 
+    /// For the test bot: the centre of the NEXT button, if there is more than one page.
+    pub fn next_button(&self) -> Option<(f32, f32)> {
+        (self.pages() > 1).then(|| (self.next.x + self.next.w / 2.0, self.next.y + self.next.h / 2.0))
+    }
+
     /// Returns the entry picked this frame, if it can be played.
     pub fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) -> Option<usize> {
         let u = h / 900.0;
-        // Rows of three, each row centred, shrunk if it takes three rows.
-        let rows = self.cards.len().div_ceil(3).max(1);
+        let paged = self.pages() > 1;
+        // Rows of three, each row centred. With more than one page the cards
+        // are a little smaller, to make room for the page buttons under them.
         let gap = 20.0 * u;
-        let card_h = (270.0 * u).min((650.0 * u - gap * (rows - 1) as f32) / rows as f32);
+        let (top, card_h) = if paged { (176.0 * u, 250.0 * u) } else { (190.0 * u, 270.0 * u) };
         self.scale = card_h / (270.0 * u);
         let card_w = 400.0 * u * self.scale;
-        let count = self.cards.len();
-        for (i, card) in self.cards.iter_mut().enumerate() {
+        let shown = self.on_page();
+        let count = shown.len();
+        for (i, index) in shown.clone().enumerate() {
             let (row, column) = (i / 3, i % 3);
             let in_row = (count - row * 3).min(3);
             let row_w = in_row as f32 * card_w + (in_row - 1) as f32 * gap;
-            card.place(w / 2.0 - row_w / 2.0 + column as f32 * (card_w + gap), 190.0 * u + row as f32 * (card_h + gap), card_w, card_h);
+            self.cards[index].place(w / 2.0 - row_w / 2.0 + column as f32 * (card_w + gap), top + row as f32 * (card_h + gap), card_w, card_h);
         }
+        let (button_w, button_y) = (300.0 * u, top + 2.0 * card_h + gap + 22.0 * u);
+        self.previous.place(w / 2.0 - 620.0 * u, button_y, button_w, 66.0 * u);
+        self.next.place(w / 2.0 + 620.0 * u - button_w, button_y, button_w, 66.0 * u);
 
         self.explain.1 = (self.explain.1 - input.dt).max(0.0);
-        let mut picked = input.typed.and_then(|key| key.to_digit(10)).map(|n| (n as usize).wrapping_sub(1)).filter(|&i| i < count);
-        for (i, card) in self.cards.iter_mut().enumerate() {
-            if card.update(input) {
-                picked = picked.or(Some(i));
+        if paged {
+            let back = self.previous.update(input) || input.typed == Some('<');
+            let forward = self.next.update(input) || input.typed == Some('>');
+            if back || forward {
+                self.turn(if forward { 1 } else { -1 }, out);
+                return None;
+            }
+        }
+        let mut picked = input
+            .typed
+            .and_then(|key| key.to_digit(10))
+            .map(|n| (n as usize).wrapping_sub(1))
+            .filter(|&i| i < count)
+            .map(|i| shown.start + i);
+        for index in shown {
+            if self.cards[index].update(input) {
+                picked = picked.or(Some(index));
             }
         }
         let picked = picked?;
@@ -99,7 +171,7 @@ impl Library {
         let (w, h, u) = (g.w, g.h, g.unit());
         g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.45));
         g.text_centered(w / 2.0, 44.0 * u, 9.0 * u, "MOTION ARCADE", rgb(PAPER, 1.0));
-        let keys = match self.cards.len() {
+        let keys = match self.on_page().len() {
             0 => String::new(),
             1 => "PRESS 1".into(),
             n => format!("PRESS 1 TO {n}"),
@@ -115,7 +187,8 @@ impl Library {
 
         // One unit inside a card, which may be drawn smaller than full size.
         let cu = u * self.scale;
-        for (i, (card, entry)) in self.cards.iter().zip(&self.entries).enumerate() {
+        for i in self.on_page() {
+            let (card, entry) = (&self.cards[i], &self.entries[i]);
             let hot = card.is_hot();
             let broken = entry.problem.is_some();
             g.rrect(card.x, card.y, card.w, card.h, 26.0 * cu, rgb(if hot && !broken { 0x1C2531 } else { PANEL }, 0.92));
@@ -147,14 +220,33 @@ impl Library {
                     }
                 }
             }
-            g.text_right(card.x + card.w - 24.0 * cu, foot_y, foot, &format!("KEY {}", i + 1), rgb(DIM, 1.0));
+            g.text_right(card.x + card.w - 24.0 * cu, foot_y, foot, &format!("KEY {}", i % PER_PAGE + 1), rgb(DIM, 1.0));
             if !broken {
                 card.draw_ring(g);
             }
         }
-        if self.entries.len() > MOST_CARDS {
-            let more = self.entries.len() - MOST_CARDS;
-            g.text_centered(w / 2.0, 850.0 * u, 2.0 * u, &format!("AND {more} MORE THAT DO NOT FIT ON THIS SCREEN"), rgb(DIM, 1.0));
+        if self.pages() > 1 {
+            self.previous.draw_quiet(g, "PREVIOUS");
+            self.next.draw_quiet(g, "NEXT");
+            // Chevrons on the outer side of each button.
+            let (pb, nb) = (&self.previous, &self.next);
+            let size = 14.0 * u;
+            for (x, y, way) in [(pb.x + 34.0 * u, pb.y + pb.h / 2.0, -1.0), (nb.x + nb.w - 34.0 * u, nb.y + nb.h / 2.0, 1.0)] {
+                g.line(x - way * size * 0.5, y - size, x + way * size * 0.5, y, 4.0 * u, rgb(PAPER, 1.0));
+                g.line(x + way * size * 0.5, y, x - way * size * 0.5, y + size, 4.0 * u, rgb(PAPER, 1.0));
+            }
+            // One dot per page, the page showing filled in.
+            let y = pb.y + pb.h / 2.0;
+            let pages = self.pages();
+            for page in 0..pages {
+                let x = w / 2.0 + (page as f32 - (pages - 1) as f32 / 2.0) * 34.0 * u;
+                let color = if page == self.page { rgb(PAPER, 1.0) } else { rgb(DIM, 0.5) };
+                g.circle(x, y - 12.0 * u, 7.0 * u, color);
+            }
+            let label = format!("PAGE {} OF {pages}   ARROW KEYS TURN", self.page + 1);
+            g.text_centered(w / 2.0, y + 8.0 * u, 1.8 * u, &label, rgb(DIM, 1.0));
+            self.previous.draw_ring(g);
+            self.next.draw_ring(g);
         }
         // Why the problem card last picked cannot be played, in full.
         if self.explain.1 > 0.0 {
@@ -230,16 +322,60 @@ mod tests {
     }
 
     #[test]
-    fn cards_shrink_to_fit_three_rows_and_stay_on_screen() {
+    fn six_games_fit_one_page_at_full_size() {
+        let mut library = Library::new((0..6).map(|i| entry(&format!("Game {i}"), false)).collect(), false);
+        library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
+        assert_eq!((library.pages(), library.scale), (1, 1.0));
+        assert!(library.next_button().is_none());
+        // A page key does nothing with only one page.
+        library.update(&press('>'), 1440.0, 900.0, &mut Out::default());
+        assert_eq!(library.page(), 0);
+    }
+
+    #[test]
+    fn more_than_six_games_go_onto_further_pages() {
         let mut library = Library::new((0..8).map(|i| entry(&format!("Game {i}"), false)).collect(), false);
         library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
-        assert!(library.scale < 1.0);
-        for card in &library.cards {
-            assert!(card.x >= 0.0 && card.x + card.w <= 1440.0 && card.y >= 180.0 && card.y + card.h <= 850.0);
+        assert_eq!(library.pages(), 2);
+        for card in &library.cards[..6] {
+            assert!(card.x >= 0.0 && card.x + card.w <= 1440.0 && card.y >= 170.0 && card.y + card.h <= 720.0);
         }
-        // The last row has two cards, centred.
+        // The page buttons sit under the cards, clear of them and of the chips at the bottom.
+        let (_, next_y) = library.next_button().unwrap();
+        assert!(next_y > library.cards[3].y + library.cards[3].h && next_y < 820.0);
+        // Number keys pick from the page showing.
+        assert_eq!(library.update(&press('2'), 1440.0, 900.0, &mut Out::default()), Some(1));
+        assert_eq!(library.update(&press('>'), 1440.0, 900.0, &mut Out::default()), None);
+        assert_eq!(library.page(), 1);
+        assert_eq!(library.update(&press('2'), 1440.0, 900.0, &mut Out::default()), Some(7));
+        assert_eq!(library.update(&press('3'), 1440.0, 900.0, &mut Out::default()), None);
+        // The last page's two cards are centred.
         let (a, b) = (&library.cards[6], &library.cards[7]);
         assert!(((a.x + b.x + b.w) / 2.0 - 720.0).abs() < 0.5);
+        // Pages wrap around both ways.
+        library.update(&press('>'), 1440.0, 900.0, &mut Out::default());
+        assert_eq!(library.page(), 0);
+        library.update(&press('<'), 1440.0, 900.0, &mut Out::default());
+        assert_eq!(library.page(), 1);
+    }
+
+    #[test]
+    fn a_hand_held_on_next_turns_the_page() {
+        let mut library = Library::new((0..7).map(|i| entry(&format!("Game {i}"), false)).collect(), false);
+        library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
+        let (x, y) = library.next_button().unwrap();
+        let hand = Input { cursors: vec![arcade_sdk::Cursor { player: 0, id: 1, x, y }], ..Default::default() };
+        let mut now = 0.0;
+        while library.page() == 0 && now < 2.0 {
+            library.update(&hand, 1440.0, 900.0, &mut Out::default());
+            now += hand.dt;
+        }
+        assert_eq!(library.page(), 1);
+        // The hand still resting there does not turn it straight back.
+        for _ in 0..30 {
+            library.update(&hand, 1440.0, 900.0, &mut Out::default());
+        }
+        assert_eq!(library.page(), 1);
     }
 
     #[test]
