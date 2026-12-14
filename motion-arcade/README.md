@@ -155,6 +155,12 @@ A hand only counts on its own player's half.
 Fruit arcs up from the bottom of the screen. Sweep a hand through it to slice
 it. Both hands work.
 
+There are eleven kinds of fruit: apple, orange, pear, lemon, watermelon,
+banana, strawberry, peach, kiwi, plum and pineapple. Each sounds a little
+different when cut, smaller fruit higher. Fruit goes up 2 to 5 at a time, more
+as the round goes on, and every sixth time a burst of 6 to 8 goes up one after
+another. Catch drops the same eleven.
+
 The blade follows the middle of your palm, not a fingertip. The camera holds on
 to a palm better when a hand moves fast, at the cost of needing a bigger
 movement: a flick of the wrist moves a fingertip a long way and the palm hardly
@@ -182,6 +188,7 @@ screen to pick the other one.
 ![Blade Rush start screen](docs/1-start.png)
 ![Just fruit](docs/41-blade-rush-just-fruit.png)
 ![A three-fruit combo](docs/4-combo.png)
+![Every fruit, whole and cut, and the spike ball](docs/60-fruit.png)
 ![Round results](docs/6-results.png)
 
 ## Bubble Pop

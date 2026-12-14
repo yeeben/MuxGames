@@ -135,6 +135,8 @@ pub struct BladeRush {
     combos: u32,
     elapsed: f32,
     spawn_in: f32,
+    /// Volleys thrown so far; every sixth is a burst.
+    volleys: u32,
     /// Fruit waiting to launch: seconds to wait, and what.
     pending: Vec<(f32, Kind)>,
     fruit: Vec<Flying>,
@@ -153,6 +155,9 @@ pub struct BladeRush {
 
 /// What a spike ball costs in a two-player round, where there are no lives.
 const HAZARD_COST: u32 = 30;
+/// Every this many volleys is a burst of at least `BURST` fruit.
+const BURST_EVERY: u32 = 6;
+const BURST: usize = 6;
 
 impl BladeRush {
     /// With `saved` false, scores are kept in memory only.
@@ -180,6 +185,7 @@ impl BladeRush {
             combos: 0,
             elapsed: 0.0,
             spawn_in: 0.8,
+            volleys: 0,
             pending: Vec::new(),
             fruit: Vec::new(),
             halves: Vec::new(),
@@ -220,6 +226,7 @@ impl BladeRush {
         self.combos = 0;
         self.elapsed = 0.0;
         self.spawn_in = 0.8;
+        self.volleys = 0;
         self.pending.clear();
         self.fruit.clear();
         self.halves.clear();
@@ -286,17 +293,21 @@ impl BladeRush {
         let progress = (1.0 - self.time_left / ROUND_SECONDS).clamp(0.0, 1.0);
         self.spawn_in -= dt;
         if self.spawn_in <= 0.0 {
+            self.volleys += 1;
+            // Every sixth volley is a burst of fruit, one after another.
+            let burst = self.volleys % BURST_EVERY == 0;
             let most = if progress < 0.25 { 2 } else if progress < 0.65 { 3 } else { 4 };
-            let count = 1 + self.rng.below(most);
+            let count = if burst { BURST + self.rng.below(3) } else { 2 + self.rng.below(most) };
+            let gap = if burst { 0.09 } else { 0.14 };
             for i in 0..count {
                 let kind = Kind::FRUIT[self.rng.below(Kind::FRUIT.len())];
-                self.pending.push((i as f32 * 0.14, kind));
+                self.pending.push((i as f32 * gap, kind));
             }
             if self.mode == Mode::Classic && self.elapsed > 6.0 && self.rng.unit() < 0.2 + 0.15 * progress {
                 let wait = self.rng.range(0.0, 0.3);
                 self.pending.push((wait, Kind::Hazard));
             }
-            self.spawn_in = 1.5 - 0.65 * progress + self.rng.range(0.0, 0.3);
+            self.spawn_in = 1.3 - 0.55 * progress + self.rng.range(0.0, 0.3) + if burst { 0.8 } else { 0.0 };
         }
         let mut ready = Vec::new();
         self.pending.retain_mut(|(wait, kind)| {

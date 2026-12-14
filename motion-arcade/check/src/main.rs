@@ -353,6 +353,26 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     Ok(())
 }
 
+/// Every fruit, whole and cut, so new drawings can be looked at.
+fn fruit_sheet(rec: &mut Recorder) -> Result<(), String> {
+    use arcade_sdk::fruit::{self, Kind};
+    let kinds: Vec<Kind> = Kind::FRUIT.iter().copied().chain([Kind::Hazard]).collect();
+    rec.shoot("60-fruit", 0x1B222C, |g| {
+        let (w, h) = (g.w, g.h);
+        let per_row = 6;
+        let step = w / (per_row as f32 + 0.5);
+        for (i, &kind) in kinds.iter().enumerate() {
+            let (col, row) = (i % per_row, i / per_row);
+            let x = step * (col as f32 + 0.75);
+            let y = h * 0.18 + row as f32 * h * 0.42;
+            let r = kind.radius() * h * 1.3;
+            fruit::draw(g, kind, x, y, r, 0.0, false);
+            fruit::draw(g, kind, x, y + h * 0.2, r, 0.0, true);
+        }
+    })?;
+    Ok(())
+}
+
 /// A stand-in person for Dodge: where they stand, and how long after an
 /// obstacle first shows they move out of its way (`None` for someone who
 /// never moves).
@@ -1391,6 +1411,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     just_fruit(&mut rec)?;
     pose_match(&mut rec)?;
     dodge(&mut rec)?;
+    fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
     if let Some(folder) = packed {
