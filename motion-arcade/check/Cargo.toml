@@ -11,7 +11,7 @@ arcade-sdk = { path = "../sdk" }
 motion-arcade = { path = ".." }
 blade-rush = { path = "../games/blade-rush" }
 bubble-pop = { path = "../games/bubble-pop" }
-keep-up = { path = "../games/keep-up" }
+volleyball = { path = "../games/volleyball" }
 catch = { path = "../games/catch" }
 goalie = { path = "../games/goalie" }
 whack-a-mole = { path = "../games/whack-a-mole" }

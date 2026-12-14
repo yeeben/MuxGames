@@ -1,0 +1,14 @@
+id = "volleyball"
+name = "Volleyball"
+version = "2.0.0"
+sdk = "0.1.0"
+tagline = "Keep the balls up with your palms"
+players = { min = 1, max = 2 }
+scores = ["volleyball"]
+
+[tracking]
+hands = true
+motion_grid = false
+
+[display]
+camera_layer = "dim"

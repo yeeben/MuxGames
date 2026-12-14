@@ -1,10 +1,10 @@
 [package]
-name = "keep-up"
-version = "1.0.0"
+name = "volleyball"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.87"
 publish = false
-description = "Keep the balls in the air with your palms."
+description = "Keep volleyballs in the air with your palms, against the clock."
 
 [lib]
 # A dynamic library for the app to load, and an ordinary one so the scripted

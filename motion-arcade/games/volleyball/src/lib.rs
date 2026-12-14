@@ -1,5 +1,7 @@
-//! Keep-up: bounce balls off your palms and keep them in the air. More balls
-//! join as the round goes on, and a ball that reaches the floor costs a life.
+//! Volleyball: keep the balls in the air with your palms for 60 seconds.
+//! Each touch of a ball in a row is worth more than the last; a ball that
+//! reaches the floor starts its count again and is served back in from the
+//! top. More balls join as the round goes on.
 //!
 //! A bounce is deliberately not true physics. Any touch sends the ball back
 //! up at a set speed, steered by where on the palm it landed, so the game
@@ -10,20 +12,26 @@ use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch,
 use arcade_sdk::ui::{self, AMBER, CYAN, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
+const ROUND_SECONDS: f32 = 60.0;
 const GRAVITY: f32 = 0.8;
 /// How fast a ball leaves a palm, upwards. With `GRAVITY` this sends it 0.45
 /// of the screen high and gives about 2.1 seconds before it is back.
 const BOUNCE: f32 = 0.85;
 const BALL_RADIUS: f32 = 0.05;
 const PAD_RADIUS: f32 = 0.075;
-const LIVES: u32 = 3;
+/// The first touch of a ball is worth `POINTS`, the next `POINTS` more, and
+/// so on, up to `MOST_POINTS` a touch.
+const POINTS: u32 = 10;
+const MOST_POINTS: u32 = 100;
+/// How long a dropped ball takes to be served back in.
+const SERVE_WAIT: f32 = 1.2;
 /// A second ball joins after this many bounces in a round, then a third.
 const MORE_BALLS_AFTER: [u32; 2] = [10, 30];
 /// Everything runs this much faster by the time `FASTEST_AFTER` bounces are made.
 const FASTEST: f32 = 1.25;
 const FASTEST_AFTER: u32 = 80;
-/// Each ball's main and pale colour.
-const COLORS: [(u32, u32); 3] = [(0xFF6B6B, 0xFFE3E3), (0x4D8DFF, 0xDCE8FF), (0xFFD23F, 0xFFF6D6)];
+/// Each ball's panel colours.
+const COLORS: [(u32, u32); 3] = [(0x2F6BFF, 0xFFC531), (0xE5383B, 0x2F6BFF), (0x1FB57A, 0xFFC531)];
 
 struct Ball {
     x: f32,
@@ -38,6 +46,8 @@ struct Ball {
     color: usize,
     /// Whose it is: 0, or 1 for player 2's in a two-player round.
     side: usize,
+    /// Touches in a row since it was last served.
+    touches: u32,
 }
 
 struct Hand {
@@ -52,41 +62,42 @@ struct Hand {
     player: usize,
 }
 
-pub struct KeepUp {
+pub struct Volleyball {
     shell: Shell,
     rng: Rng,
     balls: Vec<Ball>,
     hands: Vec<Hand>,
     popups: Popups,
-    /// In a two-player round each player has a half of the screen with a wall
-    /// between, and their own balls, lives and score. Everything below is
-    /// kept per player; one player uses the first of each pair.
+    time_left: f32,
+    /// In a two-player round each player has a half of the screen with a net
+    /// between, and their own balls and score. Everything below is kept per
+    /// player; one player uses the first of each pair.
     two: bool,
     score: [u32; 2],
-    lives: [u32; 2],
     bounces: [u32; 2],
-    rally: [u32; 2],
+    /// The most touches one ball has had in a row.
     best_rally: [u32; 2],
+    drops: [u32; 2],
     most_balls: [u32; 2],
     flash: f32,
     colors_used: usize,
 }
 
-impl KeepUp {
+impl Volleyball {
     /// With `saved` false, scores are not read from or written to disk.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
-            shell: Shell::new("keep-up", saved),
+            shell: Shell::new("volleyball", saved),
             rng: Rng::new(seed),
             balls: Vec::new(),
             hands: Vec::new(),
             popups: Popups::default(),
+            time_left: ROUND_SECONDS,
             two: false,
             score: [0; 2],
-            lives: [LIVES, 0],
             bounces: [0; 2],
-            rally: [0; 2],
             best_rally: [0; 2],
+            drops: [0; 2],
             most_balls: [0; 2],
             flash: 0.0,
             colors_used: 0,
@@ -97,8 +108,8 @@ impl KeepUp {
         self.balls.clear();
         self.popups.clear();
         self.two = players == 2;
-        self.lives = [LIVES, if self.two { LIVES } else { 0 }];
-        (self.score, self.bounces, self.rally, self.best_rally, self.most_balls) = ([0; 2], [0; 2], [0; 2], [0; 2], [0; 2]);
+        self.time_left = ROUND_SECONDS;
+        (self.score, self.bounces, self.best_rally, self.drops, self.most_balls) = ([0; 2], [0; 2], [0; 2], [0; 2], [0; 2]);
         (self.flash, self.colors_used) = (0.0, 0);
     }
 
@@ -136,9 +147,10 @@ impl KeepUp {
         self.shell.button()
     }
 
-    /// For the test bot: (bounces, best rally, most balls at once, lives, score).
+    /// For the test bot: (bounces, most touches on one ball in a row, most
+    /// balls at once, balls dropped, score).
     pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
-        (self.bounces[0], self.best_rally[0], self.most_balls[0], self.lives[0], self.score[0])
+        (self.bounces[0], self.best_rally[0], self.most_balls[0], self.drops[0], self.score[0])
     }
 
     fn track_hands(&mut self, input: &Input, h: f32) {
@@ -180,6 +192,7 @@ impl KeepUp {
             rest: 0.0,
             color: self.colors_used,
             side,
+            touches: 0,
         });
         self.colors_used += 1;
         out.play_at(Sfx::new(Wave::Triangle, note(7.0), note(7.0), 0.1, 0.2), x, w);
@@ -187,7 +200,7 @@ impl KeepUp {
     }
 }
 
-impl Game for KeepUp {
+impl Game for Volleyball {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         if self.shell.menus(input, w, h, out) {
             self.begin(input.players);
@@ -199,12 +212,25 @@ impl Game for KeepUp {
             return;
         }
         let dt = input.dt.min(0.05);
+        let seconds_before = self.time_left.ceil();
+        self.time_left -= dt;
+        if self.time_left <= 0.0 {
+            self.balls.clear();
+            if self.two {
+                self.shell.finish_versus(out);
+            } else {
+                self.shell.finish(self.score[0], out);
+            }
+            return;
+        }
+        if self.time_left.ceil() < seconds_before && self.time_left < 5.0 {
+            out.play(ui::sfx_tick());
+        }
         let (ball_r, reach) = (BALL_RADIUS * h, (BALL_RADIUS + PAD_RADIUS) * h);
         let sides = if self.two { 2 } else { 1 };
         // Each side's pace, walls and balls in play, as the frame begins.
         let pace = [self.pace(0), self.pace(1)];
         let walls = [self.walls(0, w), self.walls(1, w)];
-        let in_play = [0, 1].map(|side| self.balls.iter().filter(|b| b.side == side).count() as u32);
 
         for ball in &mut self.balls {
             if ball.wait > 0.0 {
@@ -250,53 +276,35 @@ impl Game for KeepUp {
             hand.glow = 1.0;
 
             self.bounces[side] += 1;
-            self.rally[side] += 1;
-            self.best_rally[side] = self.best_rally[side].max(self.rally[side]);
-            let points = 10 * in_play[side].max(1);
+            ball.touches += 1;
+            self.best_rally[side] = self.best_rally[side].max(ball.touches);
+            let points = (POINTS * ball.touches).min(MOST_POINTS);
             self.score[side] += points;
-            self.popups.add(ball.x, ball.y - ball_r - 50.0 * h / 900.0, format!("+{points}"), PAPER);
-            // A rising five-note scale, so a long rally plays a tune.
-            let step = (self.rally[side] - 1) as usize;
+            let color = if ball.touches >= 3 { AMBER } else { PAPER };
+            self.popups.add(ball.x, ball.y - ball_r - 50.0 * h / 900.0, format!("+{points}"), color);
+            // A rising five-note scale, so a long rally on one ball plays a tune.
+            let step = (ball.touches - 1) as usize;
             let pitch = [0.0, 2.0, 4.0, 7.0, 9.0][step % 5] + 12.0 * ((step / 5) % 2) as f32 - 5.0;
             out.play_at(Sfx::new(Wave::Sine, note(pitch - 5.0), note(pitch), 0.16, 0.3), ball.x, w);
             out.play_at(Sfx::new(Wave::Noise, 900.0, 500.0, 0.04, 0.14), ball.x, w);
         }
 
-        // Balls that reached the floor.
-        let mut dropped = Vec::new();
-        self.balls.retain(|ball| {
-            let gone = ball.y > h + ball_r * 2.0;
-            if gone {
-                dropped.push((ball.x, ball.side));
-            }
-            !gone
-        });
-        for (x, side) in dropped {
-            self.lives[side] = self.lives[side].saturating_sub(1);
-            self.rally[side] = 0;
-            self.flash = 1.0;
-            let text = if self.lives[side] == 0 && self.two { "OUT" } else { "DROPPED" };
-            self.popups.add(x.clamp(0.1 * w, 0.9 * w), h - 150.0 * h / 900.0, text, 0xFF6B81);
-            out.play_at(Sfx::new(Wave::Triangle, 220.0, 70.0, 0.45, 0.35), x, w);
-            if self.lives[side] == 0 {
-                // That player is out; any other balls of theirs go too.
-                self.balls.retain(|ball| ball.side != side);
-            }
-        }
-        if (0..sides).all(|side| self.lives[side] == 0) {
-            self.balls.clear();
-            if self.two {
-                self.shell.finish_versus(out);
-            } else {
-                self.shell.finish(self.score[0], out);
-            }
-            return;
+        // Balls that reached the floor start their count again, and are
+        // served back in from the top.
+        for ball in self.balls.iter_mut().filter(|ball| ball.wait <= 0.0 && ball.y > h + ball_r * 2.0) {
+            let (left, right) = walls[ball.side];
+            let x = ball.x.clamp(left + 0.1 * (right - left), right - 0.1 * (right - left));
+            self.drops[ball.side] += 1;
+            self.flash = 0.6;
+            let text = if ball.touches >= 3 { format!("DROPPED AFTER {}", ball.touches) } else { "DROPPED".to_string() };
+            self.popups.add(x, h - 150.0 * h / 900.0, text, 0xFF6B81);
+            out.play_at(Sfx::new(Wave::Triangle, 220.0, 70.0, 0.45, 0.3), x, w);
+            ball.x = left + (right - left) * self.rng.range(0.3, 0.7);
+            (ball.y, ball.vx, ball.vy) = (-BALL_RADIUS * h, self.rng.range(-0.08, 0.08) * h, 0.0);
+            (ball.wait, ball.rest, ball.touches) = (SERVE_WAIT, 0.0, 0);
         }
 
         for side in 0..sides {
-            if self.lives[side] == 0 {
-                continue;
-            }
             let wanted = 1 + MORE_BALLS_AFTER.iter().filter(|&&after| self.bounces[side] >= after).count();
             if self.balls.iter().filter(|b| b.side == side).count() < wanted {
                 self.add_ball(side, w, h, out);
@@ -311,9 +319,9 @@ impl Game for KeepUp {
         match self.shell.phase {
             Phase::Ready => {
                 let front = Front {
-                    title: "KEEP-UP",
-                    tagline: "BOUNCE THE BALLS OFF YOUR PALMS.",
-                    rules: "3 LIVES   MORE BALLS JOIN AS YOU GO   A DROPPED BALL COSTS A LIFE",
+                    title: "VOLLEYBALL",
+                    tagline: "KEEP THE BALLS UP WITH YOUR PALMS.",
+                    rules: "60 SECONDS   EACH TOUCH IN A ROW IS WORTH MORE   A DROP STARTS THE COUNT AGAIN",
                 };
                 self.shell.draw_ready(g, input, &front);
                 for (i, (dx, dy)) in [(-170.0, 150.0), (0.0, 120.0), (170.0, 160.0)].into_iter().enumerate() {
@@ -331,6 +339,13 @@ impl Game for KeepUp {
                         g.line(ball.x + 16.0 * u, 62.0 * u, ball.x, 80.0 * u, 6.0 * u, rgb(main, 1.0));
                     } else {
                         draw_ball(g, ball.x, ball.y, BALL_RADIUS * h, ball.turn, ball.color);
+                        if ball.touches >= 2 {
+                            // Its count so far, beside it.
+                            let beside = if ball.x > w - 160.0 * u { -1.0 } else { 1.0 };
+                            let x = ball.x + beside * (BALL_RADIUS * h + 40.0 * u);
+                            let color = if ball.touches >= 3 { AMBER } else { PAPER };
+                            g.text_centered(x, ball.y - 14.0 * u, 3.0 * u, &format!("X{}", ball.touches), rgb(color, 1.0));
+                        }
                     }
                 }
                 for hand in &self.hands {
@@ -343,23 +358,18 @@ impl Game for KeepUp {
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
                 if self.two {
-                    // The wall between the two sides.
-                    g.rect(w / 2.0 - 3.0 * u, 0.0, 6.0 * u, h, rgb(PAPER, 0.5));
-                    ui::versus_scores(g, self.score, Some((self.lives, LIVES)));
-                    for side in (0..2).filter(|&side| self.lives[side] == 0) {
-                        g.text_centered(w * (0.25 + 0.5 * side as f32), h * 0.45, 8.0 * u, "OUT", rgb(ui::PLAYER_COLORS[side], 0.9));
-                    }
+                    draw_net(g, w / 2.0, h * 0.18, h);
+                    ui::versus_scores(g, self.score, None);
                 } else {
                     self.shell.draw_score(g, self.score[0]);
-                    ui::hearts(g, self.lives[0], LIVES);
                 }
-                let rally = self.rally[0].max(self.rally[1]);
-                if rally >= 3 && !self.two {
-                    g.text_centered(w / 2.0, 40.0 * u, 5.0 * u, &format!("RALLY {rally}"), rgb(AMBER, 1.0));
-                } else if input.cursors.is_empty() {
-                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
+                ui::timer_bar(g, self.time_left, ROUND_SECONDS);
+                if input.cursors.is_empty() {
+                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
                 } else if self.bounces == [0; 2] {
-                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "GET A PALM UNDER THE BALL", rgb(MUTED, 1.0));
+                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "GET A PALM UNDER THE BALL", rgb(MUTED, 1.0));
+                } else if self.best_rally == [1; 2] || self.best_rally.iter().all(|&n| n < 2) {
+                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "KEEP THE SAME BALL UP: EACH TOUCH IN A ROW IS WORTH MORE", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
                 ui::chip(g, true, "ESC = PAUSE", None);
@@ -367,19 +377,19 @@ impl Game for KeepUp {
             Phase::Over { .. } => {
                 if self.two {
                     let rows = [
-                        ("BOUNCES", self.bounces.map(|n| n.to_string())),
-                        ("BEST RALLY", self.best_rally.map(|n| n.to_string())),
-                        ("MOST BALLS", self.most_balls.map(|n| n.to_string())),
+                        ("TOUCHES", self.bounces.map(|n| n.to_string())),
+                        ("LONGEST RALLY", self.best_rally.map(|n| n.to_string())),
+                        ("DROPS", self.drops.map(|n| n.to_string())),
                     ];
-                    self.shell.draw_versus(g, input, "KEEP-UP   TWO PLAYERS   ROUND OVER", self.score, &rows);
+                    self.shell.draw_versus(g, input, "VOLLEYBALL   TWO PLAYERS   ROUND OVER", self.score, &rows);
                     return;
                 }
                 let stats = [
-                    ("BOUNCES", self.bounces[0].to_string(), PAPER),
-                    ("BEST RALLY", self.best_rally[0].to_string(), AMBER),
-                    ("MOST BALLS", self.most_balls[0].to_string(), PAPER),
+                    ("TOUCHES", self.bounces[0].to_string(), PAPER),
+                    ("LONGEST RALLY", self.best_rally[0].to_string(), AMBER),
+                    ("DROPS", self.drops[0].to_string(), PAPER),
                 ];
-                self.shell.draw_over(g, input, "KEEP-UP   ROUND OVER", self.score[0], stats);
+                self.shell.draw_over(g, input, "VOLLEYBALL   ROUND OVER", self.score[0], stats);
             }
         }
     }
@@ -402,17 +412,64 @@ impl Game for KeepUp {
     }
 }
 
-/// A ball with a pale band round it. `turn` spins the band; `color` picks
-/// one of three colours.
+/// A volleyball: white, with three curved bands of panels in two colours
+/// swirling out from the middle. `turn` spins it; `color` picks one of
+/// three colour pairs.
 pub fn draw_ball(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32, color: usize) {
-    let (main, pale) = COLORS[color % COLORS.len()];
-    g.circle(x, y, r, rgb(main, 1.0));
-    g.ellipse(x, y, r * 0.96, r * 0.36, turn, rgb(pale, 1.0));
-    g.ellipse(x, y, r * 0.96, r * 0.12, turn, rgb(main, 1.0));
-    g.ellipse(x - r * 0.4, y - r * 0.52, r * 0.2, r * 0.1, -0.6, rgb(0xFFFFFF, 0.6));
+    let (first, second) = COLORS[color % COLORS.len()];
+    g.circle(x, y, r, rgb(0xF7F7F2, 1.0));
+    for k in 0..3 {
+        let a = turn + k as f32 * std::f32::consts::TAU / 3.0;
+        // Each band follows a circle whose middle is off to one side of the ball.
+        let (cx, cy) = (x + a.cos() * r * 1.05, y + a.sin() * r * 1.05);
+        let panel = if k == 1 { second } else { first };
+        for (radius, width, tint) in [(r * 1.02, r * 0.3, panel), (r * 0.7, r * 0.26, if k == 1 { first } else { second })] {
+            curve_in_ball(g, (x, y), r * 0.97, (cx, cy), radius, a, width, rgb(tint, 1.0));
+        }
+    }
+    // A shine, and a soft rim.
+    g.arc(x, y, r, r * 0.05, 1.0, rgb(0x2A3340, 0.4));
+    g.ellipse(x - r * 0.4, y - r * 0.52, r * 0.2, r * 0.1, -0.6, rgb(0xFFFFFF, 0.7));
 }
 
-arcade_sdk::export_game!(keep_up, KeepUp, cover);
+/// Part of a circle of `radius` around `centre`, the part inside the ball
+/// of radius `inside` around `ball`, drawn as a thick line. `facing` is the
+/// direction from the ball to `centre`.
+#[allow(clippy::too_many_arguments)]
+fn curve_in_ball(g: &mut Shapes, ball: (f32, f32), inside: f32, centre: (f32, f32), radius: f32, facing: f32, width: f32, color: [f32; 4]) {
+    let steps = 28;
+    let point = |i: usize| {
+        // Sweep the half of the circle that faces the ball.
+        let t = facing + std::f32::consts::PI + (i as f32 / steps as f32 - 0.5) * std::f32::consts::PI;
+        (centre.0 + radius * t.cos(), centre.1 + radius * t.sin())
+    };
+    let within = |p: (f32, f32)| (p.0 - ball.0).hypot(p.1 - ball.1) <= inside - width * 0.45;
+    for i in 0..steps {
+        let (p, q) = (point(i), point(i + 1));
+        if within(p) && within(q) {
+            g.line(p.0, p.1, q.0, q.1, width, color);
+        }
+    }
+}
+
+/// The net between the two players' sides, from `top` to the bottom of the screen.
+fn draw_net(g: &mut Shapes, x: f32, top: f32, h: f32) {
+    let u = h / 900.0;
+    let half = 14.0 * u;
+    // The mesh.
+    let mut y = top;
+    while y < h {
+        g.line(x - half, y, x + half, y, 1.5 * u, rgb(0xFFFFFF, 0.35));
+        y += 22.0 * u;
+    }
+    for dx in [-half, 0.0, half] {
+        g.line(x + dx, top, x + dx, h, 1.5 * u, rgb(0xFFFFFF, 0.35));
+    }
+    // The white band along the top.
+    g.rect(x - half - 4.0 * u, top - 8.0 * u, half * 2.0 + 8.0 * u, 12.0 * u, rgb(0xFFFFFF, 0.9));
+}
+
+arcade_sdk::export_game!(volleyball, Volleyball, cover);
 
 /// The picture on this game's library card.
 pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
@@ -436,7 +493,7 @@ mod tests {
 
     /// Starts a round and plays `seconds` of it. With `follow`, a palm stays
     /// under the lowest ball.
-    fn play(game: &mut KeepUp, seconds: f32, follow: bool) {
+    fn play(game: &mut Volleyball, seconds: f32, follow: bool) {
         game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
         for _ in 0..(seconds / DT) as usize {
             let lowest = game.targets().into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
@@ -449,29 +506,72 @@ mod tests {
     }
 
     #[test]
-    fn a_palm_under_the_ball_keeps_it_up_and_scores() {
-        let mut game = KeepUp::new(false, 7);
+    fn each_touch_of_the_same_ball_in_a_row_is_worth_more() {
+        let mut game = Volleyball::new(false, 7);
         play(&mut game, 8.0, true);
-        let (bounces, best_rally, _, lives, score) = game.progress();
-        assert!(bounces >= 3, "only {bounces} bounces in 8 seconds");
-        assert_eq!(best_rally, bounces);
-        assert_eq!(lives, LIVES);
-        assert_eq!(score, bounces * 10);
+        let (bounces, best_rally, _, drops, score) = game.progress();
+        assert!(bounces >= 3, "only {bounces} touches in 8 seconds");
+        assert_eq!((best_rally, drops), (bounces, 0));
+        // 10 + 20 + 30 + ...
+        assert_eq!(score, (1..=bounces).map(|n| (POINTS * n).min(MOST_POINTS)).sum::<u32>());
         assert!(game.shell.playing());
     }
 
     #[test]
-    fn with_no_hand_three_balls_drop_and_the_round_ends() {
-        let mut game = KeepUp::new(false, 7);
-        play(&mut game, 12.0, false);
-        let (bounces, _, _, lives, score) = game.progress();
-        assert_eq!((bounces, lives, score), (0, 0, 0));
+    fn a_dropped_ball_starts_its_count_again_and_comes_back() {
+        let mut game = Volleyball::new(false, 7);
+        play(&mut game, 6.0, true);
+        let before = game.progress();
+        assert!(before.0 >= 2);
+        // Take the palm away until the ball drops.
+        let mut seconds = 0.0;
+        while game.progress().3 == 0 && seconds < 5.0 {
+            game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
+            seconds += DT;
+        }
+        assert_eq!(game.progress().3, 1);
+        assert!(game.shell.playing(), "a drop does not end the round");
+        // It is served back in from the top, its count started again.
+        assert_eq!(game.balls.len(), 1);
+        assert_eq!((game.balls[0].touches, game.balls[0].wait), (0, SERVE_WAIT));
+        play_on(&mut game, SERVE_WAIT + 0.1);
+        assert!(game.balls[0].wait <= 0.0 && game.balls[0].y < H * 0.2);
+        // The score so far is kept.
+        assert_eq!(game.progress().4, before.4);
+    }
+
+    #[test]
+    fn the_round_lasts_sixty_seconds_whatever_happens() {
+        let mut game = Volleyball::new(false, 7);
+        play(&mut game, 59.5, false);
+        assert!(game.shell.playing());
+        assert!(game.progress().3 >= 10, "with no hand the ball should keep dropping");
+        play_on(&mut game, 1.0);
         assert!(matches!(game.shell.phase, Phase::Over { .. }));
+    }
+
+    fn play_on(game: &mut Volleyball, seconds: f32) {
+        for _ in 0..(seconds / DT) as usize {
+            game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
+        }
+    }
+
+    #[test]
+    fn points_for_a_touch_stop_growing_at_the_most() {
+        let mut game = Volleyball::new(false, 7);
+        game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
+        game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
+        let ball = &mut game.balls[0];
+        (ball.x, ball.y, ball.vx, ball.vy, ball.wait, ball.touches) = (700.0, 600.0, 0.0, 300.0, 0.0, 30);
+        let palm = Cursor { player: 0, id: 1, x: 700.0, y: 640.0 };
+        game.update(&frame(vec![palm], false), W, H, &mut Out::default());
+        assert_eq!(game.score[0], MOST_POINTS);
+        assert_eq!(game.balls[0].touches, 31);
     }
 
     #[test]
     fn a_second_ball_joins_after_enough_bounces() {
-        let mut game = KeepUp::new(false, 7);
+        let mut game = Volleyball::new(false, 7);
         game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
         game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
         assert_eq!(game.balls.len(), 1);
@@ -482,7 +582,7 @@ mod tests {
 
     #[test]
     fn a_bounce_always_sends_the_ball_upwards() {
-        let mut game = KeepUp::new(false, 7);
+        let mut game = Volleyball::new(false, 7);
         game.update(&frame(Vec::new(), true), W, H, &mut Out::default());
         game.update(&frame(Vec::new(), false), W, H, &mut Out::default());
         // A ball falling fast onto the edge of a palm.
@@ -498,43 +598,28 @@ mod tests {
     }
 
     #[test]
-    fn with_two_players_each_side_has_its_own_ball_lives_and_score() {
-        let mut game = KeepUp::new(false, 7);
+    fn with_two_players_each_side_has_its_own_ball_and_score_and_a_palm_cannot_reach_across() {
+        let mut game = Volleyball::new(false, 7);
         let mut start = frame(Vec::new(), true);
         start.players = 2;
         game.update(&start, W, H, &mut Out::default());
-        // Player 1 keeps a palm under their ball; player 2 is not playing.
         for _ in 0..(14.0 / DT) as usize {
-            let mine = game.balls.iter().filter(|b| b.side == 0).max_by(|a, b| a.y.total_cmp(&b.y)).map(|b| b.x);
-            let cursors = mine.map(|x| Cursor { player: 0, id: 1, x, y: H * 0.7 }).into_iter().collect();
+            // Player 1 keeps a palm under their own ball, and their other
+            // palm under player 2's: that one must not count.
+            let under = |side: usize| game.balls.iter().filter(|b| b.side == side).max_by(|a, b| a.y.total_cmp(&b.y)).map(|b| b.x);
+            let cursors = [(1, under(0)), (2, under(1))]
+                .into_iter()
+                .filter_map(|(id, x)| x.map(|x| Cursor { player: 0, id, x, y: H * 0.7 }))
+                .collect();
             let mut input = frame(cursors, false);
             input.players = 2;
             game.update(&input, W, H, &mut Out::default());
-            // No ball ever crosses the wall.
+            // No ball ever crosses the net.
             assert!(game.balls.iter().all(|b| if b.side == 0 { b.x <= W / 2.0 } else { b.x >= W / 2.0 }));
         }
         assert!(game.score[0] > 0 && game.bounces[0] >= 3);
-        assert_eq!((game.score[1], game.lives), (0, [LIVES, 0]));
-        // Player 2 is out, but the round goes on for player 1.
+        assert_eq!(game.score[1], 0);
+        assert!(game.drops[1] >= 1);
         assert!(game.shell.playing());
-        assert!(game.balls.iter().all(|b| b.side == 0));
-    }
-
-    #[test]
-    fn a_two_player_round_ends_when_both_are_out_and_a_palm_cannot_reach_across() {
-        let mut game = KeepUp::new(false, 7);
-        let mut start = frame(Vec::new(), true);
-        start.players = 2;
-        game.update(&start, W, H, &mut Out::default());
-        for _ in 0..(14.0 / DT) as usize {
-            // Player 1's palm sits under player 2's ball: it must not count.
-            let theirs = game.balls.iter().filter(|b| b.side == 1).max_by(|a, b| a.y.total_cmp(&b.y)).map(|b| b.x);
-            let cursors = theirs.map(|x| Cursor { player: 0, id: 1, x, y: H * 0.7 }).into_iter().collect();
-            let mut input = frame(cursors, false);
-            input.players = 2;
-            game.update(&input, W, H, &mut Out::default());
-        }
-        assert_eq!((game.score, game.lives), ([0, 0], [0, 0]));
-        assert!(matches!(game.shell.phase, Phase::Over { .. }));
     }
 }

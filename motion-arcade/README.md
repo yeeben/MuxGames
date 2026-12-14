@@ -6,7 +6,7 @@ front of the built-in camera, alone or two at a time. It comes with six games:
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
 - **Bubble Pop:** pop rising bubbles with any part of a hand.
-- **Keep-up:** bounce balls off your palms and keep them in the air.
+- **Volleyball:** keep balls in the air with your palms, against the clock.
 - **Catch:** catch falling fruit in a basket that follows your palm.
 - **Goalie:** block shots at goal with both hands.
 - **Whack-a-Mole:** hit moles with a mallet, again and again, as they pop up
@@ -102,7 +102,7 @@ players out.
   back in from 2 seconds when the hands return.
 - **An open palm means "back".** Hold an open palm still for 1 second. On a
   game's start or results screen it goes back to the library. During a round it
-  pauses, except in the games you play with open palms (Keep-up, Catch, Goalie,
+  pauses, except in the games you play with open palms (Volleyball, Catch, Goalie,
   Whack-a-Mole and Bubble Pop's Color match), where it would go off by accident. A ring fills
   while you hold, so you can see it coming.
 - **Esc does the same** from the keyboard. On the pause screen, hold a hand on
@@ -122,8 +122,8 @@ the winner. Two-player scores are not added to the top-five lists.
   blade's trail is its player's colour.
 - **Bubble Pop:** player 1 pops blue bubbles on the left, player 2 pink ones on
   the right.
-- **Keep-up:** a wall down the middle. Each has their own balls and 3 lives,
-  and the round runs until both are out.
+- **Volleyball:** a net down the middle. Each has their own balls, and the
+  round runs its 60 seconds.
 - **Catch:** the same fruit, coins and spikes fall on both halves.
 - **Goalie:** each guards half of the goal and has 3 lives.
 - **Whack-a-Mole:** the same moles pop up on both halves, up to two at a time.
@@ -132,7 +132,7 @@ A hand only counts on its own player's half.
 
 ![Blade Rush with two players](docs/25-blade-rush-2p.png)
 ![Two-player results](docs/26-blade-rush-2p-results.png)
-![Keep-up with two players](docs/31-keep-up-2p.png)
+![Volleyball with two players](docs/31-volleyball-2p.png)
 ![Goalie with two players](docs/37-goalie-2p.png)
 ![Whack-a-Mole with two players](docs/46-whack-a-mole-2p.png)
 
@@ -198,22 +198,30 @@ bubbles.
 The pictures on this page come from the scripted test rounds described below,
 so they show a plain background where the camera picture would be.
 
-## Keep-up
+## Volleyball
 
 A ball drops in from the top. Get a palm under it and it bounces back up; keep
 it off the floor. Both hands work.
 
-- Each bounce is worth 10 points for every ball in the air.
-- A second ball joins after 10 bounces and a third after 30.
-- A ball that reaches the floor costs one of your 3 lives.
-- Everything speeds up gradually, to 1.25 times the starting pace by 80 bounces.
-- The fall is slow: a ball is in the air for about 2 seconds between bounces.
+- A round lasts 60 seconds. There are no lives.
+- The first touch of a ball is worth 10 points, the second touch of the same
+  ball in a row 20, the third 30, and so on up to 100 a touch. A count beside
+  the ball shows how many touches it has had.
+- A ball that reaches the floor starts its count again and is served back in
+  from the top after a moment. Your score so far is kept.
+- A second ball joins after 10 touches and a third after 30. Each ball keeps
+  its own count.
+- Everything speeds up gradually, to 1.25 times the starting pace by 80 touches.
+- The fall is slow: a ball is in the air for about 2 seconds between touches.
 
-A bounce is not true physics: any touch sends the ball up at a set speed, and
+A touch is not true physics: any touch sends the ball up at a set speed, and
 where it lands on your palm steers it left or right. That keeps the game
 playable even though the camera sees your hand slightly late.
 
-![Keep-up](docs/12-keep-up.png)
+This game was called Keep-up, with 3 lives and no clock. Its old scores are
+not carried over.
+
+![Volleyball](docs/12-volleyball.png)
 
 ## Catch
 
@@ -273,8 +281,8 @@ Every sound is synthesised by the app from a short recipe; there are no audio
 files. Sounds play on the frame the hit lands and sit left or right according to
 where on screen it happened. In Blade Rush each fruit has its own pitch and a
 combo plays a rising run of notes. In Bubble Pop each pop in a chain steps up a
-five-note scale, so a quick run of pops plays a tune, and a rally in Keep-up
-does the same. In Goalie a save's note climbs with your run of saves, and in
+five-note scale, so a quick run of pops plays a tune, and a rally on one ball
+in Volleyball does the same. In Goalie a save's note climbs with your run of saves, and in
 Whack-a-Mole each hit on the same mole is a little higher than the last.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
@@ -480,7 +488,7 @@ been played by a person yet. In particular:
   the library. The palm-pointer games invite an open hand, so this may go off
   by accident.
 - Nobody has listened to the sounds.
-- Keep-up's slower fall and Whack-a-Mole's timings (how long a mole stays up,
+- Volleyball's slow fall and points, and Whack-a-Mole's timings (how long a mole stays up,
   how close the mallet must be, how far it must lift before it can hit the
   same mole again) are set by reasoning, not by play.
 

@@ -18,7 +18,7 @@ use blade_rush::{BladeRush, GRAVITY};
 use bubble_pop::{BubblePop, Mode};
 use catch::{Catch, What};
 use goalie::Goalie;
-use keep_up::KeepUp;
+use volleyball::Volleyball;
 use whack_a_mole::WhackAMole;
 use motion_arcade::app::entries;
 use motion_arcade::audio::{Mixer, write_wav};
@@ -278,7 +278,7 @@ fn built_in_entries() -> Vec<Entry> {
     vec![
         entry("Blade Rush", "Sweep a hand through fruit", blade_rush::cover),
         entry("Bubble Pop", "Pop bubbles with your hands", bubble_pop::cover),
-        entry("Keep-up", "Bounce balls off your palms", keep_up::cover),
+        entry("Volleyball", "Keep the balls up with your palms", volleyball::cover),
         entry("Catch", "Catch fruit in a basket", catch::cover),
         entry("Goalie", "Block shots with both hands", goalie::cover),
         entry("Whack-a-Mole", "Bop the moles as they pop up", whack_a_mole::cover),
@@ -450,14 +450,14 @@ trait Scripted: Game {
     fn result(&self) -> (u32, String);
 }
 
-impl Scripted for KeepUp {
+impl Scripted for Volleyball {
     fn start_button(&self) -> Option<(f32, f32)> {
         self.button()
     }
 
     fn result(&self) -> (u32, String) {
-        let (bounces, best_rally, most_balls, _, score) = self.progress();
-        (bounces, format!("score {score}, {bounces} bounces, best rally {best_rally}, up to {most_balls} balls at once"))
+        let (touches, best_rally, most_balls, drops, score) = self.progress();
+        (touches, format!("score {score}, {touches} touches, longest rally {best_rally}, {drops} drops, up to {most_balls} balls at once"))
     }
 }
 
@@ -564,15 +564,15 @@ fn shell_round<G: Scripted>(
     rec.save_sound(slug)
 }
 
-/// Keep-up: one palm slides under whichever ball will come down soonest. After
-/// a minute it drops out of view, so the balls fall and the round ends.
-fn keep_up(rec: &mut Recorder) -> Result<(), String> {
+/// Volleyball: one palm slides under whichever ball will come down soonest.
+/// For two seconds in every fifteen it drops out of view, so a ball falls.
+fn volleyball(rec: &mut Recorder) -> Result<(), String> {
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
-    let mut game = KeepUp::new(false, 20261214);
+    let mut game = Volleyball::new(false, 20261214);
     let line = h * 0.72;
     let mut palm = (w / 2.0, line);
-    shell_round(rec, 11, "keep-up", &mut game, 15, |game, seconds| {
-        if seconds > 60.0 {
+    shell_round(rec, 11, "volleyball", &mut game, 15, |game, seconds| {
+        if seconds % 15.0 > 13.0 {
             return Vec::new();
         }
         let gravity = game.gravity(h);
@@ -769,19 +769,18 @@ fn two_players(rec: &mut Recorder) -> Result<(), String> {
         (cursors, poses)
     })?;
 
-    // Keep-up: each palm goes under its own side's lowest ball. Player 2's
-    // is too slow to keep that up for long.
-    let mut game = KeepUp::new(false, 20261219);
+    // Volleyball: each palm goes under its own side's lowest ball. Player
+    // 2's is too slow to keep that up for long.
+    let mut game = Volleyball::new(false, 20261219);
     let line = h * 0.72;
     let mut palms = TwoPalms::new(line, [1000.0, 150.0]);
-    versus_round(rec, 30, "keep-up", &mut game, KeepUp::versus, |game, now| {
+    versus_round(rec, 30, "volleyball", &mut game, Volleyball::versus, |game, now| {
         let balls = game.targets();
-        // Player 1 walks off after 40 seconds, so the round ends.
         let cursors = palms.step(|player, _| {
             let lowest = balls.iter().filter(|b| on_side(player, b.0) && b.1 < line).max_by(|a, b| a.1.total_cmp(&b.1))?;
             Some((lowest.0 + 20.0 * (now as f32 * 1.3).sin(), line))
         });
-        (cursors.into_iter().filter(|c| c.player == 1 || now < 40.0).collect(), Vec::new())
+        (cursors, Vec::new())
     })?;
 
     // Catch: each basket goes under the lowest fruit on its half.
@@ -1125,7 +1124,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     rec.sounds = 0;
     blade_rush(&mut rec)?;
     bubble_pop(&mut rec)?;
-    keep_up(&mut rec)?;
+    volleyball(&mut rec)?;
     catch(&mut rec)?;
     goalie(&mut rec)?;
     whack_a_mole(&mut rec)?;
