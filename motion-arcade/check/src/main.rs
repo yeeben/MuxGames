@@ -613,7 +613,7 @@ fn blade_rush(rec: &mut Recorder) -> Result<(), String> {
         let playing = game.button().is_none();
         if playing && sliced > 0 && !first_slice {
             first_slice = true;
-            shots.push(("2-first-slice", now + 0.1));
+            shots.push(("2-first-slice", now + 0.04));
             shots.push(("3-mid-round", now + 24.0));
         }
         if playing && combos > 0 && !first_combo {

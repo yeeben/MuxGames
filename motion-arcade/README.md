@@ -161,6 +161,11 @@ different when cut, smaller fruit higher. Fruit goes up 3 to 5 at a time at
 first, up to 10 by the end, and every sixth time a burst of 10 to 15 goes up
 one after another. Catch drops the same eleven.
 
+Each hand shows as a sword. Its tip is the point that cuts, and it points the
+way the hand is moving, with a glowing trail behind it; held still, it turns
+slowly back to point up. In a two-player round its guard and trail are the
+player's colour.
+
 The blade follows the middle of your palm, not a fingertip. The camera holds on
 to a palm better when a hand moves fast, at the cost of needing a bigger
 movement: a flick of the wrist moves a fingertip a long way and the palm hardly
@@ -187,6 +192,7 @@ screen to pick the other one.
 
 ![Blade Rush start screen](docs/1-start.png)
 ![Just fruit](docs/41-blade-rush-just-fruit.png)
+![A swipe, with the sword at the hand](docs/2-first-slice.png)
 ![A three-fruit combo](docs/4-combo.png)
 ![Every fruit, whole and cut, and the spike ball](docs/60-fruit.png)
 ![Round results](docs/6-results.png)
