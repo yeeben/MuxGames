@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
@@ -162,10 +162,19 @@ struct App {
     t_last_frame: Option<f64>,
     frame_times: VecDeque<f64>,
     confirm: bool,
+    /// Where the mouse is, in pixels; when it last moved; whether its
+    /// pointer is showing; and where it was clicked this frame.
+    mouse: (f32, f32),
+    mouse_moved: f64,
+    mouse_shown: bool,
+    click: Option<(f32, f32)>,
     show_camera: bool,
     show_debug: bool,
     error: Option<String>,
 }
+
+/// On the whole screen, the mouse pointer hides this long after it last moved.
+const MOUSE_SHOWS_SECONDS: f64 = 3.0;
 
 impl App {
     /// Starts the game in the package `id`, if it can be played.
@@ -281,6 +290,7 @@ impl App {
             hands,
             confirm: std::mem::take(&mut self.confirm),
             typed: self.typed.take(),
+            click: self.click.take(),
             fps: self.frame_times.len() as f32,
             latency_ms: self.tracker.latency_ms,
             players: if in_game { self.players.count } else { 1 },
@@ -441,6 +451,7 @@ impl ApplicationHandler for App {
             }
         };
         window.set_cursor_visible(self.opts.windowed);
+        self.mouse_shown = self.opts.windowed;
         if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
             self.refresh_hz = mhz as f32 / 1000.0;
         }
@@ -469,7 +480,24 @@ impl ApplicationHandler for App {
                 event: KeyEvent { logical_key, state: ElementState::Pressed, repeat: false, .. },
                 ..
             } => self.key(&logical_key, event_loop),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse = (position.x as f32, position.y as f32);
+                self.mouse_moved = host_now();
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                self.click = Some(self.mouse);
+                self.mouse_moved = host_now();
+            }
             WindowEvent::RedrawRequested => {
+                // On the whole screen the mouse pointer shows only while the
+                // mouse is in use, so it is not left lying over a game.
+                let show = self.opts.windowed || host_now() - self.mouse_moved < MOUSE_SHOWS_SECONDS;
+                if show != self.mouse_shown {
+                    if let Some(window) = &self.window {
+                        window.set_cursor_visible(show);
+                    }
+                    self.mouse_shown = show;
+                }
                 self.frame();
                 if self.opts.seconds.is_some_and(|s| host_now() - self.t_start >= s) {
                     event_loop.exit();
@@ -576,6 +604,10 @@ pub fn run() {
         t_last_frame: None,
         frame_times: VecDeque::new(),
         confirm: false,
+        mouse: (0.0, 0.0),
+        mouse_moved: f64::NEG_INFINITY,
+        mouse_shown: true,
+        click: None,
         show_camera: true,
         show_debug: false,
         error: None,

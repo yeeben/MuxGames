@@ -192,6 +192,9 @@ pub struct Input {
     pub confirm: bool,
     /// A letter or digit key pressed this frame, in lower case.
     pub typed: Option<char>,
+    /// Where the mouse button was pressed this frame, in pixels, if it was.
+    /// A click on a button presses it at once.
+    pub click: Option<(f32, f32)>,
     /// For the tracking chip: frames per second and camera-to-screen delay.
     pub fps: f32,
     pub latency_ms: f32,
@@ -215,6 +218,7 @@ impl Default for Input {
             hands: Vec::new(),
             confirm: false,
             typed: None,
+            click: None,
             fps: 120.0,
             latency_ms: 85.0,
             players: 1,
@@ -394,6 +398,9 @@ pub const ARM_MARGIN: f32 = 0.3;
 /// press whatever button turned up under them. It goes by where hands are,
 /// not which hands they are, so a hand the camera loses for a moment gets
 /// no second chance.
+///
+/// A mouse click on a button presses it at once, armed or not, as a key
+/// would: nobody clicks by accident.
 pub struct DwellButton {
     pub x: f32,
     pub y: f32,
@@ -410,11 +417,42 @@ pub struct DwellButton {
     armed: bool,
     /// A hand is on it but it has not been clear of hands yet.
     blocked: bool,
+    /// Seconds a hand must rest on it, and whether it must first have been
+    /// clear of hands.
+    hold: f32,
+    needs_clear: bool,
 }
 
 impl DwellButton {
     pub fn new() -> Self {
-        Self { x: 0.0, y: 0.0, w: 0.0, h: 0.0, progress: 0.0, at: None, seen: None, shown_for: 0.0, clear_for: 0.0, armed: false, blocked: false }
+        Self {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            progress: 0.0,
+            at: None,
+            seen: None,
+            shown_for: 0.0,
+            clear_for: 0.0,
+            armed: false,
+            blocked: false,
+            hold: DWELL_SECONDS,
+            needs_clear: true,
+        }
+    }
+
+    /// A button a hand must rest on for `seconds`, not `DWELL_SECONDS`.
+    pub fn hold_for(mut self, seconds: f32) -> Self {
+        self.hold = seconds;
+        self
+    }
+
+    /// A button that arms on its delay alone: a hand resting on it as it
+    /// appears need not move away and come back.
+    pub fn armed_by_delay_alone(mut self) -> Self {
+        self.needs_clear = false;
+        self
     }
 
     fn holds(&self, c: &Cursor) -> bool {
@@ -443,13 +481,17 @@ impl DwellButton {
         if !self.armed {
             let near = input.cursors.iter().any(|c| self.near(c));
             self.clear_for = if near { 0.0 } else { self.clear_for + input.dt };
-            self.armed = self.shown_for >= ARM_SECONDS && self.clear_for >= CLEAR_SECONDS;
+            self.armed = self.shown_for >= ARM_SECONDS && (!self.needs_clear || self.clear_for >= CLEAR_SECONDS);
+        }
+        if input.click.is_some_and(|(x, y)| x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h) {
+            self.progress = 0.0;
+            return true;
         }
         let on = input.cursors.iter().find(|c| self.holds(c)).map(|c| (c.x, c.y));
         self.blocked = !self.armed && self.shown_for >= ARM_SECONDS && on.is_some();
         self.at = on.filter(|_| self.armed);
         if self.at.is_some() {
-            self.progress += input.dt / DWELL_SECONDS;
+            self.progress += input.dt / self.hold;
         } else {
             self.progress = (self.progress - input.dt * 3.0).max(0.0);
         }
@@ -606,6 +648,28 @@ mod tests {
         // Outside the margin it arms.
         assert_eq!(press(&mut button, 6.0, &[(1, 140.0)]), None);
         assert!(button.is_armed());
+    }
+
+    #[test]
+    fn a_mouse_click_presses_a_button_at_once() {
+        let mut button = DwellButton::new();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        // On its first frame, dimmed, with a hand resting on it.
+        let mut input = at(0.0, &[(1, 50.0)]);
+        input.click = Some((300.0, 50.0));
+        assert!(!button.update(&input), "a click beside it does nothing");
+        input.click = Some((50.0, 50.0));
+        assert!(button.update(&input));
+    }
+
+    #[test]
+    fn a_button_can_ask_for_a_longer_hold_and_no_moving_away() {
+        let mut button = DwellButton::new().hold_for(1.5).armed_by_delay_alone();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        // A hand on it from the start: its delay, then the hold.
+        let frames = press(&mut button, 0.0, &[(1, 50.0)]).unwrap();
+        let expected = ((ARM_SECONDS + 1.5) / 0.02) as usize;
+        assert!((expected - 2..=expected + 2).contains(&frames), "{frames}");
     }
 
     #[test]

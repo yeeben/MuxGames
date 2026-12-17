@@ -344,8 +344,8 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
     // Rest a fingertip on the second game until it is chosen.
     let (x, y) = library.card(1);
-    // The cards cannot be pressed until they have been clear of hands for a
-    // moment, so the hand starts at the bottom of the screen.
+    // The hand starts at the bottom of the screen and moves onto the card
+    // once the cards are past the delay in which they are dimmed.
     let on_card = Cursor { player: 0, id: 1, x: x + 150.0, y: y - 100.0 };
     let wait = (arcade_sdk::ARM_SECONDS + 0.3) as f64;
     let mut now = 0.0;
@@ -380,8 +380,9 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     if library.page() != 1 {
         return Err("Resting a fingertip on NEXT did not turn the library's page.".into());
     }
-    // The hand stays on NEXT, which is new with the page: it must not turn
-    // the page again, and says the hand has to move away first.
+    // The hand stays on NEXT, which is new with the page. In the library it
+    // need not move away first, but it must not turn the page again before
+    // the new button's delay and a full hold have passed.
     let mut input = frame(now, vec![cursor], Vec::new());
     for _ in 0..(2.0 / DT) as usize {
         now += DT as f64;
@@ -389,7 +390,7 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
         library.update(&input, w, h, &mut Out::default());
     }
     if library.page() != 1 {
-        return Err("A hand left resting on NEXT turned the library's page twice.".into());
+        return Err("A hand left resting on NEXT turned the library's page again within 2 seconds.".into());
     }
     rec.shoot("54-library-page-2", 0x15181D, |g| library.render(g, &input, "ON"))?;
     let mut input = frame(now, Vec::new(), Vec::new());
@@ -398,6 +399,25 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     if chosen != Some(6) {
         return Err(format!("Key 1 on the second page chose {chosen:?}, not the seventh game."));
     }
+
+    // The mouse: a click on NEXT turns the page at once, and a click on a
+    // card chooses it, with no hand in view and no waiting.
+    let mut library = Library::new(built_in_entries(), false);
+    library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
+    let mut click = frame(DT as f64, Vec::new(), Vec::new());
+    click.click = library.next_button();
+    library.update(&click, w, h, &mut Out::default());
+    if library.page() != 1 {
+        return Err("A mouse click on NEXT did not turn the library's page.".into());
+    }
+    library.update(&frame(2.0 * DT as f64, Vec::new(), Vec::new()), w, h, &mut Out::default());
+    let mut click = frame(3.0 * DT as f64, Vec::new(), Vec::new());
+    click.click = Some(library.card(7));
+    let chosen = library.update(&click, w, h, &mut Out::default());
+    if chosen != Some(7) {
+        return Err(format!("A mouse click on the eighth game's card chose {chosen:?}."));
+    }
+    println!("  a mouse click turns the page and chooses a game");
     Ok(())
 }
 
@@ -1333,6 +1353,16 @@ fn host_screens(rec: &mut Recorder) -> Result<(), String> {
         return Err("A hand that moved away from START and came back did not start the round.".into());
     }
     println!("  hands resting on START and on the back button pressed neither");
+    // The mouse presses a game's buttons too, at once.
+    let mut game = Catch::new(false, 1);
+    game.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
+    let mut click = frame(DT as f64, Vec::new(), Vec::new());
+    click.click = Some(start);
+    game.update(&click, w, h, &mut Out::default());
+    if !game.in_play() {
+        return Err("A mouse click on START did not start the round.".into());
+    }
+    println!("  a mouse click on START started the round");
 
     // Pause: first with the players gone, then the pause screen itself.
     let mut game = Catch::new(false, 1);

@@ -25,6 +25,15 @@ pub struct Entry {
 /// Cards on one page: two rows of three.
 pub const PER_PAGE: usize = 6;
 
+/// How long a hand rests on a card or a page button to choose it. Longer
+/// than elsewhere, because here a hand need not move away and come back
+/// first: a hand left where it was must not choose something too soon.
+pub const HOLD_SECONDS: f32 = 1.5;
+
+fn button() -> DwellButton {
+    DwellButton::new().hold_for(HOLD_SECONDS).armed_by_delay_alone()
+}
+
 pub struct Library {
     entries: Vec<Entry>,
     /// One button per entry. Only the current page's are placed and live.
@@ -47,8 +56,8 @@ impl Library {
             entries: Vec::new(),
             cards: Vec::new(),
             page: 0,
-            previous: DwellButton::new(),
-            next: DwellButton::new(),
+            previous: button(),
+            next: button(),
             bests: Vec::new(),
             saved,
             scale: 1.0,
@@ -61,7 +70,7 @@ impl Library {
     /// Replaces the games on show, after packages were added, removed or rebuilt.
     pub fn set_entries(&mut self, entries: Vec<Entry>) {
         self.entries = entries;
-        self.cards = (0..self.entries.len()).map(|_| DwellButton::new()).collect();
+        self.cards = (0..self.entries.len()).map(|_| button()).collect();
         // Stay on the same page if it is still there.
         self.page = self.page.min(self.pages() - 1);
         self.explain.1 = 0.0;
@@ -92,8 +101,8 @@ impl Library {
         self.page = (self.page as isize + by).rem_euclid(pages) as usize;
         // Fresh buttons, so a hand resting where a card was does not carry
         // its dwell over to the card that is there now.
-        self.cards.iter_mut().for_each(|card| *card = DwellButton::new());
-        (self.previous, self.next) = (DwellButton::new(), DwellButton::new());
+        self.cards.iter_mut().for_each(|card| *card = button());
+        (self.previous, self.next) = (button(), button());
         out.play(Sfx::new(Wave::Triangle, 520.0, 700.0, 0.08, 0.18));
     }
 
@@ -179,9 +188,9 @@ impl Library {
         let hint = if self.cards.is_empty() {
             ("NO GAMES FOUND. BUILD AND INSTALL ONE WITH THE ARCADE TOOL, THEN IT WILL SHOW UP HERE.".to_string(), AMBER)
         } else if input.cursors.is_empty() {
-            (format!("NO HAND IN VIEW. RAISE A HAND, OR {keys}."), AMBER)
+            (format!("NO HAND IN VIEW. RAISE A HAND, CLICK A GAME, OR {keys}."), AMBER)
         } else {
-            (format!("HOLD YOUR FINGER ON A GAME, OR {keys}"), MUTED)
+            (format!("HOLD YOUR FINGER ON A GAME, CLICK IT, OR {keys}"), MUTED)
         };
         g.text_centered(w / 2.0, 138.0 * u, 2.5 * u, &hint.0, rgb(hint.1, 1.0));
 
@@ -364,35 +373,49 @@ mod tests {
     #[test]
     fn a_hand_held_on_next_turns_the_page() {
         let mut library = Library::new((0..7).map(|i| entry(&format!("Game {i}"), false)).collect(), false);
-        library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
+        let (w, h) = (1440.0, 900.0);
+        library.update(&Input::default(), w, h, &mut Out::default());
         let (x, y) = library.next_button().unwrap();
         let hand = Input { cursors: vec![arcade_sdk::Cursor { player: 0, id: 1, x, y }], ..Default::default() };
-        // A hand on NEXT as the library appears does not turn the page.
-        let mut held = 0.0;
-        while held < 3.0 {
-            library.update(&hand, 1440.0, 900.0, &mut Out::default());
-            held += hand.dt;
+        // Seconds the hand rests on NEXT before the page turns.
+        let turn = |library: &mut Library| {
+            let (from, mut held) = (library.page(), 0.0);
+            while library.page() == from && held < 5.0 {
+                library.update(&hand, w, h, &mut Out::default());
+                held += hand.dt;
+            }
+            held
+        };
+        // The buttons are already past their delay: only the hold is left.
+        let mut shown = 0.0;
+        while shown < 1.0 {
+            library.update(&Input::default(), w, h, &mut Out::default());
+            shown += hand.dt;
         }
+        let held = turn(&mut library);
+        assert_eq!(library.page(), 1);
+        assert!((held - HOLD_SECONDS).abs() < 0.05, "{held}");
+        // The hand need not move away: left on NEXT, which is new with the
+        // page, it turns the page again after the delay and another hold.
+        let held = turn(&mut library);
         assert_eq!(library.page(), 0);
-        // Once it has moved away for a moment and come back, it does.
-        let mut away = 0.0;
-        while away < 0.5 {
-            library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
-            away += hand.dt;
-        }
-        let mut now = 0.0;
-        while library.page() == 0 && now < 2.0 {
-            library.update(&hand, 1440.0, 900.0, &mut Out::default());
-            now += hand.dt;
-        }
+        assert!((held - HOLD_SECONDS - arcade_sdk::ARM_SECONDS).abs() < 0.05, "{held}");
+    }
+
+    #[test]
+    fn a_mouse_click_chooses_at_once() {
+        let mut library = Library::new((0..7).map(|i| entry(&format!("Game {i}"), false)).collect(), false);
+        let (w, h) = (1440.0, 900.0);
+        library.update(&Input::default(), w, h, &mut Out::default());
+        let click = |at: (f32, f32)| Input { click: Some(at), ..Default::default() };
+        // On NEXT, then on the only card of the second page, then on nothing.
+        let next = library.next_button().unwrap();
+        assert_eq!(library.update(&click(next), w, h, &mut Out::default()), None);
         assert_eq!(library.page(), 1);
-        // The hand still resting there does not turn it straight back.
-        let mut held = 0.0;
-        while held < 3.0 {
-            library.update(&hand, 1440.0, 900.0, &mut Out::default());
-            held += hand.dt;
-        }
-        assert_eq!(library.page(), 1);
+        library.update(&Input::default(), w, h, &mut Out::default());
+        let card = library.card(6);
+        assert_eq!(library.update(&click(card), w, h, &mut Out::default()), Some(6));
+        assert_eq!(library.update(&click((5.0, 5.0)), w, h, &mut Out::default()), None);
     }
 
     #[test]

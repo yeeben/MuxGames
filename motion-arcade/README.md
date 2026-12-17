@@ -19,8 +19,8 @@ body in Pose Match and Dodge, up to four at a time. It comes with eight games:
 ![The library screen](docs/0-library.png)
 
 The library shows six games to a page. With more than six, PREVIOUS and NEXT
-buttons under the cards turn the pages: hold a fingertip on one, or press the
-left and right arrow keys.
+buttons under the cards turn the pages: hold a fingertip on one, click it, or
+press the left and right arrow keys.
 
 ![The library's second page](docs/54-library-page-2.png)
 
@@ -67,9 +67,13 @@ inside the app as packages.
 Stand or sit so the camera can see your hands, about an arm's length or more
 from the screen.
 
-To choose anything on screen, hold a fingertip on it for 0.8 seconds. In every
-game but Bubble Pop the pointer follows your palm, so there you hold your palm
-on it.
+To choose anything on screen, hold a fingertip on it for 0.8 seconds, or for
+1.5 seconds in the library. In every game but Bubble Pop the pointer follows
+your palm, so there you hold your palm on it.
+
+A mouse click on any button presses it at once, on every screen. When the app
+fills the screen, the mouse pointer shows while the mouse is in use and hides
+3 seconds after it last moved.
 
 Buttons are made hard to press by accident, because hands are often already
 in view when a screen appears: still raised from the framing check, or busy in
@@ -82,6 +86,10 @@ a round when the results come up.
   come back, and the button says so. This goes by where hands are, not which
   hands they are, so a hand the camera loses for a moment gets no second
   chance.
+- The library is the exception: its cards and page buttons do not ask a hand
+  to move away and come back. They take the longer 1.5-second hold instead.
+  So a hand left resting on NEXT turns a page every 2.3 seconds: the new
+  button's 0.8-second delay, then its hold.
 - The button that goes back a screen (LIBRARY, or MODES on the results of
   Blade Rush and Bubble Pop) is always just left of the screen's main
   button: before START or the mode buttons, before PLAY AGAIN, and before
@@ -92,7 +100,8 @@ a round when the results come up.
 
 ![A start screen: LIBRARY just left of START, both low down](docs/14-catch-start.png)
 
-The keys below do the same without a hand, and are not delayed.
+The keys below do the same without a hand, and neither they nor the mouse are
+delayed.
 
 | Key | What it does |
 | --- | --- |
@@ -624,8 +633,11 @@ stand-in hands, and by running the real app with nobody in front of the camera
 been played by a person yet. In particular:
 
 - The 0.8 seconds before a new button can be pressed, the 0.3 seconds it must
-  be clear of hands, and the margin round it are set by reasoning. They may
-  feel slow, or still let a drifting hand through.
+  be clear of hands, the margin round it, and the library's 1.5-second hold
+  are set by reasoning. They may feel slow, or still let a drifting hand
+  through.
+- Mouse clicks were checked by scripted clicks on the buttons, not with a
+  real mouse in the app's window.
 - The framing check's limits for "too near", "too far" and "too dark" are
   guesses.
 - So is how much movement pops a bubble, and how much smaller a bystander's
