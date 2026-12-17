@@ -737,8 +737,8 @@ impl BladeRush {
         } else {
             ("HOLD YOUR HAND ON A MODE, OR PRESS 1 OR 2", MUTED)
         };
-        g.text_centered(w / 2.0, 722.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
-        self.library.draw_quiet(g, "LIBRARY");
+        g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
+        ui::draw_back(g, &self.library, "LIBRARY");
     }
 
     fn draw_over(&self, g: &mut Shapes, previous_best: u32) {
@@ -746,7 +746,7 @@ impl BladeRush {
             let rows = [("FRUIT SLICED", self.versus_sliced.map(|n| n.to_string()))];
             ui::draw_versus(g, &format!("BLADE RUSH   {}   TWO PLAYERS   ROUND OVER", self.mode.name()), self.versus, &rows);
             self.again.draw(g, "PLAY AGAIN", CYAN, INK);
-            self.modes.draw_quiet(g, "MODES");
+            ui::draw_back(g, &self.modes, "MODES");
             return;
         }
         let accuracy = if self.launched > 0 { self.sliced * 100 / self.launched } else { 0 };
@@ -765,7 +765,7 @@ impl BladeRush {
             },
         );
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
-        self.modes.draw_quiet(g, "MODES");
+        ui::draw_back(g, &self.modes, "MODES");
     }
 }
 
@@ -775,9 +775,10 @@ impl Game for BladeRush {
         let u = h / 900.0;
         match self.phase {
             Phase::Ready => {
-                self.start.place(w / 2.0 - 400.0 * u, 510.0 * u, 380.0 * u, 130.0 * u);
-                self.just_fruit.place(w / 2.0 + 20.0 * u, 510.0 * u, 380.0 * u, 130.0 * u);
-                self.library.place(w / 2.0 - 140.0 * u, 762.0 * u, 280.0 * u, 84.0 * u);
+                // Low down, under where hands are held for the framing check.
+                self.start.place(w / 2.0 - 400.0 * u, 660.0 * u, 380.0 * u, 130.0 * u);
+                self.just_fruit.place(w / 2.0 + 20.0 * u, 660.0 * u, 380.0 * u, 130.0 * u);
+                ui::place_back(&mut self.library, h);
                 // Return starts the mode played last.
                 if self.start.update(input) || input.typed == Some('1') || (input.confirm && self.mode == Mode::Classic) {
                     self.begin(Mode::Classic, input.players);

@@ -372,12 +372,28 @@ pub const DWELL_SECONDS: f32 = 0.8;
 /// its next update is the moment it appears.
 const UNSEEN_SECONDS: f64 = 0.25;
 
+/// A button cannot be pressed for this long after it appears, so there is
+/// time to see a new screen before anything on it reacts.
+pub const ARM_SECONDS: f32 = 0.8;
+
+/// Nor until no hand has been on it, or within `ARM_MARGIN` of it, for this
+/// long since it appeared.
+pub const CLEAR_SECONDS: f32 = 0.3;
+
+/// How far round a button a hand keeps it from arming, as a share of the
+/// button's shorter side.
+pub const ARM_MARGIN: f32 = 0.3;
+
 /// A large button selected by dwelling. Sizes are in pixels.
 ///
-/// A hand that is already on a button when the button appears does not
-/// press it: it has to leave the button and come back. Hands raised for the
-/// framing check, or busy in a round when the results come up, would
-/// otherwise press whatever button turned up under them.
+/// A button is not live the moment it appears. It arms once it has been on
+/// screen for `ARM_SECONDS` and has, at some point since it appeared, gone
+/// `CLEAR_SECONDS` with no hand on it or just beside it. Until then it is
+/// drawn dimmed and no hand can press it. Hands raised for the framing
+/// check, or busy in a round when the results come up, would otherwise
+/// press whatever button turned up under them. It goes by where hands are,
+/// not which hands they are, so a hand the camera loses for a moment gets
+/// no second chance.
 pub struct DwellButton {
     pub x: f32,
     pub y: f32,
@@ -388,17 +404,27 @@ pub struct DwellButton {
     at: Option<(f32, f32)>,
     /// When the button was last updated, if it has been.
     seen: Option<f64>,
-    /// Cursors that were on the button when it appeared and have not left it.
-    waiting: Vec<u32>,
+    /// Seconds since it appeared, and seconds it has just spent clear of hands.
+    shown_for: f32,
+    clear_for: f32,
+    armed: bool,
+    /// A hand is on it but it has not been clear of hands yet.
+    blocked: bool,
 }
 
 impl DwellButton {
     pub fn new() -> Self {
-        Self { x: 0.0, y: 0.0, w: 0.0, h: 0.0, progress: 0.0, at: None, seen: None, waiting: Vec::new() }
+        Self { x: 0.0, y: 0.0, w: 0.0, h: 0.0, progress: 0.0, at: None, seen: None, shown_for: 0.0, clear_for: 0.0, armed: false, blocked: false }
     }
 
     fn holds(&self, c: &Cursor) -> bool {
         c.x >= self.x && c.x <= self.x + self.w && c.y >= self.y && c.y <= self.y + self.h
+    }
+
+    /// On the button or within the margin round it.
+    fn near(&self, c: &Cursor) -> bool {
+        let m = ARM_MARGIN * self.w.min(self.h);
+        c.x >= self.x - m && c.x <= self.x + self.w + m && c.y >= self.y - m && c.y <= self.y + self.h + m
     }
 
     pub fn place(&mut self, x: f32, y: f32, w: f32, h: f32) {
@@ -410,17 +436,18 @@ impl DwellButton {
         let appeared = self.seen.is_none_or(|seen| (input.now - seen).abs() > UNSEEN_SECONDS);
         self.seen = Some(input.now);
         if appeared {
-            self.progress = 0.0;
-            self.waiting = input.cursors.iter().filter(|c| self.holds(c)).map(|c| c.id).collect();
+            (self.progress, self.shown_for, self.clear_for, self.armed) = (0.0, 0.0, 0.0, false);
         } else {
-            let on: Vec<u32> = input.cursors.iter().filter(|c| self.holds(c)).map(|c| c.id).collect();
-            self.waiting.retain(|id| on.contains(id));
+            self.shown_for += input.dt;
         }
-        self.at = input
-            .cursors
-            .iter()
-            .find(|c| self.holds(c) && !self.waiting.contains(&c.id))
-            .map(|c| (c.x, c.y));
+        if !self.armed {
+            let near = input.cursors.iter().any(|c| self.near(c));
+            self.clear_for = if near { 0.0 } else { self.clear_for + input.dt };
+            self.armed = self.shown_for >= ARM_SECONDS && self.clear_for >= CLEAR_SECONDS;
+        }
+        let on = input.cursors.iter().find(|c| self.holds(c)).map(|c| (c.x, c.y));
+        self.blocked = !self.armed && self.shown_for >= ARM_SECONDS && on.is_some();
+        self.at = on.filter(|_| self.armed);
         if self.at.is_some() {
             self.progress += input.dt / DWELL_SECONDS;
         } else {
@@ -433,11 +460,32 @@ impl DwellButton {
         false
     }
 
+    /// Hands can press it now.
+    pub fn is_armed(&self) -> bool {
+        self.armed
+    }
+
+    /// Dims a button that cannot be pressed yet, and says why if a hand is
+    /// waiting on it. `draw` includes it; a screen that draws its own button
+    /// calls this after drawing it, with its corner radius.
+    pub fn draw_veil(&self, g: &mut Shapes, radius: f32) {
+        if self.armed {
+            return;
+        }
+        let u = g.unit();
+        g.rrect(self.x, self.y, self.w, self.h, radius, rgb(0x080A0E, 0.5));
+        if self.blocked {
+            let px = (1.6 * u).min(self.w / Shapes::text_width(1.0, "MOVE AWAY AND BACK") * 0.9);
+            g.text_centered(self.x + self.w / 2.0, self.y + self.h - 9.0 * px, px, "MOVE AWAY AND BACK", rgb(0xFFB020, 1.0));
+        }
+    }
+
     pub fn draw(&self, g: &mut Shapes, label: &str, fill: u32, ink: u32) {
         let u = g.unit();
         g.rrect(self.x, self.y, self.w, self.h, 22.0 * u, rgb(fill, 1.0));
         let px = 5.0 * u;
         g.text_centered(self.x + self.w / 2.0, self.y + self.h / 2.0 - 3.5 * px, px, label, rgb(ink, 1.0));
+        self.draw_veil(g, 22.0 * u);
         self.draw_ring(g);
     }
 
@@ -495,12 +543,29 @@ mod tests {
         (0..150).find(|&i| button.update(&at(start + i as f64 * 0.02, cursors)))
     }
 
-    #[test]
-    fn a_hand_resting_on_a_button_presses_it() {
+    /// A 100 by 100 button that has been on screen, clear of hands, for a second.
+    fn armed_button() -> DwellButton {
         let mut button = DwellButton::new();
         button.place(0.0, 0.0, 100.0, 100.0);
-        button.update(&at(0.0, &[(1, 300.0)]));
-        assert!(press(&mut button, 0.02, &[(1, 50.0)]).is_some_and(|n| (38..=40).contains(&n)));
+        assert_eq!(press(&mut button, 0.0, &[]), None);
+        assert!(button.is_armed());
+        button
+    }
+
+    #[test]
+    fn a_hand_resting_on_an_armed_button_presses_it() {
+        let mut button = armed_button();
+        assert!(press(&mut button, 3.0, &[(1, 50.0)]).is_some_and(|n| (38..=40).contains(&n)));
+    }
+
+    #[test]
+    fn a_button_arms_a_moment_after_it_appears() {
+        let mut button = DwellButton::new();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        // A hand well away from it: the button still waits out its delay.
+        let frames = (0..150).find(|&i| { button.update(&at(i as f64 * 0.02, &[(1, 300.0)])); button.is_armed() });
+        let wait = (ARM_SECONDS / 0.02) as usize;
+        assert!(frames.is_some_and(|n| (wait - 1..=wait + 1).contains(&n)), "{frames:?}");
     }
 
     #[test]
@@ -508,20 +573,47 @@ mod tests {
         let mut button = DwellButton::new();
         button.place(0.0, 0.0, 100.0, 100.0);
         assert_eq!(press(&mut button, 0.0, &[(1, 50.0)]), None);
-        // Another hand that comes onto it still presses it.
-        assert!(press(&mut button, 3.0, &[(1, 50.0), (2, 60.0)]).is_some());
-        // The first hand, once it has left and come back, does too.
-        button.update(&at(6.0, &[(1, 300.0)]));
-        assert!(press(&mut button, 6.02, &[(1, 50.0)]).is_some());
+        assert!(!button.is_armed() && button.blocked);
+        // Leaving for a moment arms it, and coming back presses it.
+        for i in 0..20 {
+            button.update(&at(3.0 + i as f64 * 0.02, &[(1, 300.0)]));
+        }
+        assert!(button.is_armed());
+        assert!(press(&mut button, 3.4, &[(1, 50.0)]).is_some());
+    }
+
+    #[test]
+    fn a_hand_the_camera_loses_for_a_moment_gets_no_second_chance() {
+        let mut button = DwellButton::new();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        assert_eq!(press(&mut button, 0.0, &[(1, 50.0)]), None);
+        // Gone for two frames, then back in the same place under a new number.
+        button.update(&at(3.0, &[]));
+        button.update(&at(3.02, &[]));
+        assert_eq!(press(&mut button, 3.04, &[(2, 50.0)]), None);
+        // A second hand coming onto it does not press it either.
+        assert_eq!(press(&mut button, 6.04, &[(2, 50.0), (3, 60.0)]), None);
+    }
+
+    #[test]
+    fn a_hand_just_beside_a_button_keeps_it_from_arming() {
+        let mut button = DwellButton::new();
+        button.place(0.0, 0.0, 100.0, 100.0);
+        // 20 pixels off its edge, inside the margin, then drifting onto it.
+        assert_eq!(press(&mut button, 0.0, &[(1, 120.0)]), None);
+        assert!(!button.is_armed());
+        assert_eq!(press(&mut button, 3.0, &[(1, 90.0)]), None);
+        // Outside the margin it arms.
+        assert_eq!(press(&mut button, 6.0, &[(1, 140.0)]), None);
+        assert!(button.is_armed());
     }
 
     #[test]
     fn a_button_that_was_off_screen_appears_afresh() {
-        let mut button = DwellButton::new();
-        button.place(0.0, 0.0, 100.0, 100.0);
-        button.update(&at(0.0, &[(1, 300.0)]));
+        let mut button = armed_button();
         // Not updated for a while (another screen was showing), then back
         // with the hand already on it.
         assert_eq!(press(&mut button, 10.0, &[(1, 50.0)]), None);
+        assert!(!button.is_armed());
     }
 }

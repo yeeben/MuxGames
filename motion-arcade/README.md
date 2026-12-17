@@ -69,10 +69,29 @@ from the screen.
 
 To choose anything on screen, hold a fingertip on it for 0.8 seconds. In every
 game but Bubble Pop the pointer follows your palm, so there you hold your palm
-on it. A hand that is already on a button when the button appears does not
-press it: move it off and back. Hands still raised from the framing check, or
-busy in a round when the results come up, would otherwise press whatever
-button turns up under them. The keys below do the same without a hand.
+on it.
+
+Buttons are made hard to press by accident, because hands are often already
+in view when a screen appears: still raised from the framing check, or busy in
+a round when the results come up.
+
+- A button cannot be pressed for the first 0.8 seconds it is on screen, and
+  is drawn dimmed until it can.
+- Nor can it be pressed until no hand has been on it, or just beside it, for
+  0.3 seconds. A hand resting on a button as it appears has to move away and
+  come back, and the button says so. This goes by where hands are, not which
+  hands they are, so a hand the camera loses for a moment gets no second
+  chance.
+- The button that goes back a screen (LIBRARY, or MODES on the results of
+  Blade Rush and Bubble Pop) is always in the top left corner, where hands
+  are rarely held and mostly outside the area the framing check asks for
+  hands in.
+- A game's START button, or its mode buttons, sit low on the start screen,
+  under where hands are held for the framing check.
+
+![A start screen: the back button top left, START low down](docs/14-catch-start.png)
+
+The keys below do the same without a hand, and are not delayed.
 
 | Key | What it does |
 | --- | --- |
@@ -119,7 +138,8 @@ players out.
   Whack-a-Mole and Bubble Pop's Color match), where it would go off by accident. A ring fills
   while you hold, so you can see it coming.
 - **Esc does the same** from the keyboard. On the pause screen, hold a hand on
-  RESUME or LIBRARY, or press Return to resume or Esc to leave.
+  RESUME, or on LIBRARY in the top left corner, or press Return to resume or
+  Esc to leave.
 
 ![The pause screen](docs/23-paused-menu.png)
 
@@ -603,6 +623,9 @@ stand-in hands, and by running the real app with nobody in front of the camera
 (it starts every game from its package and drops no frames). None of it has
 been played by a person yet. In particular:
 
+- The 0.8 seconds before a new button can be pressed, the 0.3 seconds it must
+  be clear of hands, and the margin round it are set by reasoning. They may
+  feel slow, or still let a drifting hand through.
 - The framing check's limits for "too near", "too far" and "too dark" are
   guesses.
 - So is how much movement pops a bubble, and how much smaller a bystander's

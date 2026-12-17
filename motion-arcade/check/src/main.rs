@@ -41,10 +41,45 @@ const SWIPE_SPEED: f32 = 3000.0;
 /// A stand-in player. It rests a fingertip on buttons to press them, swipes
 /// through as many fruit as it can in one go, and steers clear of spike balls.
 /// Between swipes its hand is out of view, as a real hand often is.
+/// How a stand-in hand goes to a button: a button that has just appeared
+/// cannot be pressed until it has been clear of hands for a moment, so the
+/// hand waits well above it first, then moves onto it.
+#[derive(Default)]
+struct Reach {
+    button: Option<(f32, f32)>,
+    frames: u32,
+}
+
+impl Reach {
+    /// Where the hand should be this frame to press the button at `button`.
+    fn towards(&mut self, button: (f32, f32)) -> (f32, f32) {
+        if self.button != Some(button) {
+            (self.button, self.frames) = (Some(button), 0);
+        }
+        self.frames += 1;
+        let waiting = (self.frames as f32) * DT < arcade_sdk::ARM_SECONDS + 0.3;
+        (button.0, button.1 - if waiting { 300.0 } else { 0.0 })
+    }
+
+    fn done(&mut self) {
+        self.button = None;
+    }
+}
+
+/// Lets a start or results screen stand for a moment before its picture,
+/// so its buttons are past the delay in which they are dimmed.
+fn settle<G: Game + ?Sized>(game: &mut G, input: &mut Input, w: f32, h: f32) {
+    for _ in 0..((arcade_sdk::ARM_SECONDS + 0.2) / DT) as usize {
+        input.now += DT as f64;
+        game.update(input, w, h, &mut Out::default());
+    }
+}
+
 struct Bot {
     x: f32,
     y: f32,
     visible: bool,
+    reach: Reach,
     /// The swipe in progress: points still to pass through, in order.
     path: Vec<(f32, f32)>,
     rest_until: f64,
@@ -81,12 +116,14 @@ impl Bot {
     }
 
     fn step(&mut self, game: &BladeRush, now: f64) {
-        if let Some((x, y)) = game.button() {
+        if let Some(button) = game.button() {
             // Off-centre, so the ring does not cover the label in pictures.
+            let (x, y) = self.reach.towards(button);
             (self.x, self.y, self.visible) = (x + 140.0, y + 30.0, true);
             self.path.clear();
             return;
         }
+        self.reach.done();
         if !self.path.is_empty() {
             let mut travel = SWIPE_SPEED * DT;
             while travel > 0.0 && !self.path.is_empty() {
@@ -170,12 +207,13 @@ impl PopBot {
     fn step(&mut self, game: &BubblePop, wanted: Mode) {
         if let Some((x, y)) = game.button(wanted) {
             // The index fingertip, 70 px above the palm, rests on the button.
-            // For the first few frames the hand is above it, on its way:
-            // a hand that is on a button as it appears does not press it.
+            // At first the hand is above it, on its way: a button cannot be
+            // pressed until it has been clear of hands for a moment.
             if self.on_button.0 != Some((x, y)) {
                 self.on_button = (Some((x, y)), 0);
             }
-            let lift = if self.on_button.1 < 5 { 260.0 } else { 0.0 };
+            let waiting = (self.on_button.1 as f32) * DT < arcade_sdk::ARM_SECONDS + 0.3;
+            let lift = if waiting { 300.0 } else { 0.0 };
             (self.x, self.y, self.gesture) = (x + 150.0, y + 104.0 - lift, Gesture::None);
             self.on_button.1 += 1;
             return;
@@ -306,15 +344,19 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
     // Rest a fingertip on the second game until it is chosen.
     let (x, y) = library.card(1);
-    let cursor = Cursor { player: 0, id: 1, x: x + 150.0, y: y - 100.0 };
+    // The cards cannot be pressed until they have been clear of hands for a
+    // moment, so the hand starts at the bottom of the screen.
+    let on_card = Cursor { player: 0, id: 1, x: x + 150.0, y: y - 100.0 };
+    let wait = (arcade_sdk::ARM_SECONDS + 0.3) as f64;
     let mut now = 0.0;
     let mut chosen = None;
-    while now < 3.0 && chosen.is_none() {
+    while now < 4.0 && chosen.is_none() {
+        let cursor = if now < wait { Cursor { x: w / 2.0, y: h - 60.0, ..on_card } } else { on_card };
         let input = frame(now, vec![cursor], Vec::new());
         let mut out = Out::default();
         chosen = library.update(&input, w, h, &mut out);
         rec.hear(out);
-        if (now - 0.4).abs() < DT as f64 / 2.0 {
+        if (now - wait - 0.4).abs() < DT as f64 / 2.0 {
             rec.shoot("0-library", 0x15181D, |g| library.render(g, &input, "ON"))?;
         }
         now += DT as f64;
@@ -326,23 +368,29 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     // Seven games make two pages. Rest a fingertip on NEXT, then pick the
     // first card on the second page by its key.
     let (x, y) = library.next_button().ok_or("The library has only one page for seven games.")?;
-    // A hand already on a button when it appears does not press it, so the
-    // hand starts over the middle of the screen and moves onto NEXT.
-    let mut now = 0.0;
+    // The hand starts over the middle of the screen and moves onto NEXT.
     let away = Cursor { player: 0, id: 1, x: w / 2.0, y: h / 2.0 };
-    library.update(&frame(now, vec![away], Vec::new()), w, h, &mut Out::default());
-    now += DT as f64;
     let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y };
-    while library.page() == 0 && now < 3.0 {
-        let input = frame(now, vec![cursor], Vec::new());
+    let from = now;
+    while library.page() == 0 && now < from + 4.0 {
+        let input = frame(now, vec![if now < from + 0.3 { away } else { cursor }], Vec::new());
         library.update(&input, w, h, &mut Out::default());
         now += DT as f64;
     }
     if library.page() != 1 {
         return Err("Resting a fingertip on NEXT did not turn the library's page.".into());
     }
-    let input = frame(now, vec![cursor], Vec::new());
-    library.update(&input, w, h, &mut Out::default());
+    // The hand stays on NEXT, which is new with the page: it must not turn
+    // the page again, and says the hand has to move away first.
+    let mut input = frame(now, vec![cursor], Vec::new());
+    for _ in 0..(2.0 / DT) as usize {
+        now += DT as f64;
+        input = frame(now, vec![cursor], Vec::new());
+        library.update(&input, w, h, &mut Out::default());
+    }
+    if library.page() != 1 {
+        return Err("A hand left resting on NEXT turned the library's page twice.".into());
+    }
     rec.shoot("54-library-page-2", 0x15181D, |g| library.render(g, &input, "ON"))?;
     let mut input = frame(now, Vec::new(), Vec::new());
     input.typed = Some('1');
@@ -423,6 +471,7 @@ fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&st
     let mut input = frame(0.0, Vec::new(), Vec::new());
     input.bodies = bodies(people);
     game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
     rec.shoot(names[0], 0x1B222C, |g| game.render(g, &input))?;
     input.confirm = true;
     game.update(&input, w, h, &mut Out::default());
@@ -451,8 +500,9 @@ fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&st
     if !shot {
         return Err("Dodge: no bar flew while another obstacle was coming.".into());
     }
-    let input = frame(now + DT as f64, Vec::new(), Vec::new());
+    let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
     game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
     rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
     Ok(game)
 }
@@ -518,6 +568,7 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
     let mut input = frame(0.0, Vec::new(), Vec::new());
     input.bodies = bodies(None, 0, 0.0);
     game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
     rec.shoot(names[0], 0x1B222C, |g| game.render(g, &input))?;
     input.confirm = true;
     game.update(&input, w, h, &mut Out::default());
@@ -548,8 +599,9 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
         }
     }
     // One more frame, so the results screen has placed its buttons.
-    let input = frame(now + DT as f64, Vec::new(), Vec::new());
+    let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
     game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
     rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
     Ok(game)
 }
@@ -595,10 +647,10 @@ fn blade_rush(rec: &mut Recorder) -> Result<(), String> {
     println!("Blade Rush");
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
     let mut game = BladeRush::new(false, 20261212);
-    let mut bot = Bot { x: 0.0, y: 0.0, visible: false, path: Vec::new(), rest_until: 0.0 };
+    let mut bot = Bot { x: 0.0, y: 0.0, visible: false, reach: Reach::default(), path: Vec::new(), rest_until: 0.0 };
 
     let mut now = 0.0f64;
-    let mut shots: Vec<(&str, f64)> = vec![("1-start", 0.5)];
+    let mut shots: Vec<(&str, f64)> = vec![("1-start", 1.5)];
     let (mut first_slice, mut first_combo, mut first_hurt, mut over) = (false, false, false, false);
     while now < 90.0 {
         bot.step(&game, now);
@@ -626,7 +678,7 @@ fn blade_rush(rec: &mut Recorder) -> Result<(), String> {
         }
         if first_slice && !playing && !over {
             over = true;
-            shots.push(("6-results", now + 0.55));
+            shots.push(("6-results", now + 1.5));
             println!("  round over: score {score}, {sliced} fruit sliced, {combos} combos, {lives} lives left");
         }
 
@@ -659,7 +711,7 @@ fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
 
     let mut now = 0.0f64;
     let mut wanted = Mode::Zen;
-    let mut shots: Vec<(String, f64)> = vec![("7-bubble-pop-start".into(), 0.4)];
+    let mut shots: Vec<(String, f64)> = vec![("7-bubble-pop-start".into(), 1.5)];
     let mut was_playing = false;
     let mut round_start = 0.0;
     let mut mid_shot = false;
@@ -699,7 +751,7 @@ fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
             most_on_screen = 0;
             finished += 1;
             if finished == 1 {
-                shots.push(("10-bubble-pop-results".into(), now + 0.6));
+                shots.push(("10-bubble-pop-results".into(), now + 1.5));
                 rec.save_sound("bubble-pop-zen")?;
             } else {
                 rec.save_sound("bubble-pop-color-match")?;
@@ -798,13 +850,20 @@ fn shell_round<G: Scripted>(
     // Stands in for the camera picture at the brightness these games use.
     let backdrop = 0x3A4250;
     let mut now = 0.0f64;
-    let mut shots: Vec<(String, f64)> = vec![(format!("{number}-{slug}-start"), 0.5)];
+    let mut shots: Vec<(String, f64)> = vec![(format!("{number}-{slug}-start"), 1.5)];
     let (mut was_playing, mut round_start, mut over) = (false, 0.0, false);
+    let mut reach = Reach::default();
     while now < 240.0 {
         let cursors = match game.start_button() {
             // Off-centre, so the ring does not cover the label in pictures.
-            Some((x, y)) => vec![Cursor { player: 0, id: 1, x: x + 140.0, y: y + 30.0 }],
-            None => hands(game, now - round_start),
+            Some(button) => {
+                let (x, y) = reach.towards(button);
+                vec![Cursor { player: 0, id: 1, x: x + 140.0, y: y + 30.0 }]
+            }
+            None => {
+                reach.done();
+                hands(game, now - round_start)
+            }
         };
         let input = frame(now, cursors, Vec::new());
         let mut out = Out::default();
@@ -824,7 +883,7 @@ fn shell_round<G: Scripted>(
             }
             over = true;
             shots.retain(|shot| shot.1 <= now);
-            shots.push((format!("{}-{slug}-results", number + 2), now + 0.6));
+            shots.push((format!("{}-{slug}-results", number + 2), now + 1.5));
         }
         was_playing = playing;
 
@@ -948,6 +1007,7 @@ fn versus_round<G: Game>(
     let mut now = 0.0f64;
     let mut input = Input { players: 2, ..frame(now, Vec::new(), Vec::new()) };
     game.update(&input, w, h, &mut Out::default());
+    settle(game, &mut input, w, h);
     rec.shoot(&format!("{number}-{slug}-2p-start"), 0x3A4250, |g| game.render(g, &input))?;
     input.confirm = true;
     game.update(&input, w, h, &mut Out::default());
@@ -974,7 +1034,7 @@ fn versus_round<G: Game>(
     if one == 0 || two == 0 || one <= two {
         return Err(format!("{slug}: expected both players to score and the quicker player 1 to win, but it ended {one} to {two}."));
     }
-    for _ in 0..72 {
+    for _ in 0..150 {
         now += DT as f64;
         input = Input { players: 2, ..frame(now, Vec::new(), Vec::new()) };
         game.update(&input, w, h, &mut Out::default());
@@ -1146,7 +1206,7 @@ fn just_fruit(rec: &mut Recorder) -> Result<(), String> {
     if !game.in_play() || game.mode() != blade_rush::Mode::JustFruit {
         return Err("Blade Rush: key 2 on the start screen did not start a Just fruit round.".into());
     }
-    let mut bot = Bot { x: 0.0, y: 0.0, visible: false, path: Vec::new(), rest_until: 0.0 };
+    let mut bot = Bot { x: 0.0, y: 0.0, visible: false, reach: Reach::default(), path: Vec::new(), rest_until: 0.0 };
     let mut now = 0.0f64;
     while game.in_play() {
         now += DT as f64;
@@ -1211,8 +1271,11 @@ fn host_screens(rec: &mut Recorder) -> Result<(), String> {
         let hands: Vec<HandPose> = seen.into_iter().map(|(_, pose)| pose).collect();
         frame(0.0, Vec::new(), hands)
     };
+    // Long enough for the player-count buttons to be past their dimmed delay.
     let waiting = hands(false);
-    framing.update(&waiting, Some(0.4), false, w, h, &mut Out::default());
+    for _ in 0..(1.2 / DT) as usize {
+        framing.update(&waiting, Some(0.4), false, w, h, &mut Out::default());
+    }
     rec.shoot("20-framing-waiting", backdrop, |g| framing.render(g, &waiting))?;
     let ready = hands(true);
     let mut started = None;
@@ -1233,6 +1296,42 @@ fn host_screens(rec: &mut Recorder) -> Result<(), String> {
         return Err(format!("The framing check enrolled {players:?}."));
     }
     println!("  enrolled {players:?}");
+
+    // Hands are still up when the check hands over to the game. Two of them
+    // resting where the start screen's buttons turn out to be must press
+    // neither, however long they stay, even if the camera loses them for a
+    // moment and finds them again under new numbers.
+    let mut probe = Catch::new(false, 1);
+    probe.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
+    let start = probe.button().ok_or("Catch has no start button on its start screen.")?;
+    let u = h / 900.0;
+    let back = (28.0 * u + 145.0 * u, 24.0 * u + 39.0 * u);
+    let mut game = Catch::new(false, 1);
+    for step in 0..(4.0 / DT) as usize {
+        let blink = step % 240 == 120 || step % 240 == 121;
+        let id = 1 + (step / 240) as u32 * 2;
+        let cursors = if blink { Vec::new() } else { vec![Cursor { player: 0, id, x: start.0, y: start.1 }, Cursor { player: 0, id: id + 1, x: back.0, y: back.1 }] };
+        let mut out = Out::default();
+        game.update(&frame(step as f64 * DT as f64, cursors, Vec::new()), w, h, &mut out);
+        if game.in_play() {
+            return Err("A hand already resting on START when the start screen appeared started the round.".into());
+        }
+        if out.leave {
+            return Err("A hand already resting on the back button when the start screen appeared left the game.".into());
+        }
+    }
+    // Once they have moved away and come back, START works.
+    let mut started = false;
+    for step in 0..(3.0 / DT) as usize {
+        let at = if step < 60 { (w / 2.0, h * 0.4) } else { start };
+        let now = 4.0 + step as f64 * DT as f64;
+        game.update(&frame(now, vec![Cursor { player: 0, id: 9, x: at.0, y: at.1 }], Vec::new()), w, h, &mut Out::default());
+        started |= game.in_play();
+    }
+    if !started {
+        return Err("A hand that moved away from START and came back did not start the round.".into());
+    }
+    println!("  hands resting on START and on the back button pressed neither");
 
     // Pause: first with the players gone, then the pause screen itself.
     let mut game = Catch::new(false, 1);
@@ -1261,7 +1360,9 @@ fn host_screens(rec: &mut Recorder) -> Result<(), String> {
     let (cursor, pose) = open_hand(1, 0, 980.0, 300.0, 84.0);
     let back = frame(0.0, vec![cursor], vec![pose]);
     pauser.update(&back, true, false, true, w, h, &mut Out::default());
-    pauser.update(&back, true, false, false, w, h, &mut Out::default());
+    for _ in 0..(1.2 / DT) as usize {
+        pauser.update(&back, true, false, false, w, h, &mut Out::default());
+    }
     rec.shoot("23-paused-menu", backdrop, |g| {
         game.render(g, &back);
         pauser.render(g, &back);
@@ -1324,8 +1425,11 @@ fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
     }
 
     let mut library = Library::new(entries(&found), false);
+    // Long enough for the cards to be past their dimmed delay.
     let input = frame(0.0, Vec::new(), Vec::new());
-    library.update(&input, w, h, &mut Out::default());
+    for _ in 0..(1.2 / DT) as usize {
+        library.update(&input, w, h, &mut Out::default());
+    }
     rec.shoot("39-library-from-packages", 0x15181D, |g| library.render(g, &input, "ON"))?;
 
     // Three packages that must be turned away, made from the first good one.
@@ -1383,6 +1487,10 @@ fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
     input.typed = Some(library.turn_to(needs_rebuild));
     if library.update(&input, w, h, &mut Out::default()).is_some() {
         return Err("A package that needs rebuilding could be started.".into());
+    }
+    let input = frame(0.0, Vec::new(), Vec::new());
+    for _ in 0..(1.2 / DT) as usize {
+        library.update(&input, w, h, &mut Out::default());
     }
     rec.shoot("40-library-rebuild-needed", 0x15181D, |g| library.render(g, &input, "ON"))?;
     motion_arcade::packages::clean_up();

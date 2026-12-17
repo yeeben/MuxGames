@@ -222,6 +222,7 @@ impl Library {
                 }
             }
             g.text_right(card.x + card.w - 24.0 * cu, foot_y, foot, &format!("KEY {}", i % PER_PAGE + 1), rgb(DIM, 1.0));
+            card.draw_veil(g, 26.0 * cu);
             if !broken {
                 card.draw_ring(g);
             }
@@ -366,6 +367,19 @@ mod tests {
         library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
         let (x, y) = library.next_button().unwrap();
         let hand = Input { cursors: vec![arcade_sdk::Cursor { player: 0, id: 1, x, y }], ..Default::default() };
+        // A hand on NEXT as the library appears does not turn the page.
+        let mut held = 0.0;
+        while held < 3.0 {
+            library.update(&hand, 1440.0, 900.0, &mut Out::default());
+            held += hand.dt;
+        }
+        assert_eq!(library.page(), 0);
+        // Once it has moved away for a moment and come back, it does.
+        let mut away = 0.0;
+        while away < 0.5 {
+            library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
+            away += hand.dt;
+        }
         let mut now = 0.0;
         while library.page() == 0 && now < 2.0 {
             library.update(&hand, 1440.0, 900.0, &mut Out::default());
@@ -373,8 +387,10 @@ mod tests {
         }
         assert_eq!(library.page(), 1);
         // The hand still resting there does not turn it straight back.
-        for _ in 0..30 {
+        let mut held = 0.0;
+        while held < 3.0 {
             library.update(&hand, 1440.0, 900.0, &mut Out::default());
+            held += hand.dt;
         }
         assert_eq!(library.page(), 1);
     }
