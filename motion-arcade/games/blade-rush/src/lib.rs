@@ -776,9 +776,11 @@ impl Game for BladeRush {
         match self.phase {
             Phase::Ready => {
                 // Low down, under where hands are held for the framing check.
-                self.start.place(w / 2.0 - 400.0 * u, 660.0 * u, 380.0 * u, 130.0 * u);
-                self.just_fruit.place(w / 2.0 + 20.0 * u, 660.0 * u, 380.0 * u, 130.0 * u);
-                ui::place_back(&mut self.library, h);
+                // LIBRARY, then the two modes, in one row.
+                let left = w / 2.0 - (300.0 + 380.0 * 2.0 + ui::BUTTON_GAP * 2.0) * u / 2.0;
+                self.library.place(left, 660.0 * u, 300.0 * u, 130.0 * u);
+                self.start.place(left + (300.0 + ui::BUTTON_GAP) * u, 660.0 * u, 380.0 * u, 130.0 * u);
+                self.just_fruit.place(left + (680.0 + ui::BUTTON_GAP * 2.0) * u, 660.0 * u, 380.0 * u, 130.0 * u);
                 // Return starts the mode played last.
                 if self.start.update(input) || input.typed == Some('1') || (input.confirm && self.mode == Mode::Classic) {
                     self.begin(Mode::Classic, input.players);

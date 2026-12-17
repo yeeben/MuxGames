@@ -1305,7 +1305,8 @@ fn host_screens(rec: &mut Recorder) -> Result<(), String> {
     probe.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
     let start = probe.button().ok_or("Catch has no start button on its start screen.")?;
     let u = h / 900.0;
-    let back = (28.0 * u + 145.0 * u, 24.0 * u + 39.0 * u);
+    // LIBRARY is 300 units wide, just left of START, which is 360 wide.
+    let back = (start.0 - (180.0 + arcade_sdk::ui::BUTTON_GAP + 150.0) * u, start.1);
     let mut game = Catch::new(false, 1);
     for step in 0..(4.0 / DT) as usize {
         let blink = step % 240 == 120 || step % 240 == 121;

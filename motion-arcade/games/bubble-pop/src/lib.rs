@@ -658,12 +658,14 @@ impl Game for BubblePop {
         match self.phase {
             Phase::Ready => {
                 // Low down, under where hands are held for the framing check.
-                self.zen.place(w / 2.0 - 400.0 * u, 660.0 * u, 380.0 * u, 130.0 * u);
-                self.color.place(w / 2.0 + 20.0 * u, 660.0 * u, 380.0 * u, 130.0 * u);
-                ui::place_back(&mut self.library, h);
+                // LIBRARY, then the two modes, in one row.
+                let left = w / 2.0 - (300.0 + 380.0 * 2.0 + ui::BUTTON_GAP * 2.0) * u / 2.0;
+                self.library.place(left, 660.0 * u, 300.0 * u, 130.0 * u);
+                self.zen.place(left + (300.0 + ui::BUTTON_GAP) * u, 660.0 * u, 380.0 * u, 130.0 * u);
+                self.color.place(left + (680.0 + ui::BUTTON_GAP * 2.0) * u, 660.0 * u, 380.0 * u, 130.0 * u);
                 self.drift(input.dt);
                 if input.players == 2 {
-                    self.zen.place(w / 2.0 - 190.0 * u, 660.0 * u, 380.0 * u, 130.0 * u);
+                    ui::place_back_and_main(&mut self.library, &mut self.zen, w / 2.0, 660.0 * u, 380.0 * u, 130.0 * u, h);
                     if self.zen.update(input) || input.confirm {
                         self.begin(Mode::TwoPlayers);
                     } else if self.library.update(input) {

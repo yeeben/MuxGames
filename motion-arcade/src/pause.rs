@@ -183,8 +183,7 @@ impl Pauser {
                 Step::Hold
             }
             State::Menu => {
-                self.resume.place(w / 2.0 - 190.0 * u, 470.0 * u, 380.0 * u, 110.0 * u);
-                ui::place_back(&mut self.library, h);
+                ui::place_back_and_main(&mut self.library, &mut self.resume, w / 2.0, 470.0 * u, 380.0 * u, 110.0 * u, h);
                 if self.library.update(input) || back || palm {
                     self.reset();
                     out.sounds.extend(ui::sfx_select());
@@ -245,8 +244,6 @@ impl Pauser {
             State::Menu => {
                 g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.72));
                 g.text_centered(w / 2.0, 250.0 * u, 12.0 * u, "PAUSED", rgb(PAPER, 1.0));
-                // The game's score sits in the corner the back button takes.
-                g.rrect(-40.0 * u, -40.0 * u, 420.0 * u, 230.0 * u, 40.0 * u, rgb(0x0B0E13, 0.96));
                 self.resume.draw(g, "RESUME", CYAN, INK);
                 ui::draw_back(g, &self.library, "LIBRARY");
                 g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = RESUME   ESC = LIBRARY", rgb(MUTED, 1.0));

@@ -83,13 +83,14 @@ a round when the results come up.
   hands they are, so a hand the camera loses for a moment gets no second
   chance.
 - The button that goes back a screen (LIBRARY, or MODES on the results of
-  Blade Rush and Bubble Pop) is always in the top left corner, where hands
-  are rarely held and mostly outside the area the framing check asks for
-  hands in.
+  Blade Rush and Bubble Pop) is always just left of the screen's main
+  button: before START or the mode buttons, before PLAY AGAIN, and before
+  RESUME in the middle of the pause screen. A corner of the screen is hard
+  to reach with a hand.
 - A game's START button, or its mode buttons, sit low on the start screen,
   under where hands are held for the framing check.
 
-![A start screen: the back button top left, START low down](docs/14-catch-start.png)
+![A start screen: LIBRARY just left of START, both low down](docs/14-catch-start.png)
 
 The keys below do the same without a hand, and are not delayed.
 
@@ -138,8 +139,7 @@ players out.
   Whack-a-Mole and Bubble Pop's Color match), where it would go off by accident. A ring fills
   while you hold, so you can see it coming.
 - **Esc does the same** from the keyboard. On the pause screen, hold a hand on
-  RESUME, or on LIBRARY in the top left corner, or press Return to resume or
-  Esc to leave.
+  RESUME or LIBRARY, or press Return to resume or Esc to leave.
 
 ![The pause screen](docs/23-paused-menu.png)
 

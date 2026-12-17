@@ -100,12 +100,18 @@ pub fn tracking_chip(g: &mut Shapes, input: &Input) {
     chip(g, false, &text, (hands > 0).then_some(GREEN));
 }
 
-/// Where the button that goes back a screen sits: the top left corner, on
-/// every screen that has one. Hands are rarely held there, and most of it is
-/// outside the area the framing check asks for hands in.
-pub fn place_back(back: &mut DwellButton, h: f32) {
+/// The gap between two buttons side by side, in design units.
+pub const BUTTON_GAP: f32 = 24.0;
+
+/// Places the button that goes back a screen and a screen's main button side
+/// by side, the pair centred on `cx`: back on the left, where it always is,
+/// then the main button, `main_w` wide. Both are `height` tall.
+pub fn place_back_and_main(back: &mut DwellButton, main: &mut DwellButton, cx: f32, y: f32, main_w: f32, height: f32, h: f32) {
     let u = h / 900.0;
-    back.place(28.0 * u, 24.0 * u, 290.0 * u, 78.0 * u);
+    let back_w = 300.0 * u;
+    let x = cx - (back_w + BUTTON_GAP * u + main_w) / 2.0;
+    back.place(x, y, back_w, height);
+    main.place(x + back_w + BUTTON_GAP * u, y, main_w, height);
 }
 
 /// Draws the back button with an arrow before its label, such as "LIBRARY".
@@ -122,12 +128,13 @@ pub fn draw_back(g: &mut Shapes, back: &DwellButton, label: &str) {
     back.draw_ring(g);
 }
 
-/// Where the two buttons on a results screen go: play again under the
-/// results, and the one that goes back in the top left corner.
+/// Where the two buttons on a results screen go, under the results: the
+/// one that goes back, then play again.
 pub fn place_results_buttons(again: &mut DwellButton, back: &mut DwellButton, w: f32, h: f32) {
     let u = h / 900.0;
-    again.place(left_edge(w, h), 620.0 * u, 380.0 * u, 110.0 * u);
-    place_back(back, h);
+    let x0 = left_edge(w, h);
+    back.place(x0, 620.0 * u, 300.0 * u, 110.0 * u);
+    again.place(x0 + (300.0 + BUTTON_GAP) * u, 620.0 * u, 380.0 * u, 110.0 * u);
 }
 
 pub struct Results<'a> {
@@ -148,8 +155,8 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
     g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
     let x0 = left_edge(w, h);
 
-    g.text(x0, 120.0 * u, 2.5 * u, r.heading, rgb(0x9BEBFF, 1.0));
-    g.text(x0, 160.0 * u, 22.0 * u, &r.score.to_string(), rgb(PAPER, 1.0));
+    g.text(x0, 90.0 * u, 2.5 * u, r.heading, rgb(0x9BEBFF, 1.0));
+    g.text(x0, 130.0 * u, 22.0 * u, &r.score.to_string(), rgb(PAPER, 1.0));
 
     let new_best = r.score > r.previous_best && r.score > 0;
     let (badge, fill, ink) = if new_best && r.previous_best > 0 {
@@ -160,24 +167,24 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
         (format!("BEST {}", r.previous_best), 0xFFFFFF, MUTED)
     };
     let badge_w = Shapes::text_width(3.0 * u, &badge) + 40.0 * u;
-    g.rrect(x0, 340.0 * u, badge_w, 48.0 * u, 24.0 * u, rgb(fill, 0.16));
-    g.text(x0 + 20.0 * u, 340.0 * u + 24.0 * u - 10.5 * u, 3.0 * u, &badge, rgb(ink, 1.0));
+    g.rrect(x0, 310.0 * u, badge_w, 48.0 * u, 24.0 * u, rgb(fill, 0.16));
+    g.text(x0 + 20.0 * u, 310.0 * u + 24.0 * u - 10.5 * u, 3.0 * u, &badge, rgb(ink, 1.0));
 
     for (i, (label, value, color)) in r.stats.iter().enumerate() {
         let x = x0 + i as f32 * 236.0 * u;
-        g.rrect(x, 430.0 * u, 220.0 * u, 124.0 * u, 20.0 * u, rgb(CARD, 0.92));
-        g.text(x + 22.0 * u, 452.0 * u, 2.0 * u, label, rgb(MUTED, 1.0));
-        g.text(x + 22.0 * u, 486.0 * u, 6.0 * u, value, rgb(*color, 1.0));
+        g.rrect(x, 400.0 * u, 220.0 * u, 124.0 * u, 20.0 * u, rgb(CARD, 0.92));
+        g.text(x + 22.0 * u, 422.0 * u, 2.0 * u, label, rgb(MUTED, 1.0));
+        g.text(x + 22.0 * u, 456.0 * u, 6.0 * u, value, rgb(*color, 1.0));
     }
 
     // Top five. This round's row is highlighted if it made the list.
     let panel_w = 440.0 * u;
     let px0 = (x0 + 760.0 * u).min(w - panel_w - 40.0 * u);
-    g.rrect(px0, 120.0 * u, panel_w, 434.0 * u, 24.0 * u, rgb(PANEL, 0.88));
-    g.text(px0 + 28.0 * u, 148.0 * u, 3.0 * u, "TOP 5 ROUNDS", rgb(PAPER, 1.0));
+    g.rrect(px0, 90.0 * u, panel_w, 434.0 * u, 24.0 * u, rgb(PANEL, 0.88));
+    g.text(px0 + 28.0 * u, 118.0 * u, 3.0 * u, "TOP 5 ROUNDS", rgb(PAPER, 1.0));
     let this_row = r.top.iter().position(|&s| s == r.score);
     for (i, score) in r.top.iter().enumerate() {
-        let y = 200.0 * u + i as f32 * 66.0 * u;
+        let y = 170.0 * u + i as f32 * 66.0 * u;
         let mine = this_row == Some(i);
         if mine {
             g.rrect(px0 + 16.0 * u, y, panel_w - 32.0 * u, 56.0 * u, 14.0 * u, rgb(CYAN, 1.0));
@@ -267,8 +274,7 @@ impl Shell {
             Phase::Playing => return false,
             Phase::Ready => {
                 // Low down, under where hands are held for the framing check.
-                self.start.place(w / 2.0 - 180.0 * u, 730.0 * u, 360.0 * u, 110.0 * u);
-                place_back(&mut self.library, h);
+                place_back_and_main(&mut self.library, &mut self.start, w / 2.0, 730.0 * u, 360.0 * u, 110.0 * u, h);
                 self.start.update(input)
             }
             Phase::Over { .. } => {
@@ -501,10 +507,7 @@ pub fn versus_scores(g: &mut Shapes, scores: [u32; 2], lives: Option<([u32; 2], 
 pub fn draw_versus(g: &mut Shapes, heading: &str, scores: [u32; 2], rows: &[(&str, [String; 2])]) {
     let (w, h, u) = (g.w, g.h, g.unit());
     g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
-    // Small enough to stay clear of the back button in the corner.
-    let room = w - 2.0 * 350.0 * u;
-    let px = (3.0 * u).min(room / Shapes::text_width(1.0, heading).max(1.0));
-    g.text_centered(w / 2.0, 56.0 * u, px, heading, rgb(0x8BE9FF, 1.0));
+    g.text_centered(w / 2.0, 56.0 * u, 3.0 * u, heading, rgb(0x8BE9FF, 1.0));
     let (line, color) = match scores[0].cmp(&scores[1]) {
         std::cmp::Ordering::Greater => ("PLAYER 1 WINS", PLAYER_COLORS[0]),
         std::cmp::Ordering::Less => ("PLAYER 2 WINS", PLAYER_COLORS[1]),
@@ -541,7 +544,7 @@ pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
     let (w, h, u) = (g.w, g.h, g.unit());
     g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
     let x0 = left_edge(w, h);
-    g.text(x0, 120.0 * u, 2.5 * u, heading, rgb(0x9BEBFF, 1.0));
+    g.text(x0, 60.0 * u, 2.5 * u, heading, rgb(0x9BEBFF, 1.0));
     let mut order: Vec<&Standing> = standings.iter().collect();
     order.sort_by(|a, b| b.score.cmp(&a.score));
     let (line, color) = match order.as_slice() {
@@ -550,12 +553,12 @@ pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
         [first, ..] => (format!("{} WINS", first.label), first.color),
     };
     let size = (12.0 * u).min((w - 2.0 * x0) / Shapes::text_width(1.0, &line).max(1.0));
-    g.text(x0, 150.0 * u, size, &line, rgb(color, 1.0));
+    g.text(x0, 96.0 * u, size, &line, rgb(color, 1.0));
     let row_w = (w - 2.0 * x0).min(1100.0 * u);
     // Up to four rows fit above the buttons; past that each row is thinner.
-    let row_h = (92.0 * u).min(350.0 * u / order.len().max(1) as f32);
+    let row_h = (92.0 * u).min(380.0 * u / order.len().max(1) as f32);
     for (rank, standing) in order.iter().enumerate() {
-        let y = 250.0 * u + rank as f32 * row_h;
+        let y = 216.0 * u + rank as f32 * row_h;
         let inner = row_h - 12.0 * u;
         g.rrect(x0, y, row_w, inner, 18.0 * u, rgb(CARD, 0.95));
         g.rect(x0, y + 12.0 * u, 8.0 * u, inner - 24.0 * u, rgb(standing.color, 1.0));
