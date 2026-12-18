@@ -5,7 +5,7 @@
 //! round goes on, and soon come two and three at a time.
 
 use arcade_sdk::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
-use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
+use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
 // Distances are in screen heights, times in seconds.
 const ROUND_SECONDS: f32 = 60.0;
@@ -77,7 +77,35 @@ impl Mole {
     }
 }
 
+/// The numbers that differ between the difficulty levels. Pairs are the
+/// value as a round starts and as it ends.
+struct Tuning {
+    /// How near a mole's face the palm has to be to hit it, and how far it
+    /// has to lift away before it can hit again, in screen heights. Kids
+    /// has a bigger reach but only a little more lift than Normal, so the
+    /// same small bounce of the hand hits again.
+    reach: f32,
+    lift: f32,
+    /// Seconds a mole stays up.
+    up: (f32, f32),
+    /// Seconds between one mole and the next.
+    gap: (f32, f32),
+    /// The shares of the round after which two moles, then three, can be
+    /// up at once. More than 1 means never.
+    two_from: f32,
+    three_from: f32,
+}
+
+fn tuning(level: Level) -> Tuning {
+    level.pick(
+        Tuning { reach: 0.135, lift: 0.165, up: (3.8, 2.8), gap: (1.6, 1.0), two_from: 0.35, three_from: 2.0 },
+        Tuning { reach: REACH, lift: REACH * LIFT, up: UP, gap: GAP, two_from: 0.15, three_from: 0.6 },
+        Tuning { reach: 0.1, lift: 0.1 * LIFT, up: (2.1, 1.2), gap: (0.95, 0.4), two_from: 0.0, three_from: 0.3 },
+    )
+}
+
 pub struct WhackAMole {
+    level: Level,
     shell: Shell,
     rng: Rng,
     moles: Vec<Mole>,
@@ -107,6 +135,7 @@ impl WhackAMole {
     /// With `saved` false, scores are not read from or written to disk.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
+            level: Level::Normal,
             shell: Shell::new("whack-a-mole", saved),
             rng: Rng::new(seed),
             moles: Vec::new(),
@@ -156,6 +185,12 @@ impl WhackAMole {
             .collect()
     }
 
+    /// For the test bot: how far from a mole's face a palm has to lift to
+    /// hit it again at a level, in screen heights.
+    pub fn lift(level: Level) -> f32 {
+        tuning(level).lift
+    }
+
     /// For the test bot: (hits, moles hit, moles that got away, most hits
     /// on one mole, score).
     pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
@@ -189,11 +224,12 @@ impl WhackAMole {
             let covered = mind_hands
                 && (0..sides).any(|side| {
                     let at = if side == 1 { (1.0 - x) * w } else { x * w };
-                    input.cursors.iter().any(|c| c.y > 0.4 * h && (c.x - at).abs() < REACH * h * 1.4)
+                    input.cursors.iter().any(|c| c.y > 0.4 * h && (c.x - at).abs() < tuning(self.level).reach * h * 1.4)
                 });
             if clear && !covered {
                 let gold = progress > 0.1 && self.rng.unit() < GOLD_CHANCE;
-                let stay = (UP.0 + (UP.1 - UP.0) * progress) * if gold { 0.7 } else { 1.0 };
+                let up = tuning(self.level).up;
+                let stay = (up.0 + (up.1 - up.0) * progress) * if gold { 0.7 } else { 1.0 };
                 self.pop_up(x, rise, gold, stay, w, out);
                 return true;
             }
@@ -208,6 +244,7 @@ impl WhackAMole {
 
 impl Game for WhackAMole {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        self.level = input.level;
         if self.shell.menus(input, w, h, out) {
             self.begin(input.players);
         }
@@ -238,12 +275,13 @@ impl Game for WhackAMole {
 
         // One mole at a time to begin with, then two, then three. A
         // two-player half only has room for two.
-        let most = if progress < 0.15 { 1 } else if progress < 0.6 || self.two { 2 } else { 3 };
+        let t = tuning(self.level);
+        let most = if progress < t.two_from { 1 } else if progress < t.three_from || self.two { 2 } else { 3 };
         self.next_in -= dt;
         let up_now = self.moles.iter().filter(|mole| mole.side == 0).count();
         if self.next_in <= 0.0 && up_now < most {
             if self.spawn(progress, input, w, h, out) {
-                self.next_in = GAP.0 + (GAP.1 - GAP.0) * progress + self.rng.range(0.0, 0.25);
+                self.next_in = t.gap.0 + (t.gap.1 - t.gap.0) * progress + self.rng.range(0.0, 0.25);
                 self.stuck = 0.0;
             } else {
                 self.stuck += dt;
@@ -268,14 +306,14 @@ impl Game for WhackAMole {
             let (fx, fy) = mole.face(w, h);
             let near = |id: u32, reach: f32| input.cursors.iter().any(|c| c.id == id && (c.x - fx).hypot(c.y - fy) < reach * h);
             // A mallet that has lifted clear, or gone, may hit again.
-            mole.touching.retain(|&id| near(id, REACH * LIFT));
+            mole.touching.retain(|&id| near(id, t.lift));
             // Only its own player's mallet, and only once the mole is far
             // enough out of the ground to hit.
             let mallet = input
                 .cursors
                 .iter()
                 .filter(|c| !two || c.player as usize == side)
-                .find(|c| mole.out() > 0.5 && mole.rest <= 0.0 && near(c.id, REACH) && !mole.touching.contains(&c.id));
+                .find(|c| mole.out() > 0.5 && mole.rest <= 0.0 && near(c.id, t.reach) && !mole.touching.contains(&c.id));
             if let Some(mallet) = mallet {
                 mole.touching.push(mallet.id);
                 mole.hits += 1;
@@ -666,5 +704,30 @@ mod tests {
         // Player 2's own mallet does.
         run(&mut game, 0.2, 2, &[palm(1, W - x, y)]);
         assert_eq!((game.hits, game.score), ([1, 1], [POINTS, POINTS]));
+    }
+
+
+    /// The moles that come up in a whole round with no hand in view, and the
+    /// most that are up at once, at a level.
+    fn came_up(level: Level) -> (u32, usize) {
+        let mut game = WhackAMole::new(false, 6);
+        game.update(&Input { level, confirm: true, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+        let mut most = 0;
+        for _ in 0..(61.0 / DT) as usize {
+            game.update(&Input { level, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+            most = most.max(game.moles.len());
+        }
+        assert!(!game.shell.playing());
+        (game.progress().2, most)
+    }
+
+    #[test]
+    fn kids_has_fewer_moles_that_stay_up_longer_and_advanced_the_opposite() {
+        let (kids, normal, advanced) = (came_up(Level::Kids), came_up(Level::Normal), came_up(Level::Advanced));
+        assert!(kids.0 < normal.0 && normal.0 < advanced.0, "{kids:?} {normal:?} {advanced:?}");
+        assert_eq!((kids.1, normal.1, advanced.1), (2, 3, 3));
+        assert!(kids.0 >= 20, "a Kids round still has plenty to hit: {kids:?}");
+        let (k, a) = (tuning(Level::Kids), tuning(Level::Advanced));
+        assert!(k.up.1 >= UP.0 && a.up.0 < UP.0 && k.reach > REACH && a.reach < REACH);
     }
 }

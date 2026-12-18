@@ -8,7 +8,7 @@
 //! stays playable with a camera that sees the hand a tenth of a second late.
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch, note};
+use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch, note};
 use arcade_sdk::ui::{self, AMBER, CYAN, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
@@ -62,7 +62,27 @@ struct Hand {
     player: usize,
 }
 
+/// The numbers that differ between the difficulty levels.
+struct Tuning {
+    /// The palm's size, in screen heights.
+    pad: f32,
+    /// How fast everything moves as a round starts, and by the time
+    /// `FASTEST_AFTER` bounces are made. 1 is the pace the game was made at.
+    pace: (f32, f32),
+    /// The bounce counts at which one more ball joins.
+    more_balls_after: &'static [u32],
+}
+
+fn tuning(level: Level) -> Tuning {
+    level.pick(
+        Tuning { pad: 0.1, pace: (0.78, 0.9), more_balls_after: &[25] },
+        Tuning { pad: PAD_RADIUS, pace: (1.0, FASTEST), more_balls_after: &MORE_BALLS_AFTER },
+        Tuning { pad: 0.065, pace: (1.12, 1.45), more_balls_after: &[5, 15] },
+    )
+}
+
 pub struct Volleyball {
+    level: Level,
     shell: Shell,
     rng: Rng,
     balls: Vec<Ball>,
@@ -87,6 +107,7 @@ impl Volleyball {
     /// With `saved` false, scores are not read from or written to disk.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
+            level: Level::Normal,
             shell: Shell::new("volleyball", saved),
             rng: Rng::new(seed),
             balls: Vec::new(),
@@ -115,7 +136,8 @@ impl Volleyball {
 
     /// How much faster than at the start everything moves on one player's side.
     fn pace(&self, side: usize) -> f32 {
-        1.0 + (FASTEST - 1.0) * self.bounces[side].min(FASTEST_AFTER) as f32 / FASTEST_AFTER as f32
+        let (start, fastest) = tuning(self.level).pace;
+        start + (fastest - start) * self.bounces[side].min(FASTEST_AFTER) as f32 / FASTEST_AFTER as f32
     }
 
     /// The left and right walls of one player's side.
@@ -202,6 +224,7 @@ impl Volleyball {
 
 impl Game for Volleyball {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        self.level = input.level;
         if self.shell.menus(input, w, h, out) {
             self.begin(input.players);
         }
@@ -226,7 +249,7 @@ impl Game for Volleyball {
         if self.time_left.ceil() < seconds_before && self.time_left < 5.0 {
             out.play(ui::sfx_tick());
         }
-        let (ball_r, reach) = (BALL_RADIUS * h, (BALL_RADIUS + PAD_RADIUS) * h);
+        let (ball_r, reach) = (BALL_RADIUS * h, (BALL_RADIUS + tuning(self.level).pad) * h);
         let sides = if self.two { 2 } else { 1 };
         // Each side's pace, walls and balls in play, as the frame begins.
         let pace = [self.pace(0), self.pace(1)];
@@ -305,7 +328,7 @@ impl Game for Volleyball {
         }
 
         for side in 0..sides {
-            let wanted = 1 + MORE_BALLS_AFTER.iter().filter(|&&after| self.bounces[side] >= after).count();
+            let wanted = 1 + tuning(self.level).more_balls_after.iter().filter(|&&after| self.bounces[side] >= after).count();
             if self.balls.iter().filter(|b| b.side == side).count() < wanted {
                 self.add_ball(side, w, h, out);
             }
@@ -349,7 +372,7 @@ impl Game for Volleyball {
                     }
                 }
                 for hand in &self.hands {
-                    let r = PAD_RADIUS * h;
+                    let r = tuning(self.level).pad * h;
                     let color = if self.two { ui::PLAYER_COLORS[hand.player] } else { CYAN };
                     g.circle(hand.x, hand.y, r, rgb(color, 0.16 + 0.3 * hand.glow));
                     g.arc(hand.x, hand.y, r, 6.0 * u, 1.0, rgb(color, 0.95));
@@ -621,5 +644,26 @@ mod tests {
         assert_eq!(game.score[1], 0);
         assert!(game.drops[1] >= 1);
         assert!(game.shell.playing());
+    }
+
+
+    #[test]
+    fn kids_is_slower_with_a_bigger_palm_and_fewer_balls_and_advanced_the_opposite() {
+        let round = |level: Level, bounces: u32| {
+            let mut game = Volleyball::new(false, 2);
+            game.update(&Input { level, confirm: true, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+            let gravity = game.gravity(H);
+            // With this many bounces made, how many balls there are.
+            game.bounces[0] = bounces;
+            for _ in 0..60 {
+                game.update(&Input { level, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+            }
+            (gravity, game.balls.len())
+        };
+        let (kids, normal, advanced) = (round(Level::Kids, 30), round(Level::Normal, 30), round(Level::Advanced, 15));
+        assert!(kids.0 < normal.0 * 0.7 && normal.0 < advanced.0, "{kids:?} {normal:?} {advanced:?}");
+        assert_eq!((kids.1, normal.1, advanced.1), (2, 3, 3));
+        assert_eq!(round(Level::Kids, 10).1, 1);
+        assert!(tuning(Level::Kids).pad > PAD_RADIUS && tuning(Level::Advanced).pad < PAD_RADIUS);
     }
 }

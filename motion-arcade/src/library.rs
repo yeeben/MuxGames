@@ -1,9 +1,14 @@
 //! The first screen: pick a game. One card per game package the app found,
 //! six to a page. With more than six there are PREVIOUS and NEXT buttons
 //! under the cards, and the arrow keys turn the pages too.
+//!
+//! Above the cards is the difficulty: three buttons, one per level. It is
+//! three buttons and not a slider because a hand in the air cannot hold a
+//! slider's knob steady or let go of it at a chosen spot, while resting on
+//! one of three big buttons is the same move as choosing a game.
 
-use arcade_sdk::ui::{self, AMBER, DIM, MUTED, PANEL, PAPER, Scores};
-use arcade_sdk::{DwellButton, Input, Out, Sfx, Shapes, Wave, draw_pointer, rgb};
+use arcade_sdk::ui::{self, AMBER, DIM, INK, MUTED, PANEL, PAPER, Scores};
+use arcade_sdk::{DwellButton, Input, Level, Out, Sfx, Shapes, Wave, draw_pointer, rgb};
 
 /// Draws a card's picture centred on (`cx`, `cy`), where one unit is `unit` pixels.
 pub type Cover = Box<dyn Fn(&mut Shapes, f32, f32, f32)>;
@@ -22,6 +27,10 @@ pub struct Entry {
     pub problem: Option<(String, String)>,
 }
 
+/// The top and the height of the difficulty buttons, in design units.
+const LEVELS_Y: f32 = 124.0;
+const LEVELS_H: f32 = 58.0;
+
 /// Cards on one page: two rows of three.
 pub const PER_PAGE: usize = 6;
 
@@ -34,6 +43,16 @@ fn button() -> DwellButton {
     DwellButton::new().hold_for(HOLD_SECONDS).armed_by_delay_alone()
 }
 
+/// What each level means, in a few words, shown beside the buttons.
+fn about(level: Level) -> &'static str {
+    level.pick("SLOWER, WITH LESS AT ONCE", "THE GAMES AS THEY WERE MADE", "FASTER, WITH MORE AT ONCE")
+}
+
+/// The file the chosen level is kept in between runs.
+fn level_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join("Library/Application Support/MotionArcade/level.txt"))
+}
+
 pub struct Library {
     entries: Vec<Entry>,
     /// One button per entry. Only the current page's are placed and live.
@@ -41,6 +60,9 @@ pub struct Library {
     page: usize,
     previous: DwellButton,
     next: DwellButton,
+    /// The difficulty every game is played at, and a button for each level.
+    level: Level,
+    levels: [DwellButton; 3],
     bests: Vec<Option<u32>>,
     saved: bool,
     /// How much smaller than full size the cards are drawn, to fit the rows in.
@@ -50,14 +72,22 @@ pub struct Library {
 }
 
 impl Library {
-    /// With `saved` false, best scores are not read from disk.
+    /// With `saved` false, best scores and the chosen level are not read
+    /// from disk, and the level is not written there.
     pub fn new(entries: Vec<Entry>, saved: bool) -> Self {
+        let level = level_file()
+            .filter(|_| saved)
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|text| Level::named(&text))
+            .unwrap_or_default();
         let mut library = Self {
             entries: Vec::new(),
             cards: Vec::new(),
             page: 0,
             previous: button(),
             next: button(),
+            level,
+            levels: [button(), button(), button()],
             bests: Vec::new(),
             saved,
             scale: 1.0,
@@ -77,9 +107,42 @@ impl Library {
         self.refresh();
     }
 
-    /// Re-reads the best scores, after a game may have set a new one.
+    /// Re-reads the best scores at the chosen level, after a game may have
+    /// set a new one or the level changed.
     pub fn refresh(&mut self) {
-        self.bests = self.entries.iter().map(|entry| entry.scores.iter().filter_map(|name| Scores::load(name, self.saved).best()).max()).collect();
+        let best = |name: &String| Scores::load(name, self.saved).at(self.level).best();
+        self.bests = self.entries.iter().map(|entry| entry.scores.iter().filter_map(best).max()).collect();
+    }
+
+    /// The difficulty chosen, which every game is played at.
+    pub fn level(&self) -> Level {
+        self.level
+    }
+
+    /// Chooses a difficulty for this run only: it is not kept for the next.
+    pub fn set_level(&mut self, level: Level) {
+        self.level = level;
+        self.refresh();
+    }
+
+    fn choose_level(&mut self, level: Level, out: &mut Out) {
+        if level == self.level {
+            return;
+        }
+        self.set_level(level);
+        out.sounds.extend(ui::sfx_select());
+        if let Some(path) = level_file().filter(|_| self.saved) {
+            let kept = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, format!("{}\n", level.name())));
+            if let Err(e) = kept {
+                eprintln!("Could not save the difficulty to {}: {e}", path.display());
+            }
+        }
+    }
+
+    /// For the test bot: the centre of a level's button.
+    pub fn level_button(&self, level: Level) -> (f32, f32) {
+        let b = &self.levels[level as usize];
+        (b.x + b.w / 2.0, b.y + b.h / 2.0)
     }
 
     pub fn pages(&self) -> usize {
@@ -128,10 +191,27 @@ impl Library {
     pub fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) -> Option<usize> {
         let u = h / 900.0;
         let paged = self.pages() > 1;
+        // The difficulty, in a row between the title and the cards: above
+        // where hands are held to pick a game, so it is not chosen in passing.
+        let (level_w, level_gap) = (250.0 * u, 14.0 * u);
+        let levels_x = w / 2.0 - 1.5 * level_w - level_gap;
+        for (i, button) in self.levels.iter_mut().enumerate() {
+            button.place(levels_x + i as f32 * (level_w + level_gap), LEVELS_Y * u, level_w, LEVELS_H * u);
+        }
+        let mut chosen = (input.typed == Some('d')).then(|| self.level.next());
+        for level in Level::ALL {
+            if self.levels[level as usize].update(input) {
+                chosen = Some(level);
+            }
+        }
+        if let Some(level) = chosen {
+            self.choose_level(level, out);
+        }
+
         // Rows of three, each row centred. With more than one page the cards
         // are a little smaller, to make room for the page buttons under them.
         let gap = 20.0 * u;
-        let (top, card_h) = if paged { (176.0 * u, 250.0 * u) } else { (190.0 * u, 270.0 * u) };
+        let (top, card_h) = if paged { (200.0 * u, 244.0 * u) } else { (200.0 * u, 270.0 * u) };
         self.scale = card_h / (270.0 * u);
         let card_w = 400.0 * u * self.scale;
         let shown = self.on_page();
@@ -142,7 +222,7 @@ impl Library {
             let row_w = in_row as f32 * card_w + (in_row - 1) as f32 * gap;
             self.cards[index].place(w / 2.0 - row_w / 2.0 + column as f32 * (card_w + gap), top + row as f32 * (card_h + gap), card_w, card_h);
         }
-        let (button_w, button_y) = (360.0 * u, top + 2.0 * card_h + gap + 22.0 * u);
+        let (button_w, button_y) = (360.0 * u, top + 2.0 * card_h + gap + 20.0 * u);
         self.previous.place(w / 2.0 - 620.0 * u, button_y, button_w, 66.0 * u);
         self.next.place(w / 2.0 + 620.0 * u - button_w, button_y, button_w, 66.0 * u);
 
@@ -179,7 +259,7 @@ impl Library {
     pub fn render(&self, g: &mut Shapes, input: &Input, sound: &str) {
         let (w, h, u) = (g.w, g.h, g.unit());
         g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.45));
-        g.text_centered(w / 2.0, 44.0 * u, 9.0 * u, "MOTION ARCADE", rgb(PAPER, 1.0));
+        g.text_centered(w / 2.0, 28.0 * u, 7.5 * u, "MOTION ARCADE", rgb(PAPER, 1.0));
         let keys = match self.on_page().len() {
             0 => String::new(),
             1 => "PRESS 1".into(),
@@ -192,7 +272,30 @@ impl Library {
         } else {
             (format!("HOLD YOUR FINGER ON A GAME, CLICK IT, OR {keys}"), MUTED)
         };
-        g.text_centered(w / 2.0, 138.0 * u, 2.5 * u, &hint.0, rgb(hint.1, 1.0));
+        g.text_centered(w / 2.0, 94.0 * u, 2.5 * u, &hint.0, rgb(hint.1, 1.0));
+
+        // The difficulty: the chosen level filled in its colour, the others
+        // dark, with what the chosen one means to the right.
+        let first = &self.levels[0];
+        let middle = first.y + first.h / 2.0;
+        g.text_right(first.x - 22.0 * u, middle - 16.0 * u, 2.4 * u, "DIFFICULTY", rgb(PAPER, 1.0));
+        g.text_right(first.x - 22.0 * u, middle + 6.0 * u, 1.8 * u, "KEY D", rgb(DIM, 1.0));
+        for level in Level::ALL {
+            let b = &self.levels[level as usize];
+            let on = level == self.level;
+            let color = ui::level_color(level);
+            g.rrect(b.x, b.y, b.w, b.h, 18.0 * u, if on { rgb(color, 1.0) } else { rgb(if b.is_hot() { 0x2C3542 } else { 0x232A35 }, 0.95) });
+            let px = 3.4 * u;
+            g.text_centered(b.x + b.w / 2.0, middle - 3.5 * px, px, level.name(), rgb(if on { INK } else { PAPER }, 1.0));
+            b.draw_veil(g, 18.0 * u);
+            if !on {
+                b.draw_ring(g);
+            }
+        }
+        let last = &self.levels[2];
+        for (n, line) in wrap(about(self.level), 14).iter().enumerate() {
+            g.text(last.x + last.w + 22.0 * u, middle - 18.0 * u + n as f32 * 20.0 * u, 1.8 * u, line, rgb(ui::level_color(self.level), 1.0));
+        }
 
         // One unit inside a card, which may be drawn smaller than full size.
         let cu = u * self.scale;
@@ -421,5 +524,60 @@ mod tests {
     #[test]
     fn long_text_wraps_at_spaces() {
         assert_eq!(wrap("one two three four", 9), ["one two", "three", "four"]);
+    }
+
+
+    #[test]
+    fn a_level_is_chosen_by_a_held_hand_a_click_or_the_d_key() {
+        use arcade_sdk::{ARM_SECONDS, Cursor};
+        let mut library = Library::new(vec![entry("One", false)], false);
+        assert_eq!(library.level(), Level::Normal);
+        library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
+
+        // A hand held on KIDS: nothing in the time it takes on other
+        // screens, then chosen once the library's longer hold is up.
+        let (x, y) = library.level_button(Level::Kids);
+        let dt = 1.0 / 60.0;
+        let held = |library: &mut Library, from: f64, seconds: f32| {
+            for i in 1..=(seconds / dt).round() as usize {
+                let hand = Cursor { player: 0, id: 1, x, y };
+                library.update(&Input { now: from + i as f64 * dt as f64, dt, cursors: vec![hand], ..Default::default() }, 1440.0, 900.0, &mut Out::default());
+            }
+        };
+        held(&mut library, 0.0, ARM_SECONDS + HOLD_SECONDS - 0.2);
+        assert_eq!(library.level(), Level::Normal);
+        held(&mut library, (ARM_SECONDS + HOLD_SECONDS - 0.2) as f64, 0.4);
+        assert_eq!(library.level(), Level::Kids);
+
+        // A click chooses at once, and says so with a sound.
+        let mut out = Out::default();
+        let click = Input { now: 10.0, click: Some(library.level_button(Level::Advanced)), ..Default::default() };
+        assert_eq!(library.update(&click, 1440.0, 900.0, &mut out), None);
+        assert_eq!(library.level(), Level::Advanced);
+        assert!(!out.sounds.is_empty());
+        // Choosing the level already chosen does nothing.
+        let mut out = Out::default();
+        library.update(&Input { now: 10.1, click: Some(library.level_button(Level::Advanced)), ..Default::default() }, 1440.0, 900.0, &mut out);
+        assert!(out.sounds.is_empty());
+
+        // D goes round: advanced, kids, normal.
+        library.update(&Input { now: 10.2, typed: Some('d'), ..Default::default() }, 1440.0, 900.0, &mut Out::default());
+        assert_eq!(library.level(), Level::Kids);
+        library.update(&Input { now: 10.3, typed: Some('d'), ..Default::default() }, 1440.0, 900.0, &mut Out::default());
+        assert_eq!(library.level(), Level::Normal);
+    }
+
+    #[test]
+    fn the_level_buttons_sit_between_the_hint_and_the_cards() {
+        for games in [3, 8] {
+            let mut library = Library::new((0..games).map(|i| entry(&format!("Game {i}"), false)).collect(), false);
+            library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
+            let bottom = library.levels.iter().map(|b| b.y + b.h).fold(0.0, f32::max);
+            let first_card = library.cards[0].y;
+            assert!(bottom + 10.0 < first_card, "{games} games: buttons end at {bottom}, cards start at {first_card}");
+            // Side by side, not touching.
+            assert!(library.levels[0].x + library.levels[0].w < library.levels[1].x);
+            assert!(library.levels[1].x + library.levels[1].w < library.levels[2].x);
+        }
     }
 }

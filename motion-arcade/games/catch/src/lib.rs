@@ -4,7 +4,7 @@
 
 use arcade_sdk::fruit::{self as art, Kind};
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
+use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note};
 use arcade_sdk::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
@@ -37,7 +37,31 @@ struct Item {
     side: usize,
 }
 
+/// The numbers that differ between the difficulty levels. Pairs are the
+/// value as a round starts and how much it changes by the round's end.
+struct Tuning {
+    /// Half the basket's width, as a share of the screen's height.
+    basket: f32,
+    /// How fast things fall, in screen heights a second.
+    fall: (f32, f32),
+    /// Seconds between one thing and the next.
+    gap: (f32, f32),
+    /// Spikes: the share of the round before the first, then the chance
+    /// that a falling thing is one.
+    spikes_from: f32,
+    spike_chance: (f32, f32),
+}
+
+fn tuning(level: Level) -> Tuning {
+    level.pick(
+        Tuning { basket: 0.135, fall: (0.19, 0.09), gap: (1.3, -0.35), spikes_from: 0.3, spike_chance: (0.05, 0.05) },
+        Tuning { basket: BASKET_HALF, fall: (0.26, 0.22), gap: (0.95, -0.5), spikes_from: 0.08, spike_chance: (0.1, 0.16) },
+        Tuning { basket: 0.085, fall: (0.33, 0.3), gap: (0.72, -0.42), spikes_from: 0.04, spike_chance: (0.16, 0.2) },
+    )
+}
+
 pub struct Catch {
+    level: Level,
     shell: Shell,
     rng: Rng,
     items: Vec<Item>,
@@ -65,6 +89,7 @@ impl Catch {
     /// With `saved` false, scores are not read from or written to disk.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
+            level: Level::Normal,
             shell: Shell::new("catch", saved),
             rng: Rng::new(seed),
             items: Vec::new(),
@@ -144,7 +169,8 @@ impl Catch {
 
         let roll = self.rng.unit();
         // No spikes in the first few seconds; then more as the round goes on.
-        let spike_chance = if progress < 0.08 { 0.0 } else { 0.1 + 0.16 * progress };
+        let t = tuning(self.level);
+        let spike_chance = if progress < t.spikes_from { 0.0 } else { t.spike_chance.0 + t.spike_chance.1 * progress };
         let what = if roll < spike_chance {
             What::Spike
         } else if roll < spike_chance + 0.06 {
@@ -154,7 +180,7 @@ impl Catch {
         };
         // With two players it falls in the left half; `drop_one` mirrors it.
         let span = if self.two { w / 2.0 } else { w };
-        self.drop_one(what, x * span, 0.26 + 0.22 * progress, h);
+        self.drop_one(what, x * span, t.fall.0 + t.fall.1 * progress, h);
     }
 
     fn glow(&self, id: u32) -> f32 {
@@ -165,6 +191,7 @@ impl Catch {
 impl Game for Catch {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         self.w = w;
+        self.level = input.level;
         if self.shell.menus(input, w, h, out) {
             self.begin(input.players);
         }
@@ -197,11 +224,13 @@ impl Game for Catch {
         self.spawn_in -= dt;
         if self.spawn_in <= 0.0 {
             self.spawn(progress, w, h);
-            self.spawn_in = 0.95 - 0.5 * progress + self.rng.range(0.0, 0.2);
+            let gap = tuning(self.level).gap;
+            self.spawn_in = gap.0 + gap.1 * progress + self.rng.range(0.0, 0.2);
         }
 
         let mut items = std::mem::take(&mut self.items);
         let two = self.two;
+        let basket_half = tuning(self.level).basket;
         items.retain_mut(|item| {
             let side = item.side;
             item.y += item.vy * dt;
@@ -210,7 +239,7 @@ impl Game for Catch {
             // is at the palm.
             // With two players, only a basket of the player whose half it is in.
             let basket = input.cursors.iter().filter(|c| !two || c.player as usize == side).find(|c| {
-                (item.x - c.x).abs() < BASKET_HALF * h && item.y > c.y - 0.03 * h && item.y < c.y + 0.07 * h
+                (item.x - c.x).abs() < basket_half * h && item.y > c.y - 0.03 * h && item.y < c.y + 0.07 * h
             });
             if let Some(basket) = basket {
                 let (x, y) = (basket.x, basket.y - 70.0 * u);
@@ -288,7 +317,7 @@ impl Game for Catch {
                 }
                 // Baskets go on top, so fruit drops in behind the rim.
                 for c in &input.cursors {
-                    draw_basket(g, c.x, c.y, BASKET_HALF * h, self.glow(c.id));
+                    draw_basket(g, c.x, c.y, tuning(self.level).basket * h, self.glow(c.id));
                 }
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
@@ -486,5 +515,39 @@ mod tests {
         }
         assert_eq!((game.caught, game.missed), ([1, 0], [0, 1]));
         assert!(game.score[0] > 0 && game.score[1] == 0);
+    }
+
+
+    /// The fruit that fall in a whole round with no hand in view, at a level.
+    fn fell(level: Level) -> u32 {
+        let mut game = Catch::new(false, 5);
+        let at = |confirm| Input { level, confirm, dt: DT, ..Default::default() };
+        game.update(&at(true), W, H, &mut Out::default());
+        for _ in 0..(61.0 / DT) as usize {
+            game.update(&at(false), W, H, &mut Out::default());
+        }
+        assert!(!game.shell.playing());
+        game.progress().1
+    }
+
+    #[test]
+    fn kids_has_less_falling_into_a_wider_basket_and_advanced_the_opposite() {
+        let (kids, normal, advanced) = (fell(Level::Kids), fell(Level::Normal), fell(Level::Advanced));
+        assert!(kids < normal && normal < advanced, "{kids} {normal} {advanced}");
+        assert!(kids > 30, "a Kids round still has plenty to catch: {kids}");
+
+        // A fruit this far to the side of the palm is caught on Kids only.
+        let beside = (BASKET_HALF + 0.02) * H;
+        for (level, caught) in [(Level::Kids, 1), (Level::Normal, 0), (Level::Advanced, 0)] {
+            let mut game = Catch::new(false, 5);
+            game.update(&Input { level, confirm: true, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+            game.spawn_in = 1000.0;
+            game.drop_one(What::Fruit(Kind::Apple), 600.0 + beside, 0.5, H);
+            let palm = Cursor { player: 0, id: 1, x: 600.0, y: 650.0 };
+            for _ in 0..(2.5 / DT) as usize {
+                game.update(&Input { level, dt: DT, cursors: vec![palm], ..Default::default() }, W, H, &mut Out::default());
+            }
+            assert_eq!(game.progress().0, caught, "{level:?}");
+        }
     }
 }

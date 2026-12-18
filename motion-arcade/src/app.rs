@@ -15,7 +15,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
-use arcade_sdk::{Game, Input, Motion, Out, Pointer, Shapes, rgb};
+use arcade_sdk::{Game, Input, Level, Motion, Out, Pointer, Shapes, rgb};
 
 use crate::audio::Audio;
 use crate::capture::{self, Camera, Shared};
@@ -39,6 +39,8 @@ motion-arcade [options]
   --list            say which game packages were found, then quit
   --no-sound        run silently
   --seconds N       quit after N seconds
+  --level LEVEL     play at kids, normal or advanced for this run, whatever
+                    was last chosen in the library
 
 Games are packages: folders ending in .mgame. The app looks inside itself
 (Contents/Resources/games), then in
@@ -48,6 +50,7 @@ Keys
   1 to 6            pick a game on the library page showing
                     (1 and 2 pick a mode in Bubble Pop and Blade Rush)
   Left and Right    turn the library's pages
+  D                 in the library, the next difficulty: kids, normal, advanced
   Return or Space   press the main button on screen; skip the framing check
   M                 sound on or off
   P                 swap what the pointer follows: palm or index fingertip
@@ -68,11 +71,12 @@ struct Opts {
     list: bool,
     sound: bool,
     seconds: Option<f64>,
+    level: Option<Level>,
 }
 
 impl Opts {
     fn parse() -> Result<Self, String> {
-        let mut o = Opts { windowed: false, game: None, games: Vec::new(), list: false, sound: true, seconds: None };
+        let mut o = Opts { windowed: false, game: None, games: Vec::new(), list: false, sound: true, seconds: None, level: None };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -83,6 +87,7 @@ impl Opts {
                 "--game" => o.game = Some(value("--game")?),
                 "--games" => o.games.push(PathBuf::from(value("--games")?)),
                 "--seconds" => o.seconds = Some(value("--seconds")?.parse().map_err(|_| "--seconds needs a number")?),
+                "--level" => o.level = Some(Level::named(&value("--level")?).ok_or("--level needs kids, normal or advanced")?),
                 "--help" | "-h" => return Err(String::new()),
                 other => return Err(format!("Unknown option {other}")),
             }
@@ -294,6 +299,7 @@ impl App {
             fps: self.frame_times.len() as f32,
             latency_ms: self.tracker.latency_ms,
             players: if in_game { self.players.count } else { 1 },
+            level: self.library.level(),
             motion: if wants_motion { self.motion.snapshot(w, h) } else { Motion::default() },
             bodies: if wants_bodies { self.bodies.current() } else { Vec::new() },
         };
@@ -573,7 +579,11 @@ pub fn run() {
     event_loop.set_control_flow(ControlFlow::Poll);
     let audio = if opts.sound { Audio::start() } else { Audio::silent() };
     println!("Sound: {}", audio.status);
-    let library = Library::new(entries(&packages), true);
+    let mut library = Library::new(entries(&packages), true);
+    if let Some(level) = opts.level {
+        library.set_level(level);
+    }
+    println!("Difficulty: {}", library.level().name().to_lowercase());
     let start_in = opts.game.clone();
     let mut app = App {
         opts,

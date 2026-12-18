@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::{Shapes, rgb};
-use crate::{DwellButton, Input, Out, Sfx, Wave, note};
+use crate::{DwellButton, Input, Level, Out, Sfx, Wave, note};
 
 pub const CYAN: u32 = 0x3DD9FF;
 pub const AMBER: u32 = 0xFFB020;
@@ -18,44 +18,69 @@ pub const GREEN: u32 = 0x4ADE80;
 /// Player 1 is blue and player 2 is pink, everywhere.
 pub const PLAYER_COLORS: [u32; 2] = [0x4D8DFF, 0xFF6FB5];
 
-/// A game's past scores, best first, kept in a text file between runs.
+/// A game's past scores, best first, kept in text files between runs. Each
+/// difficulty level has its own list, so a round on Kids is never measured
+/// against one on Advanced. `best`, `top` and `add` work on the list of the
+/// level last given to `at`.
 pub struct Scores {
-    list: Vec<u32>,
-    path: Option<PathBuf>,
+    lists: [Vec<u32>; 3],
+    paths: Option<[PathBuf; 3]>,
+    level: Level,
 }
 
 impl Scores {
-    /// `name` picks the file, for example "blade-rush". With `saved` false the
-    /// scores live in memory only, which the scripted test rounds use.
+    /// `name` picks the files, for example "blade-rush". With `saved` false
+    /// the scores live in memory only, which the scripted test rounds use.
     pub fn load(name: &str, saved: bool) -> Self {
-        let path = std::env::var_os("HOME").filter(|_| saved).map(|home| {
-            PathBuf::from(home).join(format!("Library/Application Support/MotionArcade/{name}-scores.txt"))
+        // Normal keeps the name the one list had before there were levels.
+        let paths = std::env::var_os("HOME").filter(|_| saved).map(|home| {
+            Level::ALL.map(|level| {
+                let level = level.pick("-kids", "", "-advanced");
+                PathBuf::from(&home).join(format!("Library/Application Support/MotionArcade/{name}{level}-scores.txt"))
+            })
         });
-        let mut list: Vec<u32> = path
-            .as_ref()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .map(|text| text.lines().filter_map(|line| line.trim().parse().ok()).collect())
-            .unwrap_or_default();
-        list.sort_by(|a, b| b.cmp(a));
-        Self { list, path }
+        let read = |path: &PathBuf| {
+            let mut list: Vec<u32> = std::fs::read_to_string(path)
+                .map(|text| text.lines().filter_map(|line| line.trim().parse().ok()).collect())
+                .unwrap_or_default();
+            list.sort_by(|a, b| b.cmp(a));
+            list
+        };
+        let lists = paths.as_ref().map(|paths| [read(&paths[0]), read(&paths[1]), read(&paths[2])]).unwrap_or_default();
+        Self { lists, paths, level: Level::Normal }
+    }
+
+    /// Turns to one level's list.
+    pub fn at(&mut self, level: Level) -> &mut Self {
+        self.level = level;
+        self
+    }
+
+    pub fn level(&self) -> Level {
+        self.level
+    }
+
+    fn list(&self) -> &Vec<u32> {
+        &self.lists[self.level as usize]
     }
 
     pub fn best(&self) -> Option<u32> {
-        self.list.first().copied()
+        self.list().first().copied()
     }
 
     pub fn top(&self) -> &[u32] {
-        &self.list[..self.list.len().min(5)]
+        &self.list()[..self.list().len().min(5)]
     }
 
     /// Records a finished round and returns the best score before it.
     pub fn add(&mut self, score: u32) -> u32 {
         let previous_best = self.best().unwrap_or(0);
-        self.list.push(score);
-        self.list.sort_by(|a, b| b.cmp(a));
-        self.list.truncate(50);
-        if let Some(path) = &self.path {
-            let text: String = self.list.iter().map(|s| format!("{s}\n")).collect();
+        let list = &mut self.lists[self.level as usize];
+        list.push(score);
+        list.sort_by(|a, b| b.cmp(a));
+        list.truncate(50);
+        if let Some(path) = self.paths.as_ref().map(|paths| &paths[self.level as usize]) {
+            let text: String = self.list().iter().map(|s| format!("{s}\n")).collect();
             let saved = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(path, text));
             if let Err(e) = saved {
                 eprintln!("Could not save scores to {}: {e}", path.display());
@@ -63,6 +88,21 @@ impl Scores {
         }
         previous_best
     }
+}
+
+/// The colour that stands for a level wherever it is named.
+pub fn level_color(level: Level) -> u32 {
+    level.pick(GREEN, CYAN, 0xFF6B81)
+}
+
+/// A line naming the level, centred at `y`, for a start screen.
+pub fn level_line(g: &mut Shapes, y: f32, level: Level) {
+    let u = g.unit();
+    let text = format!("DIFFICULTY: {}", level.name());
+    let px = 2.2 * u;
+    let width = Shapes::text_width(px, &text) + 36.0 * u;
+    g.rrect(g.w / 2.0 - width / 2.0, y - 10.0 * u, width, 20.0 * u + 7.0 * px, (10.0 * u + 3.5 * px).min(22.0 * u), rgb(level_color(level), 0.14));
+    g.text_centered(g.w / 2.0, y, px, &text, rgb(level_color(level), 1.0));
 }
 
 /// The left edge of centred content that is 1200 design units wide.
@@ -146,6 +186,8 @@ pub struct Results<'a> {
     pub stats: [(&'a str, String, u32); 3],
     /// The best rounds, this one included, best first.
     pub top: &'a [u32],
+    /// The level the round was played at, which is the list `top` is from.
+    pub level: Level,
 }
 
 /// The screen that closes a round: the score against your best, three stats
@@ -182,6 +224,7 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
     let px0 = (x0 + 760.0 * u).min(w - panel_w - 40.0 * u);
     g.rrect(px0, 90.0 * u, panel_w, 434.0 * u, 24.0 * u, rgb(PANEL, 0.88));
     g.text(px0 + 28.0 * u, 118.0 * u, 3.0 * u, "TOP 5 ROUNDS", rgb(PAPER, 1.0));
+    g.text_right(px0 + panel_w - 28.0 * u, 121.5 * u, 2.0 * u, r.level.name(), rgb(level_color(r.level), 1.0));
     let this_row = r.top.iter().position(|&s| s == r.score);
     for (i, score) in r.top.iter().enumerate() {
         let y = 170.0 * u + i as f32 * 66.0 * u;
@@ -270,6 +313,7 @@ impl Shell {
     /// a round should begin; the phase is then already `Playing`.
     pub fn menus(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) -> bool {
         let u = h / 900.0;
+        self.scores.at(input.level);
         let go = match self.phase {
             Phase::Playing => return false,
             Phase::Ready => {
@@ -326,6 +370,7 @@ impl Shell {
         } else if let Some(best) = self.scores.best() {
             g.text_centered(w / 2.0, 506.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
         }
+        level_line(g, 628.0 * u, input.level);
         self.start.draw(g, "START", CYAN, INK);
         let hint = if input.cursors.is_empty() {
             ("NO HAND IN VIEW. RAISE A HAND, OR PRESS RETURN.", AMBER)
@@ -340,7 +385,7 @@ impl Shell {
     /// The results screen, if the round is over.
     pub fn draw_over(&self, g: &mut Shapes, input: &Input, heading: &str, score: u32, stats: [(&str, String, u32); 3]) {
         let Phase::Over { previous_best } = self.phase else { return };
-        draw_results(g, &Results { heading, score, previous_best, stats, top: self.scores.top() });
+        draw_results(g, &Results { heading, score, previous_best, stats, top: self.scores.top(), level: self.scores.level() });
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
         draw_back(g, &self.library, "LIBRARY");
         input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
@@ -602,5 +647,24 @@ impl Shell {
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
         draw_back(g, &self.library, "LIBRARY");
         input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_level_keeps_its_own_scores() {
+        let mut scores = Scores::load("test", false);
+        assert_eq!(scores.level(), Level::Normal);
+        assert_eq!(scores.at(Level::Kids).add(50), 0);
+        assert_eq!(scores.at(Level::Normal).best(), None);
+        assert_eq!(scores.add(20), 0);
+        assert_eq!(scores.add(30), 20);
+        assert_eq!(scores.at(Level::Kids).top(), [50]);
+        assert_eq!(scores.at(Level::Normal).top(), [30, 20]);
+        assert!(scores.at(Level::Advanced).top().is_empty());
     }
 }

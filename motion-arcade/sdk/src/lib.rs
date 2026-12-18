@@ -181,6 +181,47 @@ impl Motion {
 }
 
 /// One frame of input.
+/// How hard the games are, chosen in the library. Every game reads it from
+/// `Input::level` and sets its own pace, sizes and lives by it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Level {
+    /// For young children: slower, fewer things at once, bigger targets.
+    Kids,
+    #[default]
+    Normal,
+    /// For players who find Normal easy.
+    Advanced,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Kids, Level::Normal, Level::Advanced];
+
+    pub fn name(self) -> &'static str {
+        self.pick("KIDS", "NORMAL", "ADVANCED")
+    }
+
+    /// One of three values, by level. Games use it for every number that
+    /// differs between the levels.
+    pub fn pick<T>(self, kids: T, normal: T, advanced: T) -> T {
+        match self {
+            Level::Kids => kids,
+            Level::Normal => normal,
+            Level::Advanced => advanced,
+        }
+    }
+
+    /// The level after this one, going round.
+    pub fn next(self) -> Level {
+        self.pick(Level::Normal, Level::Advanced, Level::Kids)
+    }
+
+    /// The level with this name in any case, as written in a file or typed
+    /// as an option.
+    pub fn named(name: &str) -> Option<Level> {
+        Level::ALL.into_iter().find(|level| level.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
 pub struct Input {
     /// Seconds on a clock that only moves forward.
     pub now: f64,
@@ -202,6 +243,8 @@ pub struct Input {
     /// player 1 has the left half of the screen and player 2 the right, and
     /// every cursor and hand says whose it is.
     pub players: u8,
+    /// How hard the game should be. It does not change while a game is open.
+    pub level: Level,
     /// Empty unless the game asked for it.
     pub motion: Motion,
     /// Everyone the camera can see, whether or not they are a player. Empty
@@ -222,6 +265,7 @@ impl Default for Input {
             fps: 120.0,
             latency_ms: 85.0,
             players: 1,
+            level: Level::Normal,
             motion: Motion::default(),
             bodies: Vec::new(),
         }
@@ -679,5 +723,16 @@ mod tests {
         // with the hand already on it.
         assert_eq!(press(&mut button, 10.0, &[(1, 50.0)]), None);
         assert!(!button.is_armed());
+    }
+
+
+    #[test]
+    fn a_level_is_found_by_its_name_and_the_next_one_goes_round() {
+        assert_eq!(Level::default(), Level::Normal);
+        assert_eq!(Level::named(" kids\n"), Some(Level::Kids));
+        assert_eq!(Level::named("ADVANCED"), Some(Level::Advanced));
+        assert_eq!(Level::named("hard"), None);
+        assert_eq!(Level::ALL.map(Level::next), [Level::Normal, Level::Advanced, Level::Kids]);
+        assert_eq!(Level::ALL.map(|level| level.pick(1, 2, 3)), [1, 2, 3]);
     }
 }

@@ -61,6 +61,7 @@ Run these from `motion-arcade/`.
 | Pack one game for the line above | `target/release/arcade pack games/blade-rush` |
 | Start the app in a window | `./run.sh --windowed` |
 | Start one game and quit after 8 seconds | `./run.sh --windowed --game whack-a-mole --seconds 8` |
+| The same on another difficulty, for this run only | `./run.sh --windowed --game whack-a-mole --level kids --seconds 8` |
 | List the games the app finds, then quit | `./run.sh --list` |
 | Every option and key | `./run.sh --help` |
 
@@ -146,6 +147,12 @@ Things that are easy to get wrong:
   and a scripted round in `check/src/main.rs`, and a section in the README.
 - **Scores are files** in `~/Library/Application Support/MotionArcade/`. Tests
   and `arcade-check` never write there.
+- **There are three difficulty levels** (Kids, Normal, Advanced), chosen in
+  the library and handed to every game as `input.level`. A game keeps every
+  number that differs between them in its `tuning` function, where Normal
+  uses the game's constants. After changing one, update the table under
+  "Difficulty" in the README. `arcade-check` plays Normal, then every
+  one-player round again on the other two.
 
 ## House rules
 

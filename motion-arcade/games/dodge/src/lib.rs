@@ -10,7 +10,7 @@
 //! seconds, and the obstacles come faster and more often as it goes.
 
 use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
-use arcade_sdk::{Body, Game, Input, Joint, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
+use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
 pub const ROUND_SECONDS: f32 = 60.0;
 pub const LIVES: u32 = 3;
@@ -48,6 +48,32 @@ const AIM_SPREAD: f32 = 0.25;
 const HEAD_SIZE: f32 = 0.35;
 const COLORS: [u32; MOST_PLAYERS] = [0x4D8DFF, 0xFF6FB5, 0xB18CFF, 0xFFB020];
 const RED: u32 = 0xFF4D5E;
+
+/// The numbers that differ between the difficulty levels. Pairs are the
+/// value at the start and at the end of the round.
+struct Tuning {
+    lives: u32,
+    /// How long the warning shows before a rock drops or a bar sets off.
+    rock_warning: f32,
+    bar_warning: f32,
+    /// How far into the round the first bar comes.
+    bars_after: f32,
+    /// The time between one rock and the next for each player, and between
+    /// one bar and the next.
+    gap: (f32, f32),
+    bar_gap: (f32, f32),
+    /// How long a rock takes to fall and a bar to cross.
+    fall: (f32, f32),
+    fly: (f32, f32),
+}
+
+fn tuning(level: Level) -> Tuning {
+    level.pick(
+        Tuning { lives: 5, rock_warning: 1.2, bar_warning: 1.5, bars_after: 20.0, gap: (3.4, 2.2), bar_gap: (10.0, 6.0), fall: (1.7, 1.25), fly: (1.6, 1.2) },
+        Tuning { lives: LIVES, rock_warning: ROCK_WARNING, bar_warning: BAR_WARNING, bars_after: BARS_AFTER, gap: GAP, bar_gap: BAR_GAP, fall: FALL, fly: FLY },
+        Tuning { lives: LIVES, rock_warning: 0.6, bar_warning: 0.8, bars_after: 5.0, gap: (1.8, 0.85), bar_gap: (4.5, 2.2), fall: (1.0, 0.65), fly: (0.95, 0.6) },
+    )
+}
 
 fn lerp(range: (f32, f32), k: f32) -> f32 {
     range.0 + (range.1 - range.0) * k.clamp(0.0, 1.0)
@@ -185,6 +211,7 @@ impl Player {
 }
 
 pub struct Dodge {
+    level: Level,
     shell: Shell,
     rng: Rng,
     /// Seconds left of the count, then seconds into the round.
@@ -204,6 +231,7 @@ impl Dodge {
     /// With `saved` false, scores are not read from or written to disk.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
+            level: Level::Normal,
             shell: Shell::new("dodge", saved),
             rng: Rng::new(seed),
             countdown: COUNTDOWN,
@@ -219,7 +247,7 @@ impl Dodge {
 
     fn begin(&mut self) {
         (self.countdown, self.clock) = (COUNTDOWN, 0.0);
-        (self.next_bar, self.bars) = (BARS_AFTER, 0);
+        (self.next_bar, self.bars) = (tuning(self.level).bars_after, 0);
         self.players.clear();
         self.obstacles.clear();
         self.pieces.clear();
@@ -281,7 +309,7 @@ impl Dodge {
                 standing: None,
                 number: self.players.len() + 1,
                 score: 0,
-                lives: LIVES,
+                lives: tuning(self.level).lives,
                 streak: 0,
                 best_streak: 0,
                 dodged: 0,
@@ -321,6 +349,7 @@ impl Dodge {
     fn launch(&mut self, player: usize, bar: bool, w: f32, out: &mut Out) {
         let Some(target) = self.players[player].target else { return };
         let k = self.clock / ROUND_SECONDS;
+        let t = tuning(self.level);
         let from_left = self.bars % 2 == 0;
         let s = target.shoulders;
         let obstacle = if bar {
@@ -328,9 +357,9 @@ impl Dodge {
             Obstacle {
                 kind: Kind::Bar,
                 target: self.players[player].number,
-                warning: BAR_WARNING,
+                warning: t.bar_warning,
                 moving: 0.0,
-                crossing: lerp(FLY, k),
+                crossing: lerp(t.fly, k),
                 x: if from_left { -length / 2.0 } else { w + length / 2.0 },
                 y: self.players[player].standing.unwrap_or(target.head.1),
                 size: s * BAR_SIZE,
@@ -344,9 +373,9 @@ impl Dodge {
             Obstacle {
                 kind: Kind::Rock,
                 target: self.players[player].number,
-                warning: ROCK_WARNING,
+                warning: t.rock_warning,
                 moving: 0.0,
-                crossing: lerp(FALL, k),
+                crossing: lerp(t.fall, k),
                 x,
                 y: -r,
                 size: r,
@@ -389,6 +418,7 @@ impl Dodge {
 
         // Each player still in, and in view, gets their own rocks.
         let k = self.clock / ROUND_SECONDS;
+        let t = tuning(self.level);
         for i in 0..self.players.len() {
             let player = &mut self.players[i];
             player.safe = (player.safe - dt).max(0.0);
@@ -398,7 +428,7 @@ impl Dodge {
             }
             player.next -= dt;
             if player.next <= 0.0 {
-                player.next = lerp(GAP, k) * self.rng.range(0.8, 1.2);
+                player.next = lerp(t.gap, k) * self.rng.range(0.8, 1.2);
                 self.launch(i, false, w, out);
             }
         }
@@ -409,7 +439,7 @@ impl Dodge {
                 let player = ready[self.bars % ready.len()];
                 self.launch(player, true, w, out);
                 self.bars += 1;
-                self.next_bar = self.clock + lerp(BAR_GAP, k) * self.rng.range(0.85, 1.15);
+                self.next_bar = self.clock + lerp(t.bar_gap, k) * self.rng.range(0.85, 1.15);
             }
         }
 
@@ -537,6 +567,7 @@ impl Dodge {
 
 impl Game for Dodge {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        self.level = input.level;
         if self.shell.menus(input, w, h, out) {
             self.begin();
         }
@@ -550,11 +581,8 @@ impl Game for Dodge {
         let (w, u) = (g.w, g.unit());
         match self.shell.phase {
             Phase::Ready => {
-                let front = Front {
-                    title: "DODGE",
-                    tagline: "STEP ASIDE FROM THE ROCKS. DUCK UNDER THE BARS.",
-                    rules: "60 SECONDS   3 LIVES   EVERY DODGE IN A ROW SCORES MORE",
-                };
+                let rules = format!("60 SECONDS   {} LIVES   EVERY DODGE IN A ROW SCORES MORE", tuning(input.level).lives);
+                let front = Front { title: "DODGE", tagline: "STEP ASIDE FROM THE ROCKS. DUCK UNDER THE BARS.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 cover(g, w / 2.0, 150.0 * u, u * 1.25);
                 let people = match input.bodies.len() {
@@ -685,9 +713,12 @@ impl Dodge {
             g.rect(28.0 * u, y + 12.0 * u, 7.0 * u, 40.0 * u, rgb(player.color(), alpha));
             g.text(52.0 * u, y + 22.0 * u, 2.4 * u, &format!("P{}", player.number), rgb(player.color(), alpha));
             g.text_right(220.0 * u, y + 14.0 * u, 5.0 * u, &player.score.to_string(), rgb(PAPER, alpha));
-            for life in 0..LIVES {
+            // Three hearts as they were; more are drawn smaller, to fit the panel.
+            let lives = tuning(self.level).lives;
+            let (step, size, x0) = if lives <= 3 { (34.0, 13.0, 252.0) } else { (23.0, 10.0, 246.0) };
+            for life in 0..lives {
                 let color = if life < player.lives { rgb(0xFF4D6D, alpha) } else { rgb(0x4A4F58, 1.0) };
-                arcade_sdk::fruit::heart(g, 252.0 * u + life as f32 * 34.0 * u, y + 34.0 * u, 13.0 * u, color);
+                arcade_sdk::fruit::heart(g, (x0 + life as f32 * step) * u, y + 34.0 * u, size * u, color);
             }
         }
         if self.players.len() == 1 {
@@ -1029,5 +1060,32 @@ mod tests {
         let bodies = vec![standing_body(1, 700.0, 350.0, SIZE, 0.0), standing_body(2, 1200.0, 350.0, SIZE, 0.0)];
         game.update(&frame(bodies, false), W, H, &mut Out::default());
         assert_eq!(game.players.len(), 1);
+    }
+
+
+    /// For someone who never moves, at a level: the hits it takes to put
+    /// them out, and how far into the round that is.
+    fn stood_still(level: Level) -> (u32, f32) {
+        let mut game = Dodge::new(false, 7);
+        let at = |confirm| Input { level, confirm, dt: DT, bodies: vec![standing_body(1, 700.0, 350.0, SIZE, 0.0)], ..Default::default() };
+        game.update(&at(true), W, H, &mut Out::default());
+        for _ in 0..(70.0 / DT) as usize {
+            if !game.shell.playing() {
+                break;
+            }
+            game.update(&at(false), W, H, &mut Out::default());
+        }
+        (game.standings()[0].2, game.clock)
+    }
+
+    #[test]
+    fn kids_has_more_lives_and_a_slower_round_and_advanced_a_faster_one() {
+        let (kids, normal, advanced) = (stood_still(Level::Kids), stood_still(Level::Normal), stood_still(Level::Advanced));
+        assert_eq!((kids.0, normal.0, advanced.0), (5, LIVES, LIVES));
+        assert!(kids.1 > normal.1 * 1.5 && advanced.1 < normal.1, "{kids:?} {normal:?} {advanced:?}");
+        // Longer warnings on Kids, and no bar until well into the round.
+        let (k, a) = (tuning(Level::Kids), tuning(Level::Advanced));
+        assert!(k.rock_warning > ROCK_WARNING && k.bar_warning > BAR_WARNING && k.bars_after > 2.0 * BARS_AFTER);
+        assert!(a.rock_warning < ROCK_WARNING && a.bar_warning < BAR_WARNING && a.bars_after < BARS_AFTER);
     }
 }

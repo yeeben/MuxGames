@@ -4,7 +4,7 @@
 //! camera's delay would spoil. Three goals let in and the round is over.
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{Game, Input, Out, Pointer, Rng, Sfx, Wave, note};
+use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note};
 use arcade_sdk::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
@@ -66,7 +66,30 @@ fn mouth(w: f32, h: f32) -> (f32, f32, f32, f32) {
     (w / 2.0 - half, w / 2.0 + half, 0.21 * h, 0.87 * h)
 }
 
+/// The numbers that differ between the difficulty levels.
+struct Tuning {
+    lives: u32,
+    /// How near the palm has to be to stop a shot, in screen heights.
+    reach: f32,
+    /// A shot's seconds in the air: the first, the shortest, and how much
+    /// shorter each shot is than the one before.
+    flight: (f32, f32, f32),
+    /// The same for the seconds between shots.
+    gap: (f32, f32, f32),
+    /// The shot after which two can come at once, if ever.
+    doubles_from: Option<u32>,
+}
+
+fn tuning(level: Level) -> Tuning {
+    level.pick(
+        Tuning { lives: 5, reach: 0.165, flight: (2.3, 1.4, 0.02), gap: (2.5, 1.4, 0.03), doubles_from: None },
+        Tuning { lives: LIVES, reach: REACH, flight: (FLIGHT.0, FLIGHT.1, 0.03), gap: (GAP.0, GAP.1, 0.045), doubles_from: Some(DOUBLES_FROM) },
+        Tuning { lives: LIVES, reach: 0.11, flight: (1.45, 0.6, 0.035), gap: (1.55, 0.45, 0.05), doubles_from: Some(4) },
+    )
+}
+
 pub struct Goalie {
+    level: Level,
     shell: Shell,
     rng: Rng,
     shots: Vec<Shot>,
@@ -91,6 +114,7 @@ impl Goalie {
     /// With `saved` false, scores are not read from or written to disk.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
+            level: Level::Normal,
             shell: Shell::new("goalie", saved),
             rng: Rng::new(seed),
             shots: Vec::new(),
@@ -113,7 +137,8 @@ impl Goalie {
         self.popups.clear();
         self.two = players == 2;
         (self.next_in, self.flash) = (1.2, 0.0);
-        self.lives = [LIVES, if self.two { LIVES } else { 0 }];
+        let lives = tuning(self.level).lives;
+        self.lives = [lives, if self.two { lives } else { 0 }];
         (self.score, self.faced, self.saves, self.streak, self.best_streak) = ([0; 2], [0; 2], [0; 2], [0; 2], [0; 2]);
     }
 
@@ -158,9 +183,10 @@ impl Goalie {
         let (left, right, top, bottom) = mouth(w, h);
         let r = BALL_RADIUS * h;
         let faced = self.faced[0].max(self.faced[1]);
-        let double = !self.two && faced >= DOUBLES_FROM && self.rng.unit() < (0.15 + 0.03 * (faced - DOUBLES_FROM) as f32).min(0.5);
+        let t = tuning(self.level);
+        let double = !self.two && t.doubles_from.is_some_and(|from| faced >= from && self.rng.unit() < (0.15 + 0.03 * (faced - from) as f32).min(0.5));
         let faced = faced as f32;
-        let flight = (FLIGHT.0 - 0.03 * faced).max(FLIGHT.1);
+        let flight = (t.flight.0 - t.flight.2 * faced).max(t.flight.1);
         let middle = (left + right) / 2.0;
         if self.two {
             // One at player 1's half, and its mirror image at player 2's, to
@@ -182,7 +208,7 @@ impl Goalie {
             let to = (self.rng.range(left + r, right - r), self.rng.range(top + r, bottom - r));
             self.kick(to, flight, w, h, out);
         }
-        self.next_in = (GAP.0 - 0.045 * faced).max(GAP.1) + self.rng.range(0.0, 0.3) + if double { 0.3 } else { 0.0 };
+        self.next_in = (t.gap.0 - t.gap.2 * faced).max(t.gap.1) + self.rng.range(0.0, 0.3) + if double { 0.3 } else { 0.0 };
     }
 
     fn glow(&self, id: u32) -> f32 {
@@ -192,6 +218,7 @@ impl Goalie {
 
 impl Game for Goalie {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        self.level = input.level;
         if self.shell.menus(input, w, h, out) {
             self.begin(input.players);
         }
@@ -212,6 +239,7 @@ impl Game for Goalie {
 
         let mut shots = std::mem::take(&mut self.shots);
         let two = self.two;
+        let reach = tuning(self.level).reach;
         for shot in &mut shots {
             let side = shot.side;
             shot.turn += dt * 7.0;
@@ -221,7 +249,7 @@ impl Game for Goalie {
                     if shot.age < shot.flight {
                         continue;
                     }
-                    let blocker = input.cursors.iter().filter(|c| !two || c.player as usize == side).find(|c| (c.x - shot.to.0).hypot(c.y - shot.to.1) < REACH * h);
+                    let blocker = input.cursors.iter().filter(|c| !two || c.player as usize == side).find(|c| (c.x - shot.to.0).hypot(c.y - shot.to.1) < reach * h);
                     if let Some(hand) = blocker {
                         // Knocked away from the hand, and upwards.
                         let (dx, dy) = (shot.to.0 - hand.x, shot.to.1 - hand.y);
@@ -308,19 +336,19 @@ impl Game for Goalie {
                     }
                 }
                 for c in &input.cursors {
-                    draw_glove(g, c.x, c.y, GLOVE_SIZE * h, self.glow(c.id));
+                    draw_glove(g, c.x, c.y, GLOVE_SIZE * h * tuning(self.level).reach / REACH, self.glow(c.id));
                 }
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
                 if self.two {
                     ui::divider(g);
-                    ui::versus_scores(g, self.score, Some((self.lives, LIVES)));
+                    ui::versus_scores(g, self.score, Some((self.lives, tuning(self.level).lives)));
                     for side in (0..2).filter(|&side| self.lives[side] == 0) {
                         g.text_centered(w * (0.25 + 0.5 * side as f32), h * 0.45, 8.0 * u, "OUT", rgb(ui::PLAYER_COLORS[side], 0.9));
                     }
                 } else {
                     self.shell.draw_score(g, self.score[0]);
-                    ui::hearts(g, self.lives[0], LIVES);
+                    ui::hearts(g, self.lives[0], tuning(self.level).lives);
                 }
                 if self.streak[0] >= 3 && !self.two {
                     g.text_centered(w / 2.0, 40.0 * u, 5.0 * u, &format!("{} SAVES IN A ROW", self.streak[0]), rgb(AMBER, 1.0));
@@ -541,5 +569,30 @@ mod tests {
         assert!(game.saves[0] >= 5 && game.score[0] > 0);
         assert_eq!((game.saves[1], game.score[1], game.lives), (0, 0, [0, 0]));
         assert!(matches!(game.shell.phase, Phase::Over { .. }));
+    }
+
+
+    /// How many lives a round starts with at a level, and how long it lasts
+    /// with nobody in goal.
+    fn unguarded(level: Level) -> (u32, f32) {
+        let mut game = Goalie::new(false, 4);
+        game.update(&Input { level, confirm: true, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+        let (lives, mut seconds) = (game.lives[0], 0.0);
+        while game.shell.playing() && seconds < 120.0 {
+            game.update(&Input { level, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+            seconds += DT;
+        }
+        (lives, seconds)
+    }
+
+    #[test]
+    fn kids_has_more_lives_and_slower_shots_and_advanced_faster_ones() {
+        let (kids, normal, advanced) = (unguarded(Level::Kids), unguarded(Level::Normal), unguarded(Level::Advanced));
+        assert_eq!((kids.0, normal.0, advanced.0), (5, LIVES, LIVES));
+        assert!(kids.1 > normal.1 * 1.6, "{kids:?} {normal:?}");
+        assert!(advanced.1 < normal.1, "{advanced:?} {normal:?}");
+        // Two at once never comes on Kids, and a palm reaches further there.
+        assert!(tuning(Level::Kids).doubles_from.is_none());
+        assert!(tuning(Level::Kids).reach > REACH && tuning(Level::Advanced).reach < REACH);
     }
 }

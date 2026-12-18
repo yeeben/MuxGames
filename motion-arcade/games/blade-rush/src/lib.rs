@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{DwellButton, Game, Input, Out, Pointer, Rng, Sfx, Wave, draw_pointer, note};
+use arcade_sdk::{DwellButton, Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, draw_pointer, note};
 use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Scores};
 use arcade_sdk::fruit::{self as art, Kind};
 
@@ -106,6 +106,7 @@ impl Mode {
 }
 
 pub struct BladeRush {
+    level: Level,
     phase: Phase,
     /// The mode being played, or the one last played.
     mode: Mode,
@@ -159,6 +160,66 @@ const HAZARD_COST: u32 = 30;
 const BURST_EVERY: u32 = 6;
 const BURST: (usize, usize) = (10, 15);
 
+/// The numbers that differ between the difficulty levels.
+struct Tuning {
+    lives: u32,
+    /// Downward pull, in screen heights per second squared. Less of it
+    /// keeps fruit in the air for longer.
+    gravity: f32,
+    /// How fast a hand must move to cut, in screen heights per second.
+    slice_speed: f32,
+    /// The fewest fruit in a throw, and the most in the first quarter of a
+    /// round, the middle of it and the end.
+    throw: (usize, [usize; 3]),
+    /// Every this many volleys is a burst of between this many fruit.
+    burst_every: u32,
+    burst: (usize, usize),
+    /// Seconds between volleys as a round starts, and how much less by its end.
+    gap: (f32, f32),
+    /// Spike balls: the seconds before the first, then the chance of one
+    /// with a volley as a round starts and how much it grows by the end.
+    spikes_after: f32,
+    spike_chance: (f32, f32),
+}
+
+fn tuning(level: Level) -> Tuning {
+    level.pick(
+        Tuning {
+            lives: 5,
+            gravity: 0.72,
+            slice_speed: 0.45,
+            throw: (1, [2, 3, 4]),
+            burst_every: 8,
+            burst: (5, 7),
+            gap: (1.9, 0.5),
+            spikes_after: 15.0,
+            spike_chance: (0.08, 0.07),
+        },
+        Tuning {
+            lives: LIVES,
+            gravity: GRAVITY,
+            slice_speed: SLICE_SPEED,
+            throw: (3, [5, 7, 10]),
+            burst_every: BURST_EVERY,
+            burst: BURST,
+            gap: (1.3, 0.55),
+            spikes_after: 6.0,
+            spike_chance: (0.2, 0.15),
+        },
+        Tuning {
+            lives: LIVES,
+            gravity: 1.35,
+            slice_speed: SLICE_SPEED,
+            throw: (4, [7, 9, 12]),
+            burst_every: 4,
+            burst: (12, 16),
+            gap: (1.05, 0.5),
+            spikes_after: 4.0,
+            spike_chance: (0.3, 0.25),
+        },
+    )
+}
+
 impl BladeRush {
     /// With `saved` false, scores are kept in memory only.
     pub fn new(saved: bool, seed: u64) -> Self {
@@ -174,6 +235,7 @@ impl BladeRush {
             library: DwellButton::new(),
             sounds: Vec::new(),
             last_tick: 0,
+            level: Level::Normal,
             w: 1440.0,
             h: 900.0,
             score: 0,
@@ -219,7 +281,7 @@ impl BladeRush {
         (self.versus, self.versus_sliced) = ([0; 2], [0; 2]);
         self.score = 0;
         self.time_left = ROUND_SECONDS;
-        self.lives = LIVES;
+        self.lives = tuning(self.level).lives;
         self.sliced = 0;
         self.launched = 0;
         self.best_combo = 0;
@@ -256,7 +318,7 @@ impl BladeRush {
     fn launch(&mut self, kind: Kind) {
         let (w, h) = (self.w, self.h);
         let r = kind.radius() * h;
-        let gravity = GRAVITY * h;
+        let gravity = tuning(self.level).gravity * h;
         // With two players it goes up in the left half, and its mirror image
         // in the right half, so both get the same round.
         let (span, middle) = if self.two { (w / 2.0, w / 4.0) } else { (w, w / 2.0) };
@@ -294,21 +356,23 @@ impl BladeRush {
         self.spawn_in -= dt;
         if self.spawn_in <= 0.0 {
             self.volleys += 1;
-            // Every sixth volley is a burst of fruit, one after another.
-            let burst = self.volleys % BURST_EVERY == 0;
-            // 3 to 5 at first, up to 10 by the end.
-            let most = if progress < 0.25 { 5 } else if progress < 0.65 { 7 } else { 10 };
-            let count = if burst { self.rng.below(BURST.1 - BURST.0 + 1) + BURST.0 } else { 3 + self.rng.below(most - 2) };
+            let t = tuning(self.level);
+            // Every so many volleys is a burst of fruit, one after another.
+            let burst = self.volleys % t.burst_every == 0;
+            // On Normal, 3 to 5 at first and up to 10 by the end.
+            let (least, most) = t.throw;
+            let most = most[if progress < 0.25 { 0 } else if progress < 0.65 { 1 } else { 2 }];
+            let count = if burst { self.rng.below(t.burst.1 - t.burst.0 + 1) + t.burst.0 } else { least + self.rng.below(most - least + 1) };
             let gap = if burst { 0.07 } else { 0.11 };
             for i in 0..count {
                 let kind = Kind::FRUIT[self.rng.below(Kind::FRUIT.len())];
                 self.pending.push((i as f32 * gap, kind));
             }
-            if self.mode == Mode::Classic && self.elapsed > 6.0 && self.rng.unit() < 0.2 + 0.15 * progress {
+            if self.mode == Mode::Classic && self.elapsed > t.spikes_after && self.rng.unit() < t.spike_chance.0 + t.spike_chance.1 * progress {
                 let wait = self.rng.range(0.0, 0.3);
                 self.pending.push((wait, Kind::Hazard));
             }
-            self.spawn_in = 1.3 - 0.55 * progress + self.rng.range(0.0, 0.3) + if burst { 1.2 } else { 0.0 };
+            self.spawn_in = t.gap.0 - t.gap.1 * progress + self.rng.range(0.0, 0.3) + if burst { 1.2 } else { 0.0 };
         }
         let mut ready = Vec::new();
         self.pending.retain_mut(|(wait, kind)| {
@@ -325,7 +389,7 @@ impl BladeRush {
 
     /// Moves everything that is in the air and drops what has left the screen.
     fn fly(&mut self, dt: f32) {
-        let gravity = GRAVITY * self.h;
+        let gravity = tuning(self.level).gravity * self.h;
         let floor = self.h;
         let step = |b: &mut Flying| {
             b.vy += gravity * dt;
@@ -474,6 +538,7 @@ impl BladeRush {
 
     fn play(&mut self, input: &Input) {
         let (dt, now, h) = (input.dt, input.now, self.h);
+        let slice_speed = tuning(self.level).slice_speed;
         self.elapsed += dt;
         self.time_left -= dt;
         self.spawn(dt);
@@ -490,13 +555,13 @@ impl BladeRush {
             let (dx, dy) = (cursor.x - x0, cursor.y - y0);
             let length = dx.hypot(dy);
             let seconds = (now - t0) as f32;
-            if length < 1.0 || seconds <= 0.0 || length / seconds < SLICE_SPEED * h {
+            if length < 1.0 || seconds <= 0.0 || length / seconds < slice_speed * h {
                 continue;
             }
             let dir = (dx / length, dy / length);
             // The whoosh of a fast swipe, at most a few times a second per hand.
             let blade = self.blades.get_mut(&cursor.id).unwrap();
-            if now - blade.swoosh_time > 0.28 && length / seconds > SLICE_SPEED * h * 1.6 {
+            if now - blade.swoosh_time > 0.28 && length / seconds > slice_speed * h * 1.6 {
                 blade.swoosh_time = now;
                 self.sounds.push((Sfx::new(Wave::Noise, 700.0, 2600.0, 0.17, 0.2).attack(0.04), Some(cursor.x)));
             }
@@ -565,6 +630,12 @@ impl BladeRush {
             Phase::Playing => return None,
         };
         Some((b.x + b.w / 2.0, b.y + b.h / 2.0))
+    }
+
+    /// For the test bot: the downward pull on fruit at a level, in screen
+    /// heights per second squared.
+    pub fn gravity(level: Level) -> f32 {
+        tuning(level).gravity
     }
 
     /// For the test bot: (fruit sliced, combos, lives, score).
@@ -689,8 +760,9 @@ impl BladeRush {
             g.text_centered(w / 2.0, 112.0 * u, 2.2 * u, "JUST FRUIT", rgb(MUTED, 1.0));
         }
         // Lives only count where there are spike balls to lose them to.
-        for i in (0..LIVES).filter(|_| !self.two && self.mode == Mode::Classic) {
-            let x = w - 70.0 * u - (LIVES - 1 - i) as f32 * 58.0 * u;
+        let lives = tuning(self.level).lives;
+        for i in (0..lives).filter(|_| !self.two && self.mode == Mode::Classic) {
+            let x = w - 70.0 * u - (lives - 1 - i) as f32 * 58.0 * u;
             let color = if i < self.lives { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
             art::heart(g, x, 62.0 * u, 26.0 * u, color);
         }
@@ -724,7 +796,9 @@ impl BladeRush {
 
         self.start.draw(g, "CLASSIC", CYAN, INK);
         self.just_fruit.draw(g, "JUST FRUIT", 0x7BD88F, 0x0B2A14);
-        let spikes = if input.players == 2 { "A SPIKE BALL COSTS 30 POINTS" } else { "DODGE THE SPIKE BALLS   3 LIVES" };
+        ui::level_line(g, 526.0 * u, input.level);
+        let lives = format!("DODGE THE SPIKE BALLS   {} LIVES", tuning(input.level).lives);
+        let spikes = if input.players == 2 { "A SPIKE BALL COSTS 30 POINTS" } else { lives.as_str() };
         for (button, text, index) in [(&self.start, spikes, 0), (&self.just_fruit, "NO SPIKE BALLS   NO LIVES", 1)] {
             let x = button.x + button.w / 2.0;
             g.text_centered(x, button.y + button.h + 14.0 * u, 2.0 * u, text, rgb(MUTED, 1.0));
@@ -762,6 +836,7 @@ impl BladeRush {
                     ("FRUIT HIT", format!("{accuracy}%"), PAPER),
                 ],
                 top: self.scores().top(),
+                level: self.level,
             },
         );
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
@@ -773,6 +848,10 @@ impl Game for BladeRush {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         (self.w, self.h) = (w, h);
         let u = h / 900.0;
+        self.level = input.level;
+        self.scores.iter_mut().for_each(|scores| {
+            scores.at(input.level);
+        });
         match self.phase {
             Phase::Ready => {
                 // Low down, under where hands are held for the framing check.
@@ -952,5 +1031,32 @@ mod tests {
         game.update(&Input { confirm: true, ..Default::default() }, W, H, &mut Out::default());
         assert!(game.in_play());
         assert_eq!(game.mode(), Mode::JustFruit);
+    }
+
+
+    /// The fruit thrown in a whole round of Just Fruit with no hand in view,
+    /// and the most in the air at once, at a level.
+    fn thrown(level: Level) -> (u32, usize) {
+        let mut game = BladeRush::new(false, 8);
+        let at = |now: f64, typed| Input { level, now, typed, dt: 1.0 / 120.0, ..Default::default() };
+        game.update(&at(0.0, Some('2')), 1440.0, 900.0, &mut Out::default());
+        let mut most = 0;
+        for i in 1..(61.0 * 120.0) as usize {
+            game.update(&at(i as f64 / 120.0, None), 1440.0, 900.0, &mut Out::default());
+            most = most.max(game.fruit.len());
+        }
+        assert!(!game.in_play());
+        (game.launched, most)
+    }
+
+    #[test]
+    fn kids_throws_far_less_fruit_at_once_and_advanced_more() {
+        let (kids, normal, advanced) = (thrown(Level::Kids), thrown(Level::Normal), thrown(Level::Advanced));
+        assert!(kids.0 * 2 < normal.0 && normal.0 < advanced.0, "{kids:?} {normal:?} {advanced:?}");
+        assert!(kids.1 <= 12 && kids.1 * 2 <= normal.1, "{kids:?} {normal:?}");
+        assert!(kids.0 >= 50, "a Kids round still has plenty to cut: {kids:?}");
+        // Kids also has more lives, slower fruit and an easier cut.
+        let (k, n) = (tuning(Level::Kids), tuning(Level::Normal));
+        assert!(k.lives > n.lives && k.gravity < n.gravity && k.slice_speed < n.slice_speed);
     }
 }

@@ -24,6 +24,43 @@ press the left and right arrow keys.
 
 ![The library's second page](docs/54-library-page-2.png)
 
+## Difficulty
+
+Above the cards are three buttons: KIDS, NORMAL and ADVANCED. Hold a fingertip
+on one for 1.5 seconds, click it, or press D to go to the next. The choice
+applies to every game, is shown on each game's start screen, and is kept for
+the next time the app runs. `./run.sh --level kids` sets it for one run only.
+
+![The library with KIDS chosen](docs/61-library-kids.png)
+
+It is three buttons and not a slider on purpose. A hand in the air cannot hold
+a slider's knob steady or let go of it at a chosen spot, and nothing in the
+games needs more than a few steps. Resting on one of three big buttons is the
+same move as choosing a game. The buttons sit above the cards, where a hand
+reaching for a game does not pass.
+
+Normal is each game as its section below describes it. Kids slows things
+down, puts less on screen at once, makes what you hit or catch with bigger,
+and gives more lives. Advanced does the opposite. Scoring is the same at
+every level, so each level keeps its own best score and top five: a round on
+Kids is never measured against one on Advanced.
+
+| Game | Kids | Normal | Advanced |
+| --- | --- | --- | --- |
+| Blade Rush | 1 to 4 fruit a throw; a burst of 5 to 7 every 8th throw; fruit hangs in the air about a quarter longer; a slower hand still cuts; 5 lives, and few spike balls, none in the first 15 seconds | 3 to 10 a throw; a burst of 10 to 15 every 6th; 3 lives; spike balls from 6 seconds in | 4 to 12 a throw; a burst of 12 to 16 every 4th; fruit falls sooner; more spike balls, from 4 seconds in |
+| Bubble Pop | Bigger, slower bubbles; at most 18 on screen (9 in Color match) | At most 30 (16 in Color match) | Smaller, faster bubbles; at most 40 (22 in Color match) |
+| Volleyball | A bigger palm; everything about a fifth slower; a second ball only after 25 touches, never a third | A second ball after 10 touches, a third after 30 | A smaller palm; faster from the first serve; more balls after 5 and 15 touches |
+| Catch | A basket a third wider; things fall slower and further apart; few spike balls, none in the first 18 seconds | Spike balls from 5 seconds in | A narrower basket; things fall faster and closer together; more spike balls |
+| Goalie | 5 goals and you are out; a shot takes 2.3 seconds at first and never less than 1.4; never two at once; a palm reaches further | 3 goals; 1.7 seconds down to 0.75; two at once after 8 shots | 3 goals; 1.45 seconds down to 0.6; two at once after 4 shots; a palm reaches less far |
+| Whack-a-Mole | A mole stays up 3.8 seconds at first and 2.8 at the end; one at a time for the first 21 seconds, then two; a palm reaches further | 2.8 seconds down to 1.7; up to three at once | 2.1 seconds down to 1.2; two at once from the start and three from 18 seconds in; a palm reaches less far |
+| Pose Match | 20 seconds a pose; each limb within 35 degrees; held for 0.3 seconds; one leg pose a round | 15 seconds; 30 degrees; 0.4 seconds; three leg poses | 10 seconds; 22 degrees; 0.6 seconds; five leg poses |
+| Dodge | 5 lives; a rock is warned of for 1.2 seconds and a bar for 1.5; a rock every 3.4 seconds at first; no bar in the first 20 seconds | 3 lives; warnings of 0.8 and 1.0 seconds; a rock every 2.4 seconds at first; bars from 8 seconds in | 3 lives; warnings of 0.6 and 0.8 seconds; a rock every 1.8 seconds at first; bars from 5 seconds in |
+
+![Blade Rush on Kids, halfway through a round: five lives and little in the air](docs/64-blade-rush-kids.png)
+
+Each game keeps these numbers in one place, a `tuning` function near the top
+of its `src/lib.rs` (`pace` in Bubble Pop).
+
 Each game is a separate package that the app loads when it starts. You can
 write another and install it without rebuilding the app: see
 [Games are packages](#games-are-packages).
@@ -107,6 +144,7 @@ delayed.
 | --- | --- |
 | 1 to 6 | Pick a game on the library page showing (1 and 2 pick the number of players at the framing check, and a mode in Bubble Pop and Blade Rush) |
 | Left and Right arrows | Turn the library's pages |
+| D | In the library, the next difficulty: kids, normal, advanced |
 | Return or Space | Presses the main button on screen (start, play again, resume); skips the framing check |
 | M | Sound on or off |
 | P | Swaps what the pointer follows: palm or index fingertip |
@@ -116,7 +154,9 @@ delayed.
 | C | Camera picture on or off |
 | Esc | Back one step: pauses a round, leaves a game or the framing check; from the library, quits |
 
-Scores are kept in `~/Library/Application Support/MotionArcade/`.
+Scores are kept in `~/Library/Application Support/MotionArcade/`, a file for
+each game and mode at each difficulty, with the chosen difficulty in
+`level.txt` beside them.
 
 ## Before a round: the framing check
 
@@ -545,6 +585,11 @@ If the app is running the game, it swaps to the new build where it stands. A
 game that implements `save_state` and `restore_state`, as the template does,
 carries on mid-round with its score.
 
+A game finds the difficulty chosen in the library in `input.level`.
+`level.pick(kids, normal, advanced)` returns one of three values by it, and a
+game built on `ui::Shell` gets a best score and top five for each level
+without doing anything.
+
 | Command | What it does |
 | --- | --- |
 | `arcade new NAME` | Starts a new game from the template in `games/NAME`, or in `--dir DIR` |
@@ -583,6 +628,12 @@ stand-in hand scores nothing, a round never ends, a round's sound is silent or
 clips, the framing check enrols the wrong players, the quicker of two scripted
 players does not win, or a spike ball ever appears in Blade Rush's Just fruit
 mode.
+
+It then plays every one-player round again on Kids and on Advanced with the
+same stand-ins, without saving pictures or sound. The stand-ins were written
+for Normal, so there each only has to score and its round has to end. The
+lines it prints show how the levels compare: the stand-in hand in Blade Rush
+cuts about 70 fruit on Kids, 260 on Normal and 350 on Advanced.
 
 With `--packages` it also loads every package in that folder the way the app
 does and plays a little of each through its library, turning to the second
@@ -638,6 +689,18 @@ been played by a person yet. In particular:
   through.
 - Mouse clicks were checked by scripted clicks on the buttons, not with a
   real mouse in the app's window.
+- Every number that Kids and Advanced change is set by reasoning, and no
+  child has played Kids. The stand-in hands show that each level can be
+  played and that Kids has less going on than Normal, not that it feels
+  right for a five-year-old or that Advanced is fair.
+- On Kids, Pose Match accepts limbs up to 35 degrees out. Standing at rest
+  is 40 degrees from the nearest pose, so a camera that reads an arm a
+  little wrong could match HANDS ON HIPS for someone just standing there.
+  At 35 degrees the letters X and Y, and STAR and LETTER T, also count as
+  each other, since each pair differs only in how far apart the feet are.
+- The difficulty buttons are near the top of the screen, at about a sixth
+  of the way down. A small child standing far back may not reach them; the
+  D key and the mouse do the same.
 - The framing check's limits for "too near", "too far" and "too dark" are
   guesses.
 - So is how much movement pops a bubble, and how much smaller a bystander's

@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{DwellButton, Game, Gesture, HandPose, Input, Out, Rng, Sfx, Wave, draw_pointer, note};
+use arcade_sdk::{DwellButton, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, draw_pointer, note};
 use arcade_sdk::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Scores};
 
 const ROUND_SECONDS: f32 = 60.0;
@@ -49,10 +49,21 @@ impl Mode {
     /// How busy the mode is. Zen needs no thought per bubble, so it has many
     /// bubbles moving fast. Color match asks for a gesture each time, so it has
     /// fewer and slower ones.
-    fn pace(self) -> Pace {
+    ///
+    /// Each is tuned for the three difficulty levels: Kids has fewer, slower
+    /// and bigger bubbles, Advanced more, faster and smaller ones.
+    fn pace(self, level: Level) -> Pace {
         match self {
-            Mode::Zen | Mode::TwoPlayers => Pace { gap_at_start: 0.27, gap_at_end: 0.19, gap_jitter: 0.08, rise: 1.5, most: 30 },
-            Mode::ColorMatch => Pace { gap_at_start: 0.62, gap_at_end: 0.34, gap_jitter: 0.15, rise: 1.0, most: 16 },
+            Mode::Zen | Mode::TwoPlayers => level.pick(
+                Pace { gap_at_start: 0.45, gap_at_end: 0.34, gap_jitter: 0.1, rise: 1.0, most: 18, size: (0.056, 0.09) },
+                Pace { gap_at_start: 0.27, gap_at_end: 0.19, gap_jitter: 0.08, rise: 1.5, most: 30, size: SIZE },
+                Pace { gap_at_start: 0.2, gap_at_end: 0.13, gap_jitter: 0.06, rise: 1.9, most: 40, size: (0.036, 0.068) },
+            ),
+            Mode::ColorMatch => level.pick(
+                Pace { gap_at_start: 1.0, gap_at_end: 0.65, gap_jitter: 0.2, rise: 0.7, most: 9, size: (0.056, 0.09) },
+                Pace { gap_at_start: 0.62, gap_at_end: 0.34, gap_jitter: 0.15, rise: 1.0, most: 16, size: SIZE },
+                Pace { gap_at_start: 0.48, gap_at_end: 0.25, gap_jitter: 0.12, rise: 1.3, most: 22, size: (0.036, 0.068) },
+            ),
         }
     }
 }
@@ -67,7 +78,12 @@ struct Pace {
     rise: f32,
     /// Bubbles on screen at once, at most.
     most: usize,
+    /// The smallest and biggest bubble's radius, in screen heights.
+    size: (f32, f32),
 }
+
+/// The smallest and biggest bubble on Normal, in screen heights.
+const SIZE: (f32, f32) = (0.042, 0.078);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tint {
@@ -136,6 +152,7 @@ enum Phase {
 }
 
 pub struct BubblePop {
+    level: Level,
     phase: Phase,
     mode: Mode,
     rng: Rng,
@@ -177,6 +194,7 @@ impl BubblePop {
     /// With `saved` false, scores are kept in memory only.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
+            level: Level::Normal,
             phase: Phase::Ready,
             mode: Mode::Zen,
             rng: Rng::new(seed),
@@ -248,15 +266,16 @@ impl BubblePop {
 
     fn spawn(&mut self) {
         let (w, h) = (self.w, self.h);
-        let r = self.rng.range(0.042, 0.078) * h;
+        let pace = self.mode.pace(self.level);
+        let r = self.rng.range(pace.size.0, pace.size.1) * h;
         // Small bubbles rise faster, so they are the harder catch.
-        let size = (r / h - 0.042) / 0.036;
+        let size = (r / h - pace.size.0) / (pace.size.1 - pace.size.0);
         let two = self.mode == Mode::TwoPlayers;
         let bubble = Bubble {
             x: if two { self.rng.range(0.07, 0.43) } else { self.rng.range(0.08, 0.92) } * w,
             y: h + r,
             r,
-            rise: (self.rng.range(0.15, 0.2) - 0.05 * size) * h * self.mode.pace().rise,
+            rise: (self.rng.range(0.15, 0.2) - 0.05 * size) * h * pace.rise,
             sway: self.rng.range(0.015, 0.045) * h,
             sway_rate: self.rng.range(0.7, 1.4),
             age: self.rng.range(0.0, 6.0),
@@ -334,7 +353,7 @@ impl BubblePop {
         self.time_left -= dt;
         let progress = (1.0 - self.time_left / ROUND_SECONDS).clamp(0.0, 1.0);
         self.spawn_in -= dt;
-        let pace = self.mode.pace();
+        let pace = self.mode.pace(self.level);
         if self.spawn_in <= 0.0 && self.bubbles.len() < pace.most {
             self.spawn();
             let gap = pace.gap_at_start + (pace.gap_at_end - pace.gap_at_start) * progress;
@@ -569,6 +588,7 @@ impl BubblePop {
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "POP BUBBLES WITH ANY PART OF YOUR HAND.", rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, "60 SECONDS   QUICK POPS BUILD A CHAIN   SMALL BUBBLES SCORE MORE", rgb(MUTED, 1.0));
 
+        ui::level_line(g, 526.0 * u, input.level);
         if input.players == 2 {
             self.zen.draw(g, "START", 0x3DD9FF, INK);
             g.text_centered(w / 2.0, 662.0 * u, 2.5 * u, "PLAYER 1 POPS BLUE ON THE LEFT   PLAYER 2 POPS PINK ON THE RIGHT", rgb(MUTED, 1.0));
@@ -617,6 +637,7 @@ impl BubblePop {
                     ("CAUGHT", format!("{caught}%"), PAPER),
                 ],
                 top: self.scores().top(),
+                level: self.level,
             },
         );
         self.again.draw(g, "PLAY AGAIN", 0x3DD9FF, INK);
@@ -655,6 +676,10 @@ impl Game for BubblePop {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         (self.w, self.h) = (w, h);
         let u = h / 900.0;
+        self.level = input.level;
+        self.scores.iter_mut().for_each(|scores| {
+            scores.at(input.level);
+        });
         match self.phase {
             Phase::Ready => {
                 // Low down, under where hands are held for the framing check.
@@ -876,6 +901,32 @@ mod tests {
         assert!(blue.iter().all(|b| b.x < 720.0) && pink.iter().all(|b| b.x > 720.0));
         for (a, b) in blue.iter().zip(&pink) {
             assert!((a.x + b.x - 1440.0).abs() < 0.01 && a.r == b.r && a.rise == b.rise);
+        }
+    }
+
+
+    /// For each mode: the bubbles that float away in a whole round with no
+    /// hand in view, the most on screen at once and the smallest, at a level.
+    fn floated(level: Level, key: char) -> (u32, usize, f32) {
+        let mut game = BubblePop::new(false, 9);
+        let at = |now: f64, typed| Input { level, now, typed, dt: 1.0 / 120.0, ..Default::default() };
+        game.update(&at(0.0, Some(key)), 1440.0, 900.0, &mut Out::default());
+        let (mut most, mut smallest) = (0, f32::MAX);
+        for i in 1..(61.0 * 120.0) as usize {
+            game.update(&at(i as f64 / 120.0, None), 1440.0, 900.0, &mut Out::default());
+            most = most.max(game.bubbles.len());
+            smallest = game.bubbles.iter().map(|b| b.r).fold(smallest, f32::min);
+        }
+        (game.missed(), most, smallest)
+    }
+
+    #[test]
+    fn kids_has_fewer_bigger_bubbles_and_advanced_more_smaller_ones() {
+        for key in ['1', '2'] {
+            let (kids, normal, advanced) = (floated(Level::Kids, key), floated(Level::Normal, key), floated(Level::Advanced, key));
+            assert!(kids.0 < normal.0 && normal.0 < advanced.0, "mode {key}: {kids:?} {normal:?} {advanced:?}");
+            assert!(kids.1 < normal.1 && normal.1 < advanced.1, "mode {key}: {kids:?} {normal:?} {advanced:?}");
+            assert!(kids.2 > normal.2 && normal.2 > advanced.2, "mode {key}: {kids:?} {normal:?} {advanced:?}");
         }
     }
 }

@@ -13,8 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
-use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Out, Shapes, distance_to_stretch, rgb};
-use blade_rush::{BladeRush, GRAVITY};
+use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Level, Out, Shapes, distance_to_stretch, rgb};
+use blade_rush::BladeRush;
 use bubble_pop::{BubblePop, Mode};
 use catch::{Catch, What};
 use goalie::Goalie;
@@ -89,7 +89,7 @@ impl Bot {
     /// A swipe through the given fruit, left to right, or `None` if it would
     /// pass too close to a spike ball.
     fn plan(fruit: &[(f32, f32, f32, f32, bool)], hazards: &[(f32, f32, f32, f32, bool)]) -> Option<Vec<(f32, f32)>> {
-        let gravity = GRAVITY * HEIGHT as f32;
+        let gravity = BladeRush::gravity(level()) * HEIGHT as f32;
         let ahead = |t: &(f32, f32, f32, f32, bool), s: f32| (t.0 + t.2 * s, t.1 + t.3 * s + 0.5 * gravity * s * s);
         // Aim at where each fruit will be when the hand gets there.
         let mut path = vec![(fruit[0].0 - 170.0, fruit[0].1 + 40.0)];
@@ -267,6 +267,9 @@ struct Recorder<'a> {
     samples: Vec<f32>,
     sounds: usize,
     pictures: usize,
+    /// While set, no pictures or sound files are written: the rounds played
+    /// again on other levels would only write over Normal's.
+    quiet: bool,
 }
 
 impl Recorder<'_> {
@@ -281,11 +284,28 @@ impl Recorder<'_> {
 
     /// Saves a picture. `backdrop` stands in for the camera picture.
     fn shoot(&mut self, name: &str, backdrop: u32, draw: impl FnOnce(&mut Shapes)) -> Result<(), String> {
+        if self.quiet {
+            return Ok(());
+        }
         let (w, h) = (WIDTH as f32, HEIGHT as f32);
         let mut g = Shapes::new(w, h);
         g.rect(0.0, 0.0, w, h, rgb(backdrop, 1.0));
         draw(&mut g);
-        let pixels = self.renderer.draw_offscreen(&g)?;
+        // Once, the first two pictures of a run came back as one flat colour
+        // though the same shapes drew properly on the next run. So a flat
+        // picture is drawn again, and fails the check if it stays flat.
+        let flat = |pixels: &[u8]| pixels.chunks_exact(4).all(|p| p == &pixels[..4]);
+        let mut pixels = self.renderer.draw_offscreen(&g)?;
+        for _ in 0..2 {
+            if !flat(&pixels) {
+                break;
+            }
+            println!("  {name}: the picture came back blank; drawing it again");
+            pixels = self.renderer.draw_offscreen(&g)?;
+        }
+        if flat(&pixels) {
+            return Err(format!("{name}: the picture is one flat colour."));
+        }
         save_bmp(&self.dir.join(format!("{name}.bmp")), &pixels)?;
         println!("  saved {name}.bmp");
         self.pictures += 1;
@@ -295,6 +315,11 @@ impl Recorder<'_> {
     /// Writes the sound recorded so far to a WAV file and starts afresh.
     /// Fails if it was silent or clipped.
     fn save_sound(&mut self, name: &str) -> Result<(), String> {
+        if self.quiet {
+            self.samples.clear();
+            self.sounds = 0;
+            return Ok(());
+        }
         let peak = self.samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         let seconds = self.samples.len() as f32 / 2.0 / SAMPLE_RATE as f32;
         write_wav(&self.dir.join(format!("{name}.wav")), SAMPLE_RATE, &self.samples)?;
@@ -311,8 +336,24 @@ impl Recorder<'_> {
     }
 }
 
+thread_local! {
+    /// The difficulty the scripted rounds are being played at.
+    static LEVEL: std::cell::Cell<Level> = const { std::cell::Cell::new(Level::Normal) };
+}
+
+fn level() -> Level {
+    LEVEL.with(|level| level.get())
+}
+
+/// True on Normal, which the stand-in hands were written for: there a round
+/// is held to what they are known to manage. On the other levels they only
+/// have to score and the round has to end.
+fn strict() -> bool {
+    level() == Level::Normal
+}
+
 fn frame(now: f64, cursors: Vec<Cursor>, hands: Vec<HandPose>) -> Input {
-    Input { now, dt: DT, cursors, hands, confirm: false, typed: None, fps: 120.0, latency_ms: 85.0, ..Default::default() }
+    Input { now, dt: DT, cursors, hands, confirm: false, typed: None, fps: 120.0, latency_ms: 85.0, level: level(), ..Default::default() }
 }
 
 /// The library's cards for the built-in games, linked in.
@@ -398,6 +439,39 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     let chosen = library.update(&input, w, h, &mut Out::default());
     if chosen != Some(6) {
         return Err(format!("Key 1 on the second page chose {chosen:?}, not the seventh game."));
+    }
+
+    // The difficulty: a hand held on KIDS chooses it, and the cards then show
+    // the best scores at that level.
+    let mut library = Library::new(built_in_entries(), false);
+    library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
+    let (x, y) = library.level_button(Level::Kids);
+    let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y: y + 6.0 };
+    let (mut now, mut held) = (0.0f64, 0.0f32);
+    let mut input = frame(now, vec![cursor], Vec::new());
+    while library.level() != Level::Kids && held < 4.0 {
+        now += DT as f64;
+        held += DT;
+        input = frame(now, vec![cursor], Vec::new());
+        if library.update(&input, w, h, &mut Out::default()).is_some() {
+            return Err("A hand held on KIDS chose a game.".into());
+        }
+    }
+    if library.level() != Level::Kids {
+        return Err("A hand held on KIDS for 4 seconds did not choose it.".into());
+    }
+    println!("  a hand held on KIDS chose it after {held:.1} s");
+    rec.shoot("61-library-kids", 0x15181D, |g| library.render(g, &input, "ON"))?;
+    // The D key goes on to the next level, and a click picks one outright.
+    let mut key = frame(now + DT as f64, Vec::new(), Vec::new());
+    key.typed = Some('d');
+    library.update(&key, w, h, &mut Out::default());
+    let mut click = frame(now + 2.0 * DT as f64, Vec::new(), Vec::new());
+    click.click = Some(library.level_button(Level::Advanced));
+    let after_key = library.level();
+    library.update(&click, w, h, &mut Out::default());
+    if (after_key, library.level()) != (Level::Normal, Level::Advanced) {
+        return Err(format!("The D key then a click on ADVANCED gave {after_key:?} then {:?}.", library.level()));
     }
 
     // The mouse: a click on NEXT turns the page at once, and a click on a
@@ -517,7 +591,7 @@ fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&st
             rec.shoot(names[1], 0x1B222C, |g| game.render(g, &input))?;
         }
     }
-    if !shot {
+    if !shot && strict() {
         return Err("Dodge: no bar flew while another obstacle was coming.".into());
     }
     let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
@@ -536,7 +610,7 @@ fn dodge(rec: &mut Recorder) -> Result<(), String> {
     let game = dodge_round(rec, 20261227, &mut solo, ["55-dodge-start", "56-dodge", "57-dodge-results"])?;
     let (score, dodged, hits, lives) = game.standings().first().copied().ok_or("Dodge: the stand-in never became a player.")?;
     println!("  round over: score {score}, {dodged} dodged, {hits} hits, {lives} lives left");
-    if lives == 0 || dodged < 30 {
+    if if strict() { lives == 0 || dodged < 30 } else { dodged < 5 } {
         return Err(format!("Dodge: a quick dodger dodged {dodged} and has {lives} lives left."));
     }
     rec.save_sound("dodge")?;
@@ -551,7 +625,7 @@ fn dodge(rec: &mut Recorder) -> Result<(), String> {
     let s = game.standings();
     let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} ({} dodged, {} hits)", i + 1, p.0, p.1, p.2)).collect();
     println!("  round over: {}", line.join(", "));
-    if s.len() != 3 || !(s[0].0 > s[2].0 && s[2].0 > s[1].0) || s[1].3 != 0 {
+    if strict() && (s.len() != 3 || !(s[0].0 > s[2].0 && s[2].0 > s[1].0) || s[1].3 != 0) {
         return Err(format!("Dodge: the quickest should win and the one who never moves be out; got {s:?}."));
     }
     Ok(())
@@ -640,7 +714,7 @@ fn pose_match(rec: &mut Recorder) -> Result<(), String> {
         return Err("Pose Match: the stand-in person never became a player.".into());
     };
     println!("  round over: score {score}, {matched} of {} poses matched", pose_match::ROUND_POSES);
-    if matched != pose_match::ROUND_POSES as u32 - 1 || score == 0 {
+    if (strict() && matched != pose_match::ROUND_POSES as u32 - 1) || score == 0 {
         return Err(format!("Pose Match: {matched} poses matched for {score} points; expected all but one."));
     }
     rec.save_sound("pose-match")?;
@@ -657,7 +731,7 @@ fn pose_match(rec: &mut Recorder) -> Result<(), String> {
     let line: Vec<String> = standings.iter().enumerate().map(|(i, s)| format!("player {} {} ({} poses, {} first)", i + 1, s.0, s.1, s.2)).collect();
     println!("  round over: {}", line.join(", "));
     let fastest_won = standings.len() == 3 && standings[0].0 > standings[1].0 && standings[1].0 > standings[2].0;
-    if !fastest_won || standings[0].2 != pose_match::ROUND_POSES as u32 {
+    if strict() && (!fastest_won || standings[0].2 != pose_match::ROUND_POSES as u32) {
         return Err(format!("Pose Match: the quickest person should win every pose and the round; got {standings:?}."));
     }
     Ok(())
@@ -764,7 +838,7 @@ fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
                 game.mode(),
                 game.missed()
             );
-            if popped < 20 {
+            if popped < if strict() { 20 } else { 5 } {
                 return Err(format!("Bubble Pop {:?}: the scripted hand popped only {popped} bubbles.", game.mode()));
             }
             println!("  most bubbles on screen at once: {most_on_screen}");
@@ -867,6 +941,7 @@ fn shell_round<G: Scripted>(
 ) -> Result<(), String> {
     println!("{slug}");
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let need = if strict() { need } else { need.min(5) };
     // Stands in for the camera picture at the brightness these games use.
     let backdrop = 0x3A4250;
     let mut now = 0.0f64;
@@ -1186,7 +1261,7 @@ fn two_players(rec: &mut Recorder) -> Result<(), String> {
 /// mole's face for 0.3 seconds, then lifted clear of it for 0.3, so the
 /// mallet comes down on the same mole again and again.
 fn mole_aim(moles: &[(f32, f32, usize, bool)], side: usize, at: (f32, f32), now: f64) -> Option<(f32, f32)> {
-    let lift = if now % 0.6 < 0.3 { 0.0 } else { whack_a_mole::REACH * whack_a_mole::LIFT * HEIGHT as f32 + 20.0 };
+    let lift = if now % 0.6 < 0.3 { 0.0 } else { WhackAMole::lift(level()) * HEIGHT as f32 + 20.0 };
     moles
         .iter()
         .filter(|m| m.2 == side)
@@ -1208,7 +1283,7 @@ fn whack_a_mole(rec: &mut Recorder) -> Result<(), String> {
         vec![Cursor { player: 0, id: 1, x: palm.0, y: palm.1 }]
     })?;
     let (hits, moles, _, most, _) = game.progress();
-    if hits <= moles || most < 3 {
+    if strict() && (hits <= moles || most < 3) {
         return Err(format!("Whack-a-Mole: {hits} hits on {moles} moles, {most} at most on one; a mole should take several hits."));
     }
     Ok(())
@@ -1246,7 +1321,7 @@ fn just_fruit(rec: &mut Recorder) -> Result<(), String> {
     }
     let (sliced, combos, lives, score) = game.progress();
     println!("  round over after {now:.0} s: score {score}, {sliced} fruit sliced, {combos} combos");
-    if sliced < 30 || lives != 3 {
+    if if strict() { sliced < 30 || lives != 3 } else { sliced < 5 } {
         return Err(format!("Blade Rush, just fruit: {sliced} fruit sliced and {lives} lives left; expected at least 30 and all 3."));
     }
     Ok(())
@@ -1528,6 +1603,72 @@ fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Pictures of three games on Kids, each a few seconds into a round with
+/// nobody playing: the five lives in Goalie and Dodge, and how little is in
+/// the air in Blade Rush next to picture 3.
+fn kids_pictures(rec: &mut Recorder) -> Result<(), String> {
+    println!("Pictures on KIDS");
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    LEVEL.with(|at| at.set(Level::Kids));
+    let body = || vec![standing_body(1, w * 0.45, h * 0.4, 150.0, 0.0)];
+    let mut games: [(&str, Box<dyn Game>, f64, bool, u32); 3] = [
+        ("62-goalie-kids", Box::new(Goalie::new(false, 20261229)), 3.2, false, 0x3A4250),
+        ("63-dodge-kids", Box::new(Dodge::new(false, 20261230)), 9.0, true, 0x1B222C),
+        ("64-blade-rush-kids", Box::new(BladeRush::new(false, 20261231)), 30.0, false, 0x15181D),
+    ];
+    let mut result = Ok(());
+    for (name, game, seconds, bodies, backdrop) in &mut games {
+        let mut now = 0.0f64;
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.confirm = true;
+        while now < *seconds {
+            if *bodies {
+                input.bodies = body();
+            }
+            game.update(&input, w, h, &mut Out::default());
+            now += DT as f64;
+            input = frame(now, Vec::new(), Vec::new());
+        }
+        if *bodies {
+            input.bodies = body();
+        }
+        if !game.in_play() {
+            result = Err(format!("{name}: on Kids, the round was over within {seconds} seconds with nobody playing."));
+            break;
+        }
+        result = rec.shoot(name, *backdrop, |g| game.render(g, &input));
+        if result.is_err() {
+            break;
+        }
+    }
+    LEVEL.with(|at| at.set(Level::Normal));
+    result
+}
+
+/// Every one-player round again on Kids and on Advanced, with the same
+/// stand-in hands and bodies. They were written for Normal, so here each
+/// only has to score and its round has to end; the lines printed show how
+/// the levels compare. No pictures or sound files are written.
+fn levels(rec: &mut Recorder) -> Result<(), String> {
+    rec.quiet = true;
+    let played = [Level::Kids, Level::Advanced].into_iter().try_for_each(|level| {
+        println!("== the same rounds on {} ==", level.name());
+        LEVEL.with(|at| at.set(level));
+        blade_rush(rec)?;
+        just_fruit(rec)?;
+        bubble_pop(rec)?;
+        volleyball(rec)?;
+        catch(rec)?;
+        goalie(rec)?;
+        whack_a_mole(rec)?;
+        pose_match(rec)?;
+        dodge(rec)
+    });
+    LEVEL.with(|at| at.set(Level::Normal));
+    rec.quiet = false;
+    played
+}
+
 fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mut rec = Recorder {
@@ -1537,6 +1678,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
         samples: Vec::new(),
         sounds: 0,
         pictures: 0,
+        quiet: false,
     };
     library(&mut rec)?;
     rec.samples.clear();
@@ -1553,6 +1695,8 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
+    kids_pictures(&mut rec)?;
+    levels(&mut rec)?;
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }

@@ -12,7 +12,7 @@
 //! when the camera can see everyone's feet.
 
 use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
-use arcade_sdk::{Body, Game, Input, Joint, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
+use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
 /// How long each pose waits to be copied.
 pub const POSE_SECONDS: f32 = 15.0;
@@ -147,10 +147,36 @@ pub fn body_miss(body: &Body, pose: &Pose) -> Option<f32> {
     }
 }
 
-/// Points for matching a pose `elapsed` seconds after it appeared.
+/// Points for matching a pose `elapsed` seconds after it appeared, on Normal.
 pub fn points_at(elapsed: f32) -> u32 {
-    let left = (1.0 - elapsed / POSE_SECONDS).clamp(0.0, 1.0);
+    points_in(elapsed, POSE_SECONDS)
+}
+
+/// Points for matching a pose `elapsed` seconds into the `seconds` it is up for.
+fn points_in(elapsed: f32, seconds: f32) -> u32 {
+    let left = (1.0 - elapsed / seconds).clamp(0.0, 1.0);
     (LEAST_POINTS as f32 + (MOST_POINTS - LEAST_POINTS) as f32 * left).round() as u32
+}
+
+/// The numbers that differ between the difficulty levels.
+pub struct Tuning {
+    /// How long each pose is up for.
+    pub seconds: f32,
+    /// How far off, in degrees, a limb may be and still match.
+    pub tolerance: f32,
+    /// How long the pose has to be held.
+    pub hold: f32,
+    /// How many of a round's poses use the legs, when the legs are in view.
+    pub leg_poses: usize,
+}
+
+pub fn tuning(level: Level) -> Tuning {
+    level.pick(
+        // No looser than 35: standing at rest is 40 degrees from the nearest pose.
+        Tuning { seconds: 20.0, tolerance: 35.0, hold: 0.3, leg_poses: 1 },
+        Tuning { seconds: POSE_SECONDS, tolerance: TOLERANCE, hold: HOLD, leg_poses: LEG_POSES_PER_ROUND },
+        Tuning { seconds: 10.0, tolerance: 22.0, hold: 0.6, leg_poses: 5 },
+    )
 }
 
 /// A body standing in `limbs`, its neck at (`x`, `y`) and `size` pixels from
@@ -228,6 +254,7 @@ enum Stage {
 }
 
 pub struct PoseMatch {
+    level: Level,
     shell: Shell,
     rng: Rng,
     stage: Stage,
@@ -251,6 +278,7 @@ impl PoseMatch {
     /// With `saved` false, scores are not read from or written to disk.
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
+            level: Level::Normal,
             shell: Shell::new("pose-match", saved),
             rng: Rng::new(seed),
             stage: Stage::Countdown(COUNTDOWN),
@@ -278,7 +306,7 @@ impl PoseMatch {
     /// `LEG_POSES_PER_ROUND` that use them and the rest arms only.
     fn pick_poses(&mut self) {
         let (mut legs, mut arms): (Vec<usize>, Vec<usize>) = (0..POSES.len()).partition(|&i| POSES[i].legs.is_some());
-        let leg_count = if self.legs { LEG_POSES_PER_ROUND.min(legs.len()) } else { 0 };
+        let leg_count = if self.legs { tuning(self.level).leg_poses.min(legs.len()) } else { 0 };
         let mut chosen = Vec::new();
         for (from, count) in [(&mut legs, leg_count), (&mut arms, ROUND_POSES - leg_count)] {
             for _ in 0..count.min(from.len()) {
@@ -406,6 +434,7 @@ impl PoseMatch {
 
 impl Game for PoseMatch {
     fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
+        self.level = input.level;
         if self.shell.menus(input, w, h, out) {
             self.begin();
         }
@@ -442,6 +471,7 @@ impl Game for PoseMatch {
                 let elapsed = elapsed + dt;
                 let pose = self.pose().expect("a pose is up");
                 let several = self.players.len() >= 2;
+                let t = tuning(self.level);
                 let mut anyone_matched = self.players.iter().any(|p| p.matched.is_some());
                 for (player, body) in self.players.iter_mut().zip(&seen) {
                     if player.matched.is_some() {
@@ -450,16 +480,16 @@ impl Game for PoseMatch {
                     let off = body.and_then(|body| body_miss(body, pose));
                     player.close = off.map_or(0.0, |off| (1.0 - off / 120.0).clamp(0.0, 1.0));
                     // A frame where the pose slips only takes back some of the hold.
-                    if off.is_some_and(|off| off <= TOLERANCE) {
+                    if off.is_some_and(|off| off <= t.tolerance) {
                         player.hold += dt;
                     } else {
                         player.hold = (player.hold - dt * 2.0).max(0.0);
                     }
-                    if player.hold < HOLD {
+                    if player.hold < t.hold {
                         continue;
                     }
                     let first = several && !anyone_matched;
-                    let points = points_at(elapsed) + if first { FIRST_BONUS } else { 0 };
+                    let points = points_in(elapsed, t.seconds) + if first { FIRST_BONUS } else { 0 };
                     player.matched = Some(elapsed);
                     player.times.push(elapsed);
                     player.score += points;
@@ -474,13 +504,13 @@ impl Game for PoseMatch {
                 }
                 let waiting = self.players.iter().any(|p| p.matched.is_none() && p.unseen < AWAY);
                 let everyone = anyone_matched && !waiting;
-                if elapsed >= POSE_SECONDS || everyone {
+                if elapsed >= t.seconds || everyone {
                     self.stage = Stage::Reveal(REVEAL, everyone);
                     if !everyone {
                         out.play(Sfx::new(Wave::Triangle, 300.0, 150.0, 0.4, 0.25));
                     }
                 } else {
-                    if (POSE_SECONDS - elapsed).ceil() < (POSE_SECONDS - elapsed + dt).ceil() && POSE_SECONDS - elapsed < 3.0 {
+                    if (t.seconds - elapsed).ceil() < (t.seconds - elapsed + dt).ceil() && t.seconds - elapsed < 3.0 {
                         out.play(ui::sfx_tick());
                     }
                     self.stage = Stage::Posing(elapsed);
@@ -504,11 +534,8 @@ impl Game for PoseMatch {
         let (w, u) = (g.w, g.unit());
         match self.shell.phase {
             Phase::Ready => {
-                let front = Front {
-                    title: "POSE MATCH",
-                    tagline: "COPY THE POSE BEFORE ANYONE ELSE.",
-                    rules: "8 POSES   15 SECONDS EACH   THE SOONER YOU MATCH, THE MORE POINTS",
-                };
+                let rules = format!("8 POSES   {} SECONDS EACH   THE SOONER YOU MATCH, THE MORE POINTS", tuning(input.level).seconds);
+                let front = Front { title: "POSE MATCH", tagline: "COPY THE POSE BEFORE ANYONE ELSE.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 cover(g, w / 2.0, 150.0 * u, u * 1.25);
                 let people = match input.bodies.len() {
@@ -599,7 +626,7 @@ impl PoseMatch {
                 let x = head.0 + Shapes::text_width(2.8 * u, &label) / 2.0 + 30.0 * u;
                 draw_tick(g, x, label_y + 9.0 * u, 20.0 * u);
             } else if posing && player.hold > 0.0 {
-                g.arc(head.0, head.1, ring + 12.0 * u, 7.0 * u, (player.hold / HOLD).min(1.0), rgb(GREEN, 1.0));
+                g.arc(head.0, head.1, ring + 12.0 * u, 7.0 * u, (player.hold / tuning(self.level).hold).min(1.0), rgb(GREEN, 1.0));
             }
         }
 
@@ -632,7 +659,7 @@ impl PoseMatch {
                 let pop = 1.0 + 0.15 * self.flash;
                 draw_figure(g, cx, card_y + 172.0 * u, 80.0 * u * pop, pose, rgb(PAPER, 1.0), 10.0 * u);
                 let line = match self.stage {
-                    Stage::Posing(_) => (format!("WORTH {}", points_at(elapsed_of(self.stage))), AMBER),
+                    Stage::Posing(_) => (format!("WORTH {}", points_in(elapsed_of(self.stage), tuning(self.level).seconds)), AMBER),
                     Stage::Reveal(_, true) => ("EVERYONE GOT IT".to_string(), GREEN),
                     _ => ("TIME".to_string(), 0xFF6B81),
                 };
@@ -641,12 +668,13 @@ impl PoseMatch {
         }
 
         // The pose's clock, and which pose of the round it is.
+        let seconds = tuning(self.level).seconds;
         let left = match self.stage {
-            Stage::Posing(elapsed) => POSE_SECONDS - elapsed,
-            Stage::Countdown(_) => POSE_SECONDS,
+            Stage::Posing(elapsed) => seconds - elapsed,
+            Stage::Countdown(_) => seconds,
             Stage::Reveal(..) => 0.0,
         };
-        ui::timer_bar(g, left, POSE_SECONDS);
+        ui::timer_bar(g, left, seconds);
         if !self.order.is_empty() {
             g.text_centered(w / 2.0, 126.0 * u, 2.4 * u, &format!("POSE {} OF {}", self.index + 1, self.order.len()), rgb(MUTED, 1.0));
         }
@@ -1006,5 +1034,33 @@ mod tests {
         assert_eq!(game.pose_number(), 0, "it waits a moment for player 2");
         play(&mut game, AWAY + REVEAL + 0.2, &[(400.0, Some(0.0))]);
         assert_eq!(game.pose_number(), 1);
+    }
+
+
+    #[test]
+    fn kids_allows_a_looser_match_but_not_one_made_by_standing_at_rest() {
+        let (kids, advanced) = (tuning(Level::Kids), tuning(Level::Advanced));
+        assert!(kids.tolerance > TOLERANCE && advanced.tolerance < TOLERANCE);
+        assert!(kids.seconds > POSE_SECONDS && advanced.seconds < POSE_SECONDS);
+        // With a few degrees to spare, for a camera that is a little out.
+        // (Two pairs of poses that differ only in how far apart the feet
+        // are, such as the letters X and Y, do match each other on Kids.)
+        for pose in &POSES {
+            assert!(miss(&AT_REST, &pose.limbs()) >= kids.tolerance + 5.0, "{} is matched on Kids by standing at rest", pose.name);
+        }
+    }
+
+    #[test]
+    fn a_round_has_fewer_leg_poses_on_kids_and_more_on_advanced() {
+        for (level, wanted) in [(Level::Kids, 1), (Level::Normal, LEG_POSES_PER_ROUND), (Level::Advanced, 5)] {
+            let mut game = PoseMatch::new(false, 3);
+            let at = |confirm| Input { level, confirm, dt: DT, bodies: vec![body_in_pose(1, 700.0, 400.0, 160.0, AT_REST)], ..Default::default() };
+            game.update(&at(true), W, H, &mut Out::default());
+            while game.target().is_none() {
+                game.update(&at(false), W, H, &mut Out::default());
+            }
+            let legs = game.order.iter().filter(|&&i| POSES[i].legs.is_some()).count();
+            assert_eq!((game.order.len(), legs), (ROUND_POSES, wanted), "{level:?}");
+        }
     }
 }
