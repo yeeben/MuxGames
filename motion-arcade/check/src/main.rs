@@ -26,6 +26,7 @@ use dodge::{Dodge, Kind, Obstacle, standing_body};
 use hurdles::Hurdles;
 use balloon_pump::BalloonPump;
 use chop_chop::{ChopChop, Chopper};
+use drum_roll::{DrumRoll, Drummer};
 use jump_rope::{Hopper, JumpRope};
 use open_wide::{Muncher, OpenWide};
 use motion_arcade::app::entries;
@@ -386,6 +387,7 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Hurdles", "Jump the hurdles in your lane", hurdles::cover),
         entry("Chop Chop", "Chop carrots as fast as you can", chop_chop::cover),
         entry("Balloon Pump", "Run on the spot to pump up your balloon", balloon_pump::cover),
+        entry("Drum Roll", "Pound the drums as fast as you can", drum_roll::cover),
     ]
 }
 
@@ -419,7 +421,7 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
 
     // Six games fit on a page. Rest a fingertip on NEXT, then pick the first
     // card on the second page by its key.
-    let (x, y) = library.next_button().ok_or("The library has only one page for thirteen games.")?;
+    let (x, y) = library.next_button().ok_or("The library has only one page for fourteen games.")?;
     // The hand starts over the middle of the screen and moves onto NEXT.
     let away = Cursor { player: 0, id: 1, x: w / 2.0, y: h / 2.0 };
     let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y };
@@ -933,6 +935,15 @@ fn chop_chop(rec: &mut Recorder) -> Result<(), String> {
     shell_round(rec, 83, "chop-chop", &mut game, 120, |game, _| (0..2).map(|i| choppers[i].hand(i as u32 + 1, 0, game.clock(), h)).collect())
 }
 
+/// Drum Roll: a hand on each drum, the left one hitting four times a second
+/// and the right one three.
+fn drum_roll(rec: &mut Recorder) -> Result<(), String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut game = DrumRoll::new(false, 20270108);
+    let drummers = [Drummer::new(w * 0.36, 4.0, 0.2), Drummer::new(w * 0.64, 3.0, 0.2)];
+    shell_round(rec, 95, "drum-roll", &mut game, 160, |game, _| (0..2).map(|i| drummers[i].hand(i as u32 + 1, 0, game.clock(), h)).collect())
+}
+
 /// Plays one round of Balloon Pump with stand-in people, each running on the
 /// spot at their own steps a second, and saves three pictures named from
 /// `names`: the start screen, the race with the leader's balloon most of the
@@ -1310,6 +1321,17 @@ impl Scripted for ChopChop {
     }
 }
 
+impl Scripted for DrumRoll {
+    fn start_button(&self) -> Option<(f32, f32)> {
+        self.button()
+    }
+
+    fn result(&self) -> (u32, String) {
+        let (beats, left, right, fastest) = self.progress();
+        (beats, format!("{beats} beats, {left} on the left drum and {right} on the right, at most {fastest} in a second"))
+    }
+}
+
 /// Moves `from` towards `to` by at most `step` pixels.
 fn towards(from: (f32, f32), to: (f32, f32), step: f32) -> (f32, f32) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
@@ -1643,6 +1665,13 @@ fn two_players(rec: &mut Recorder) -> Result<(), String> {
     let choppers = [Chopper::new(w * 0.25, 3.0, 0.2), Chopper::new(w * 0.75, 2.0, 0.2)];
     versus_round(rec, 86, "chop-chop", &mut game, ChopChop::versus, |game, _| {
         ((0..2).map(|player| choppers[player].hand(player as u32 + 1, player as u8, game.clock(), h)).collect(), Vec::new())
+    })?;
+
+    // Drum Roll: a hand each, on different drums, and player 1's is faster.
+    let mut game = DrumRoll::new(false, 20270109);
+    let drummers = [Drummer::new(w * 0.17, 4.0, 0.2), Drummer::new(w * 0.83, 2.5, 0.2)];
+    versus_round(rec, 98, "drum-roll", &mut game, DrumRoll::versus, |game, _| {
+        ((0..2).map(|player| drummers[player].hand(player as u32 + 1, player as u8, game.clock(), h)).collect(), Vec::new())
     })?;
 
     // Whack-a-Mole: each mallet goes to the nearest mole on its half and
@@ -2068,6 +2097,7 @@ fn levels(rec: &mut Recorder) -> Result<(), String> {
         jump_rope(rec)?;
         hurdles(rec)?;
         chop_chop(rec)?;
+        drum_roll(rec)?;
         balloon_pump(rec)
     });
     LEVEL.with(|at| at.set(Level::Normal));
@@ -2102,6 +2132,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     jump_rope(&mut rec)?;
     hurdles(&mut rec)?;
     chop_chop(&mut rec)?;
+    drum_roll(&mut rec)?;
     balloon_pump(&mut rec)?;
     fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
@@ -2111,7 +2142,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }
-    println!("{} pictures and 14 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 15 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 

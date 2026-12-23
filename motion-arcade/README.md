@@ -2,7 +2,7 @@
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
 front of the built-in camera, alone or two at a time, or with your whole body
-or your face, up to four at a time. It comes with thirteen games:
+or your face, up to four at a time. It comes with fourteen games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -22,6 +22,8 @@ or your face, up to four at a time. It comes with thirteen games:
   down the track towards you.
 - **Chop Chop:** chop carrots with your hands, as many slices as you can in
   30 seconds.
+- **Drum Roll:** pound two drums with your hands, as many beats as you can
+  before the time runs out.
 - **Balloon Pump:** run on the spot to pump up your balloon. The first one
   full wins.
 
@@ -74,6 +76,7 @@ Advanced.
 | Jump Rope | 5 lives; up to 60 seconds; the first turn takes 2 seconds and each is 0.8% quicker, down to 1.1; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds of the rope counts | 3 lives; up to 90 seconds; 1.5 seconds, 1.5% quicker each turn, down to 0.6; 0.22 shoulder widths; within 0.15 seconds | 3 lives; up to 90 seconds; 1.2 seconds, 2.5% quicker each turn, down to 0.45; 0.3 shoulder widths; within 0.1 seconds |
 | Hurdles | 12 hurdles; one takes 3 seconds over the last three quarters of the track at first and 2.4 at the end; 3 seconds apart, then 2.2, give or take a tenth; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds counts | 20 hurdles; 2.2 seconds down to 1.5; 2.3 seconds apart, then 1.2, give or take a quarter; 0.22 shoulder widths; within 0.15 seconds | 28 hurdles; 1.6 seconds down to 1; 1.7 seconds apart, then 0.8, give or take three tenths, and never under 0.75; 0.3 shoulder widths; within 0.1 seconds |
 | Chop Chop | A chop is a hand moving down 0.07 of the screen's height within 0.5 seconds; 6 slices to a carrot | 0.10 of the height within 0.35 seconds; 8 slices | 0.14 of the height within 0.3 seconds; 10 slices |
+| Drum Roll | A round is 20 seconds; a hit is a hand moving down 0.06 of the screen's height within 0.5 seconds | 30 seconds; 0.09 of the height within 0.35 seconds | 30 seconds; 0.12 of the height within 0.3 seconds |
 | Balloon Pump | 30 steps fill a balloon; up to 45 seconds; a bounce of 0.04 shoulder widths is a step when the knees are out of view | 50 steps; up to 60 seconds; 0.05 shoulder widths | 80 steps; up to 75 seconds; 0.07 shoulder widths |
 
 ![Blade Rush on Kids, halfway through a round: five lives and little in the air](docs/64-blade-rush-kids.png)
@@ -186,8 +189,8 @@ are standing first, and nothing to hold your hands up for: each start screen
 says whether the camera can see a hand, a body or a face, and START begins the
 round.
 
-Nobody chooses how many play. The seven hand games (Blade Rush, Bubble Pop,
-Volleyball, Catch, Goalie, Whack-a-Mole and Chop Chop) can be played by one or
+Nobody chooses how many play. The eight hand games (Blade Rush, Bubble Pop,
+Volleyball, Catch, Goalie, Whack-a-Mole, Chop Chop and Drum Roll) can be played by one or
 by two, and the app decides by counting the faces in view while a start or
 results screen is up. One face, or none, makes a one-player round. Two or more
 make a two-player round, with player 1 on the left half of the screen and
@@ -224,7 +227,7 @@ and Balloon Pump) everyone in view plays, up to four.
 
 ## Two players
 
-The seven hand games each have a two-player round, played when two people are
+The eight hand games each have a two-player round, played when two people are
 in view on the start screen (see [Starting a round](#starting-a-round)).
 The body and face games take up to four instead (see [Pose Match](#pose-match),
 [Dodge](#dodge), [Open Wide](#open-wide), [Jump Rope](#jump-rope),
@@ -245,6 +248,8 @@ the winner. Two-player scores are not added to the top-five lists.
   are no lives: the round runs 60 seconds and whoever blocks the most wins.
 - **Chop Chop:** each has a board and a carrot on their own half, and the
   most slices in 30 seconds wins.
+- **Drum Roll:** each has two drums and a cymbal on their own half, and the
+  most beats wins.
 - **Whack-a-Mole:** the same moles pop up on both halves, up to two at a time.
 
 A hand only counts on its own player's half.
@@ -643,6 +648,30 @@ screen comes down with it.
 ![Chop Chop](docs/84-chop-chop.png)
 ![Chop Chop with two players](docs/87-chop-chop-2p.png)
 
+## Drum Roll
+
+Two drums stand side by side with a cymbal behind them, and you pound them
+with your hands. Every quick downward hit of a hand is a beat, and each hand
+holds a drumstick on screen.
+
+- A hit is a hand moving down by 0.09 of the screen's height within 0.35
+  seconds. A hand has to come back up by half that distance before it can hit
+  again, as in Chop Chop, and the two games read a hit with the same code.
+- A hand on the left half of your side plays the left drum, which is low, and
+  a hand on the right plays the right drum, which is high. Either scores the
+  same. Both hands count, so two hands taking turns play twice as fast.
+- The cymbal crashes every 25 beats.
+- A row of blocks over the drums shows how many beats you played in the last
+  second, up to 12.
+- A round is 30 seconds, after a count of 3, and the score is the number of
+  beats. The results also show the most beats in any one second, beats a
+  second, and how many were on each drum.
+- With two players each has a kit on their own half, and the most beats wins.
+- An open palm does not pause it. Esc does, and so does stepping away.
+
+![Drum Roll](docs/96-drum-roll.png)
+![Drum Roll with two players](docs/99-drum-roll-2p.png)
+
 ## Balloon Pump
 
 Everyone in view has a foot pump and a balloon with their own face on it. Run
@@ -687,7 +716,9 @@ each warning beeps twice, bars whoosh, and each dodge in a run is a note
 higher. In Open Wide food crunches and something gross gets a low groan, and
 in Jump Rope and Hurdles each jump in a run is a note higher than the last.
 In Chop Chop each chop knocks on the board and a finished carrot rings, and in
-Balloon Pump each step puffs, on a note that climbs as the balloon fills.
+Balloon Pump each step puffs, on a note that climbs as the balloon fills. In
+Drum Roll the left drum thuds, the right one cracks, and the cymbal crashes
+every 25 beats.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -774,7 +805,7 @@ the app decides whether to pause.
 The app looks for packages in three places, in this order:
 
 1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the
-   thirteen built-in games;
+   fourteen built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
 3. any folder given with `--games DIR`.
@@ -863,6 +894,9 @@ A few more pieces the built-in games use:
 - `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
   `arcade_sdk::steps::Stepper` counts steps run on the spot, from the knees
   or the bounce of the shoulders.
+- `arcade_sdk::strokes::Strokes` reads quick downward strokes of a hand, for
+  a chop or a hit on a drum. It carries on with a hand the camera lost for a
+  moment in the middle of a swing.
 
 ## Checking it without a camera
 
@@ -901,7 +935,8 @@ cargo test --release --workspace
 This runs the unit tests: each game's rules for one and two players, the pause
 rules, which hands belong to which player, counting the players from the
 faces in view, seats for up to four people, reading a jump from the
-shoulders, counting steps run on the spot, reading a mouth from its lips, the motion
+shoulders, counting steps run on the spot, reading a downward stroke of a
+hand, reading a mouth from its lips, the motion
 grid, the
 manifest reader, the library screen, gestures read from hand shapes, the sound
 synthesiser, and the simulated noisy hand.
@@ -923,8 +958,8 @@ synthesiser, and the simulated noisy hand.
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; reads gestures |
 | `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
-| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump and step reading, the fruit drawings, the manifest reader and the export line |
-| `games/` | The thirteen built-in games, one crate each, with their manifests |
+| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
+| `games/` | The fourteen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
@@ -974,12 +1009,15 @@ been played by a person yet. In particular:
 - The view down the track in Hurdles has only been looked at in still
   pictures. A hurdle grows quickly over its last stretch, and nobody knows
   yet whether the moment it reaches the runner is easy to judge.
-- Chop Chop has only been played by stand-in hands. The camera sees about 30
-  pictures a second and the app smooths what it sees, so a fast chop may
-  read as shorter than it was, or the hand may be lost for longer than the
-  0.3 seconds allowed for. The tenth of the screen's height and the 0.35
-  seconds are set by reasoning. A wave, or a hand dropping out of view, may
-  count as a chop.
+- Chop Chop and Drum Roll have only been played by stand-in hands. The camera
+  sees about 30 pictures a second and the app smooths what it sees, so a fast
+  chop or hit may read as shorter than it was, or the hand may be lost for
+  longer than the 0.3 seconds allowed for. How far a hand must move, and the
+  0.35 seconds, are set by reasoning. A wave, or a hand dropping out of view,
+  may count as a chop or a beat. Drumming fast with small movements, as on a
+  real drum, will probably not count: it wants big swings.
+- Nobody has heard Drum Roll's drums. Seven or more beats a second, each two
+  sounds, may come out as a blur.
 - Balloon Pump has only been played by stand-in bodies. Whether real running
   on the spot is counted step for step is not known. A laptop's camera
   rarely sees knees, a gentle jog may bounce the shoulders by less than 0.05

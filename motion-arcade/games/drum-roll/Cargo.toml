@@ -1,0 +1,15 @@
+[package]
+name = "drum-roll"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+description = "Pound two drums with your hands: every hit down is a beat, as many as you can before the time runs out."
+
+[lib]
+# A dynamic library for the app to load, and an ordinary one so the scripted
+# checks can link the game in and drive it.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arcade-sdk = { path = "../../sdk" }

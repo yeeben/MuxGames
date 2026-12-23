@@ -13,6 +13,7 @@ pub mod jump;
 pub mod manifest;
 pub mod party;
 pub mod steps;
+pub mod strokes;
 mod shapes;
 pub mod ui;
 

@@ -100,7 +100,7 @@ round (in `check/src/main.rs`).
 - Open Wide tracks faces. A run of it also prints a line such as `Faces: seen
   in 240 of 241 camera frames, at most 1 at once. A mouth was open in 35 of
   them; the widest reading was 0.41.`
-- The seven hand games count the faces in view on their start and results
+- The eight hand games count the faces in view on their start and results
   screens, to choose between one player and two. A run of one of them prints
   a `Faces:` line too.
 - With nobody in front of the camera the games still start and run, which is

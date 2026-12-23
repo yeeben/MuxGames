@@ -2,7 +2,8 @@
 //!
 //! A carrot lies on a chopping board. Every quick downward chop of a hand
 //! cuts one slice off it, and a hand has to come back up before its next
-//! chop counts. When a carrot is all slices the next one is already there.
+//! chop counts (see `arcade_sdk::strokes`). When a carrot is all slices the
+//! next one is already there.
 //! The score is the number of slices cut before the time runs out.
 //!
 //! With two players in view each has a board on their half of the screen,
@@ -10,8 +11,10 @@
 
 use std::collections::VecDeque;
 
+use arcade_sdk::strokes::Strokes;
+pub use arcade_sdk::strokes::Striker as Chopper;
 use arcade_sdk::ui::{self, AMBER, Front, MUTED, PANEL, PAPER, Phase, Shell};
-use arcade_sdk::{Cursor, Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, note, rgb};
+use arcade_sdk::{Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, note, rgb};
 
 pub const ROUND_SECONDS: f32 = 30.0;
 /// How far down a hand has to go for a chop, in screen heights, and how
@@ -20,13 +23,7 @@ pub const STROKE: f32 = 0.10;
 pub const QUICK: f32 = 0.35;
 /// How many slices are in a carrot.
 pub const SLICES: u32 = 8;
-/// A hand has to come back up by this share of a stroke before it can chop again.
-const BACK_UP: f32 = 0.5;
 const COUNTDOWN: f32 = 3.0;
-/// A hand lost for less than this is the same hand when it is seen again
-/// nearby. The camera often loses a hand in the middle of a fast chop.
-const LOST: f32 = 0.3;
-
 const ORANGE: u32 = 0xFF8A2A;
 const ORANGE_PALE: u32 = 0xFFB25E;
 const LEAF: u32 = 0x4CAF50;
@@ -48,20 +45,6 @@ pub fn tuning(level: Level) -> Tuning {
     )
 }
 
-/// One hand being watched for chops.
-struct Hand {
-    id: u32,
-    player: usize,
-    x: f32,
-    /// When each reading was taken, and how far down the screen the hand was.
-    heights: VecDeque<(f32, f32)>,
-    /// Ready to chop. After a chop it is not, until the hand has come back up.
-    ready: bool,
-    /// The lowest the hand has been since its last chop.
-    lowest: f32,
-    unseen: f32,
-}
-
 /// A slice in the air, on its way off the board.
 struct Slice {
     player: usize,
@@ -78,7 +61,8 @@ pub struct ChopChop {
     /// Seconds left of the count, then seconds into the round.
     countdown: f32,
     clock: f32,
-    hands: Vec<Hand>,
+    /// Reads the chops from the hands (see `arcade_sdk::strokes`).
+    hands: Strokes,
     /// Slices cut by each player, and each one's quickest second.
     score: [u32; 2],
     recent: [VecDeque<f32>; 2],
@@ -98,7 +82,7 @@ impl ChopChop {
             two: false,
             countdown: COUNTDOWN,
             clock: 0.0,
-            hands: Vec::new(),
+            hands: Strokes::new(),
             score: [0; 2],
             recent: [VecDeque::new(), VecDeque::new()],
             fastest: [0; 2],
@@ -140,54 +124,12 @@ impl ChopChop {
         (self.score[0], self.score[0] / tuning(self.level).slices, self.fastest[0])
     }
 
-    /// Takes in this frame's hands and says which players chopped.
-    fn watch(&mut self, cursors: &[Cursor], dt: f32, h: f32) -> Vec<usize> {
-        let t = tuning(self.level);
-        let now = self.clock + (COUNTDOWN - self.countdown.max(0.0));
-        let mut chopped = Vec::new();
-        self.hands.iter_mut().for_each(|hand| hand.unseen += dt);
-        for c in cursors {
-            let player = if self.two { c.player.min(1) as usize } else { 0 };
-            let known = self.hands.iter().position(|hand| hand.id == c.id).or_else(|| {
-                // A hand seen again close to where one was just lost.
-                self.hands.iter().position(|hand| hand.unseen > dt * 1.5 && hand.player == player && (hand.x - c.x).abs() < 0.15 * h && !cursors.iter().any(|c| c.id == hand.id))
-            });
-            let i = known.unwrap_or_else(|| {
-                self.hands.push(Hand { id: c.id, player, x: c.x, heights: VecDeque::new(), ready: true, lowest: c.y, unseen: 0.0 });
-                self.hands.len() - 1
-            });
-            let hand = &mut self.hands[i];
-            (hand.id, hand.player, hand.x, hand.unseen) = (c.id, player, c.x, 0.0);
-            hand.heights.push_back((now, c.y));
-            while hand.heights.front().is_some_and(|&(at, _)| now - at > t.quick) {
-                hand.heights.pop_front();
-            }
-            if hand.ready {
-                // Down the screen is a bigger y.
-                let highest = hand.heights.iter().map(|&(_, y)| y).fold(f32::MAX, f32::min);
-                if c.y - highest >= t.stroke * h {
-                    (hand.ready, hand.lowest) = (false, c.y);
-                    chopped.push(player);
-                }
-            } else {
-                hand.lowest = hand.lowest.max(c.y);
-                if hand.lowest - c.y >= BACK_UP * t.stroke * h {
-                    hand.ready = true;
-                    // Only what it does from here on counts towards the next chop.
-                    hand.heights.clear();
-                    hand.heights.push_back((now, c.y));
-                }
-            }
-        }
-        self.hands.retain(|hand| hand.unseen <= LOST);
-        chopped
-    }
-
     fn update_round(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         let dt = input.dt.min(0.05);
         let u = h / 900.0;
         let t = tuning(self.level);
-        let chopped = self.watch(&input.cursors, dt, h);
+        let two = self.two;
+        let chopped: Vec<usize> = self.hands.update(&input.cursors, dt, h, t.stroke, t.quick).iter().map(|chop| if two { chop.player.min(1) as usize } else { 0 }).collect();
         self.knife.iter_mut().for_each(|k| *k = (*k - dt * 7.0).max(0.0));
         for slice in &mut self.flying {
             slice.age += dt;
@@ -224,7 +166,8 @@ impl ChopChop {
             }
             let recent = &mut self.recent[player];
             recent.push_back(self.clock);
-            while recent.front().is_some_and(|&at| self.clock - at > 1.0) {
+            // Chops exactly a second apart are not in the same second.
+            while recent.front().is_some_and(|&at| self.clock - at > 0.999) {
                 recent.pop_front();
             }
             self.fastest[player] = self.fastest[player].max(recent.len() as u32);
@@ -389,7 +332,7 @@ impl Game for ChopChop {
                     g.text_centered(board.cx, board.top + board.tall + 26.0 * u, 2.8 * u, &text, rgb(color, 1.0));
                 }
                 for c in &input.cursors {
-                    let ready = self.hands.iter().find(|hand| hand.id == c.id).is_none_or(|hand| hand.ready);
+                    let ready = self.hands.ready(c.id);
                     let color = if self.two { ui::PLAYER_COLORS[c.player.min(1) as usize] } else { ui::CYAN };
                     g.circle(c.x, c.y, 30.0 * u, rgb(color, if ready { 0.85 } else { 0.4 }));
                     g.arc(c.x, c.y, 38.0 * u, 5.0 * u, 1.0, rgb(PAPER, if ready { 0.9 } else { 0.4 }));
@@ -472,33 +415,12 @@ pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
     draw_knife(g, cx + 22.0 * u, cy - 26.0 * u, 62.0 * u);
 }
 
-/// A stand-in hand that chops up and down, for tests and the scripted checks.
-pub struct Chopper {
-    pub x: f32,
-    /// Chops a second, and how far each one travels, in screen heights.
-    pub rate: f32,
-    pub travel: f32,
-}
-
-impl Chopper {
-    pub fn new(x: f32, rate: f32, travel: f32) -> Self {
-        Self { x, rate, travel }
-    }
-
-    /// The hand `seconds` into its chopping, on a screen `h` high: it comes
-    /// down fast and goes back up more slowly.
-    pub fn hand(&self, id: u32, player: u8, seconds: f32, h: f32) -> Cursor {
-        let into = (seconds * self.rate).max(0.0).fract();
-        let down = if into < 0.3 { into / 0.3 } else { 1.0 - (into - 0.3) / 0.7 };
-        Cursor { player, id, x: self.x, y: (0.5 + self.travel * (down - 0.5)) * h }
-    }
-}
-
 arcade_sdk::export_game!(chop_chop, ChopChop, cover);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arcade_sdk::Cursor;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;
@@ -527,6 +449,7 @@ mod tests {
         // Three chops a second for thirty seconds.
         assert!(slices.abs_diff(90) <= 2, "{slices} slices");
         assert_eq!(carrots, slices / SLICES);
+        // Three, or four when a chop lands a frame early.
         assert!((3..=4).contains(&fastest), "{fastest} in the quickest second");
         assert!((game.clock() - ROUND_SECONDS).abs() < 0.1);
     }
