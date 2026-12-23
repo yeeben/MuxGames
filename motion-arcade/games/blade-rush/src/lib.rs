@@ -120,6 +120,8 @@ pub struct BladeRush {
     /// On the results: back to the start screen, to change mode.
     modes: DwellButton,
     library: DwellButton,
+    /// One player or two, chosen on the start screen.
+    choice: ui::PlayerChoice,
     /// Sounds made this frame, each with the screen x it came from, if any.
     sounds: Vec<(Sfx, Option<f32>)>,
     /// The whole second last ticked, in the round's closing seconds.
@@ -233,6 +235,7 @@ impl BladeRush {
             again: DwellButton::new(),
             modes: DwellButton::new(),
             library: DwellButton::new(),
+            choice: ui::PlayerChoice::new(),
             sounds: Vec::new(),
             last_tick: 0,
             level: Level::Normal,
@@ -796,7 +799,8 @@ impl BladeRush {
 
         self.start.draw(g, "CLASSIC", CYAN, INK);
         self.just_fruit.draw(g, "JUST FRUIT", 0x7BD88F, 0x0B2A14);
-        ui::level_line(g, 526.0 * u, input.level);
+        ui::level_line(g, 492.0 * u, input.level);
+        self.choice.draw(g, input);
         let lives = format!("DODGE THE SPIKE BALLS   {} LIVES", tuning(input.level).lives);
         let spikes = if input.players == 2 { "A SPIKE BALL COSTS 30 POINTS" } else { lives.as_str() };
         for (button, text, index) in [(&self.start, spikes, 0), (&self.just_fruit, "NO SPIKE BALLS   NO LIVES", 1)] {
@@ -854,12 +858,13 @@ impl Game for BladeRush {
         });
         match self.phase {
             Phase::Ready => {
-                // Low down, under where hands are held for the framing check.
-                // LIBRARY, then the two modes, in one row.
+                // LIBRARY, then the two modes, in one row, with the choice
+                // of one player or two above them.
                 let left = w / 2.0 - (300.0 + 380.0 * 2.0 + ui::BUTTON_GAP * 2.0) * u / 2.0;
                 self.library.place(left, 660.0 * u, 300.0 * u, 130.0 * u);
                 self.start.place(left + (300.0 + ui::BUTTON_GAP) * u, 660.0 * u, 380.0 * u, 130.0 * u);
                 self.just_fruit.place(left + (680.0 + ui::BUTTON_GAP * 2.0) * u, 660.0 * u, 380.0 * u, 130.0 * u);
+                self.choice.update(input, w / 2.0, 534.0 * u, h, out);
                 // Return starts the mode played last.
                 if self.start.update(input) || input.typed == Some('1') || (input.confirm && self.mode == Mode::Classic) {
                     self.begin(Mode::Classic, input.players);

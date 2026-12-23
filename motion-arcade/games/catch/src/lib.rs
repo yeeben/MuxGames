@@ -90,7 +90,7 @@ impl Catch {
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
             level: Level::Normal,
-            shell: Shell::new("catch", saved),
+            shell: Shell::new("catch", saved).for_one_or_two(),
             rng: Rng::new(seed),
             items: Vec::new(),
             popups: Popups::default(),
@@ -132,6 +132,11 @@ impl Catch {
     /// For the test bot: the centre of the button that starts a round, if one is showing.
     pub fn button(&self) -> Option<(f32, f32)> {
         self.shell.button()
+    }
+
+    /// For the test bot: the middle of the start screen's button for `players` players.
+    pub fn players_button(&self, players: u8) -> Option<(f32, f32)> {
+        self.shell.players_button(players)
     }
 
     /// For the test bot: (fruit and coins caught, fruit missed, spikes caught, best streak, score).

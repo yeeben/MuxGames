@@ -111,7 +111,10 @@ dependencies = [
  "catch",
  "dodge",
  "goalie",
+ "hurdles",
+ "jump-rope",
  "motion-arcade",
+ "open-wide",
  "pose-match",
  "volleyball",
  "whack-a-mole",
@@ -695,6 +698,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
+name = "hurdles"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -781,6 +791,13 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "jump-rope"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
 ]
 
 [[package]]
@@ -1494,6 +1511,13 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "open-wide"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
+]
 
 [[package]]
 name = "orbclient"

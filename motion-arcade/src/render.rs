@@ -62,6 +62,16 @@ fn fs_cam(i: VOut) -> @location(0) vec4f {
     let c = textureSample(cam_tex, cam_smp, i.uv);
     return vec4f(c.rgb * i.color.rgb, 1.0);
 }
+
+// A round piece of the camera picture: clip_a is its centre and radius on
+// screen, in pixels.
+@fragment
+fn fs_patch(i: VOut) -> @location(0) vec4f {
+    let c = textureSample(cam_tex, cam_smp, i.uv);
+    let d = distance(i.clip.xy, i.clip_a.xy);
+    let a = 1.0 - smoothstep(i.clip_a.z - 1.5, i.clip_a.z, d);
+    return vec4f(c.rgb * i.color.rgb, a);
+}
 "#;
 
 /// Where the mirrored camera image sits on screen, in pixels. The image fills
@@ -97,6 +107,8 @@ pub struct Renderer {
     height: u32,
     shape_pipeline: wgpu::RenderPipeline,
     cam_pipeline: wgpu::RenderPipeline,
+    /// Draws round pieces of the camera picture among the shapes.
+    patch_pipeline: wgpu::RenderPipeline,
     cam_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     vertex_buffer: wgpu::Buffer,
@@ -229,6 +241,7 @@ impl Renderer {
             })
         };
         let cam_pipeline = pipeline("camera", &cam_pipeline_layout, "fs_cam", wgpu::BlendState::REPLACE);
+        let patch_pipeline = pipeline("camera pieces", &cam_pipeline_layout, "fs_patch", wgpu::BlendState::ALPHA_BLENDING);
         let shape_pipeline =
             pipeline("shapes", &shape_pipeline_layout, "fs_shape", wgpu::BlendState::ALPHA_BLENDING);
 
@@ -254,6 +267,7 @@ impl Renderer {
             height,
             shape_pipeline,
             cam_pipeline,
+            patch_pipeline,
             cam_layout,
             sampler,
             vertex_buffer,
@@ -328,15 +342,18 @@ impl Renderer {
         );
     }
 
-    fn encode(&self, view: &wgpu::TextureView, camera: Option<(CamRect, f32)>, shapes: &Shapes) -> wgpu::CommandEncoder {
+    fn encode(&self, view: &wgpu::TextureView, camera: Option<(CamRect, Option<f32>)>, shapes: &Shapes) -> wgpu::CommandEncoder {
         let (w, h) = self.size();
+        // With no camera picture there is no layer, and no pieces of it.
         let camera = camera.filter(|_| self.cam.is_some());
+        let layer = camera.and_then(|(_, brightness)| brightness);
 
         // The camera quad goes first in the buffer; u runs right to left to mirror it.
-        let (rect, brightness) = camera.unwrap_or((CamRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, 0.0));
+        let rect = camera.map_or(CamRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, |(rect, _)| rect);
         let mut all = Shapes::new(w, h);
-        all.camera_quad(rect.x, rect.y, rect.w, rect.h, brightness);
+        all.camera_quad(rect.x, rect.y, rect.w, rect.h, layer.unwrap_or(0.0));
         all.append(shapes, MAX_VERTS);
+        all.place_patches(rect.x, rect.y, rect.w, rect.h);
         self.queue.write_buffer(&self.vertex_buffer, 0, all.bytes());
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -358,20 +375,40 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-            if camera.is_some() {
+            if layer.is_some() {
                 pass.set_pipeline(&self.cam_pipeline);
                 pass.set_bind_group(0, &self.cam.as_ref().unwrap().1, &[]);
                 pass.draw(0..CAM_VERTS, 0..1);
             }
-            pass.set_pipeline(&self.shape_pipeline);
-            pass.draw(CAM_VERTS..all.len() as u32, 0..1);
+            // The shapes in order, stopping at each piece of camera picture
+            // to draw it from the camera's texture. With no camera picture
+            // the pieces are left out, and whatever was drawn under them shows.
+            let mut at = CAM_VERTS;
+            for &patch in all.patches() {
+                let patch = patch as u32;
+                if patch > at {
+                    pass.set_pipeline(&self.shape_pipeline);
+                    pass.draw(at..patch, 0..1);
+                }
+                if camera.is_some() {
+                    pass.set_pipeline(&self.patch_pipeline);
+                    pass.set_bind_group(0, &self.cam.as_ref().unwrap().1, &[]);
+                    pass.draw(patch..patch + 6, 0..1);
+                }
+                at = patch + 6;
+            }
+            if (all.len() as u32) > at {
+                pass.set_pipeline(&self.shape_pipeline);
+                pass.draw(at..all.len() as u32, 0..1);
+            }
         }
         encoder
     }
 
-    /// Draws the camera layer (if `camera` gives its rectangle and brightness),
-    /// then the shapes, and presents.
-    pub fn draw(&mut self, frame: wgpu::SurfaceTexture, camera: Option<(CamRect, f32)>, shapes: &Shapes) {
+    /// Draws the camera layer, then the shapes, and presents. `camera` is
+    /// where the camera picture lies on screen, if there is one to draw from,
+    /// and how bright to draw the whole of it behind the shapes, if at all.
+    pub fn draw(&mut self, frame: wgpu::SurfaceTexture, camera: Option<(CamRect, Option<f32>)>, shapes: &Shapes) {
         let view = frame.texture.create_view(&Default::default());
         let encoder = self.encode(&view, camera, shapes);
         self.queue.submit([encoder.finish()]);

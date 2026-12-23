@@ -143,11 +143,11 @@ impl Pauser {
         self.palm_means = if in_play && self.state == State::Off { "PAUSE" } else { "BACK" };
 
         let players = input.players.clamp(1, 2) as usize;
-        // In a game played with the whole body, anyone in view counts.
+        // In a game played with the whole body or the face, anyone in view counts.
         let here = |player: usize| {
             input.cursors.iter().any(|c| c.player as usize == player)
                 || input.hands.iter().any(|hand| hand.player as usize == player)
-                || (player == 0 && !input.bodies.is_empty())
+                || (player == 0 && !(input.bodies.is_empty() && input.faces.is_empty()))
         };
         let everyone_here = (0..players).all(here);
 

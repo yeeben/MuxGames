@@ -22,9 +22,11 @@ use volleyball::Volleyball;
 use whack_a_mole::WhackAMole;
 use pose_match::{AT_REST, PoseMatch, body_in_pose};
 use dodge::{Dodge, Kind, Obstacle, standing_body};
+use hurdles::Hurdles;
+use jump_rope::{Hopper, JumpRope};
+use open_wide::{Muncher, OpenWide};
 use motion_arcade::app::entries;
 use motion_arcade::audio::{Mixer, write_wav};
-use motion_arcade::framing::{Framing, Outcome};
 use motion_arcade::library::{Entry, Library};
 use motion_arcade::packages::{Packages, State};
 use motion_arcade::pause::{Pauser, Step};
@@ -362,7 +364,7 @@ fn built_in_entries() -> Vec<Entry> {
         title: title.into(),
         tagline: tagline.into(),
         scores: Vec::new(),
-        players: (1, if title == "Pose Match" || title == "Dodge" { 4 } else { 2 }),
+        players: (1, if ["Pose Match", "Dodge", "Open Wide", "Jump Rope", "Hurdles"].contains(&title) { 4 } else { 2 }),
         cover: Some(Box::new(cover)),
         problem: None,
     };
@@ -375,6 +377,9 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Whack-a-Mole", "Bop the moles as they pop up", whack_a_mole::cover),
         entry("Pose Match", "Copy the pose before anyone else", pose_match::cover),
         entry("Dodge", "Duck and dodge what comes at you", dodge::cover),
+        entry("Open Wide", "Catch falling food in your mouth", open_wide::cover),
+        entry("Jump Rope", "Jump every time the rope comes round", jump_rope::cover),
+        entry("Hurdles", "Jump the hurdles in your lane", hurdles::cover),
     ]
 }
 
@@ -627,6 +632,285 @@ fn dodge(rec: &mut Recorder) -> Result<(), String> {
     println!("  round over: {}", line.join(", "));
     if strict() && (s.len() != 3 || !(s[0].0 > s[2].0 && s[2].0 > s[1].0) || s[1].3 != 0) {
         return Err(format!("Dodge: the quickest should win and the one who never moves be out; got {s:?}."));
+    }
+    Ok(())
+}
+
+/// A stand-in face on the backdrop, where the camera picture would show a
+/// real one, so the pictures can be read.
+fn draw_face(g: &mut Shapes, face: &arcade_sdk::Face) {
+    let (x, y, r) = (face.center.0, face.center.1, face.radius);
+    g.ellipse(x, y, r * 0.8, r, 0.0, rgb(0xC9A27E, 1.0));
+    for side in [-1.0, 1.0] {
+        g.circle(x + side * r * 0.3, y - r * 0.2, r * 0.08, rgb(0x2B2B33, 1.0));
+    }
+    let gap = (face.open * face.mouth_width).max(r * 0.05);
+    g.ellipse(face.mouth.0, face.mouth.1, face.mouth_width / 2.0, gap / 2.0 + r * 0.03, 0.0, rgb(0x5A1F26, 1.0));
+}
+
+/// A stand-in body on the backdrop, as a stick figure.
+fn draw_body(g: &mut Shapes, body: &Body) {
+    use arcade_sdk::Joint::*;
+    let ink = rgb(0x8A93A3, 1.0);
+    let limbs = [
+        (LeftShoulder, RightShoulder),
+        (LeftShoulder, LeftElbow),
+        (LeftElbow, LeftWrist),
+        (RightShoulder, RightElbow),
+        (RightElbow, RightWrist),
+        (LeftShoulder, LeftHip),
+        (RightShoulder, RightHip),
+        (LeftHip, RightHip),
+        (LeftHip, LeftKnee),
+        (LeftKnee, LeftAnkle),
+        (RightHip, RightKnee),
+        (RightKnee, RightAnkle),
+    ];
+    for (a, b) in limbs {
+        if let (Some(a), Some(b)) = (body.joint(a), body.joint(b)) {
+            g.line(a.0, a.1, b.0, b.1, 14.0, ink);
+        }
+    }
+    if let Some(head) = arcade_sdk::party::head_of(body) {
+        g.circle(head.0, head.1, head.2 * 0.8, ink);
+    }
+}
+
+/// Plays a round of Open Wide with stand-in faces, saving pictures named
+/// from `names`: the start screen, play with something gross on the way
+/// down, and the results.
+fn open_wide_round(rec: &mut Recorder, seed: u64, people: &mut [Muncher], names: [&str; 3]) -> Result<OpenWide, String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let backdrop = 0x2A313C;
+    let faces = |people: &[Muncher]| people.iter().enumerate().map(|(i, p)| p.face(i as u32 + 1)).collect::<Vec<_>>();
+    let mut game = OpenWide::new(false, seed);
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.faces = faces(people);
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[0], backdrop, |g| {
+        input.faces.iter().for_each(|face| draw_face(g, face));
+        game.render(g, &input)
+    })?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+
+    let (mut now, mut shot) = (0.0f64, false);
+    while game.in_play() {
+        now += DT as f64;
+        if now > 120.0 {
+            return Err("Open Wide: the round never ended.".into());
+        }
+        people.iter_mut().for_each(|p| p.step(game.things(), level(), DT));
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.faces = faces(people);
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+        // Food nearly in an open mouth, with something gross in the air too.
+        let mouth = Muncher::Y + Muncher::RADIUS * 0.45;
+        let things = game.things();
+        let nearly = things.iter().any(|t| !t.kind.is_gross() && t.y > mouth - 150.0 && t.y < mouth - 60.0);
+        let gross = things.iter().any(|t| t.kind.is_gross() && t.y > 60.0 && t.y < h * 0.85);
+        if nearly && gross && things.len() > people.len() && people.iter().any(|p| p.open > 0.3) && !shot && game.clock() > 8.0 {
+            shot = true;
+            rec.shoot(names[1], backdrop, |g| {
+                input.faces.iter().for_each(|face| draw_face(g, face));
+                game.render(g, &input)
+            })?;
+        }
+    }
+    if !shot && strict() {
+        return Err("Open Wide: there was never food by an open mouth with something gross in the air.".into());
+    }
+    let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
+    input.faces = faces(people);
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
+    Ok(game)
+}
+
+/// Open Wide: one quick eater who leaves the gross things alone, then three
+/// people: a quick fussy one, one who eats everything, and a slow one.
+fn open_wide(rec: &mut Recorder) -> Result<(), String> {
+    println!("open-wide");
+    let w = WIDTH as f32;
+    let mut solo = [Muncher::new(w * 0.5, 500.0, true)];
+    let game = open_wide_round(rec, 20270101, &mut solo, ["65-open-wide-start", "66-open-wide", "67-open-wide-results"])?;
+    let (score, eaten, gross, best) = game.standings().first().copied().ok_or("Open Wide: the stand-in never became a player.")?;
+    println!("  round over: score {score}, {eaten} eaten, {gross} gross things eaten, best run {best}");
+    if if strict() { eaten < 15 || gross > 0 } else { eaten == 0 } {
+        return Err(format!("Open Wide: a quick fussy eater ate {eaten} and {gross} gross things."));
+    }
+    rec.save_sound("open-wide")?;
+
+    println!("open-wide, three people");
+    let mut group = [Muncher::new(w * 0.2, 500.0, true), Muncher::new(w * 0.5, 500.0, false), Muncher::new(w * 0.8, 90.0, true)];
+    let game = open_wide_round(rec, 20270102, &mut group, ["68-open-wide-group-start", "69-open-wide-group", "70-open-wide-group-results"])?;
+    let s = game.standings();
+    let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} ({} eaten, {} gross)", i + 1, p.0, p.1, p.2)).collect();
+    println!("  round over: {}", line.join(", "));
+    if strict() && (s.len() != 3 || !(s[0].0 > s[1].0 && s[0].0 > s[2].0) || s[0].2 != 0 || s[1].2 < 3 || s[2].1 == 0) {
+        return Err(format!("Open Wide: the quick fussy eater should win and the greedy one eat gross things; got {s:?}."));
+    }
+    Ok(())
+}
+
+/// Plays a round of Jump Rope with stand-in bodies, saving pictures named
+/// from `names`: the start screen, play with the rope at the floor, and the
+/// results. Anyone with a time in `tires` stops jumping then.
+fn jump_rope_round(rec: &mut Recorder, people: &mut [Hopper], tires: &[Option<f32>], names: [&str; 3]) -> Result<JumpRope, String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let backdrop = 0x2A313C;
+    let mut game = JumpRope::new(false, 1);
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.bodies = people.iter_mut().enumerate().map(|(i, p)| p.step(i as u32 + 1, None, DT)).collect();
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[0], backdrop, |g| {
+        input.bodies.iter().for_each(|body| draw_body(g, body));
+        game.render(g, &input)
+    })?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+
+    let (mut now, mut shot) = (0.0f64, false);
+    while game.in_play() {
+        now += DT as f64;
+        if now > 150.0 {
+            return Err("Jump Rope: the round never ended.".into());
+        }
+        let until = game.rope().map(|rope| rope.0);
+        for (person, tires) in people.iter_mut().zip(tires) {
+            person.jumps &= tires.is_none_or(|at| game.clock() < at);
+        }
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.bodies = people.iter_mut().enumerate().map(|(i, p)| p.step(i as u32 + 1, until, DT)).collect();
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+        if until.is_some_and(|until| until < 0.05) && !shot && game.clock() > 9.0 {
+            shot = true;
+            rec.shoot(names[1], backdrop, |g| {
+                input.bodies.iter().for_each(|body| draw_body(g, body));
+                game.render(g, &input)
+            })?;
+        }
+    }
+    if !shot && strict() {
+        return Err("Jump Rope: the round was over before the picture.".into());
+    }
+    let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
+    Ok(game)
+}
+
+/// Jump Rope: one person who jumps every turn, then three: one who jumps
+/// every turn, one who never jumps, and one who stops after 25 seconds.
+fn jump_rope(rec: &mut Recorder) -> Result<(), String> {
+    println!("jump-rope");
+    let w = WIDTH as f32;
+    let mut solo = [Hopper::new(w * 0.5, true, 0.0)];
+    let game = jump_rope_round(rec, &mut solo, &[None], ["71-jump-rope-start", "72-jump-rope", "73-jump-rope-results"])?;
+    let (jumps, trips, lives, best) = game.standings().first().copied().ok_or("Jump Rope: the stand-in never became a player.")?;
+    println!("  round over after {:.0} s: {jumps} jumps, {trips} trips, {lives} lives left, best run {best}", game.clock());
+    if if strict() { jumps < 90 || trips > 0 } else { jumps < 5 } {
+        return Err(format!("Jump Rope: someone who jumps every turn made {jumps} jumps and tripped {trips} times."));
+    }
+    rec.save_sound("jump-rope")?;
+
+    println!("jump-rope, three people");
+    let mut group = [Hopper::new(w * 0.22, true, 0.0), Hopper::new(w * 0.5, false, 0.0), Hopper::new(w * 0.78, true, 0.0)];
+    let game = jump_rope_round(rec, &mut group, &[None, None, Some(25.0)], ["74-jump-rope-group-start", "75-jump-rope-group", "76-jump-rope-group-results"])?;
+    let s = game.standings();
+    let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} jumps ({} trips, {} lives left)", i + 1, p.0, p.1, p.2)).collect();
+    println!("  round over: {}", line.join(", "));
+    if strict() && (s.len() != 3 || !(s[0].0 > s[2].0 && s[2].0 > s[1].0) || s[1].2 != 0 || s[2].2 != 0 || s[0].1 != 0) {
+        return Err(format!("Jump Rope: the one who never stops should win and the other two be out; got {s:?}."));
+    }
+    Ok(())
+}
+
+/// Plays a round of Hurdles with stand-in bodies, saving pictures named
+/// from `names`: the start screen, play with runners at a hurdle, and the
+/// results. Each person skips every hurdle whose number divides by their
+/// entry in `skips` (0 for none).
+fn hurdles_round(rec: &mut Recorder, seed: u64, people: &mut [Hopper], skips: &[usize], names: [&str; 3]) -> Result<Hurdles, String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let backdrop = 0x2A313C;
+    let mut game = Hurdles::new(false, seed);
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.bodies = people.iter_mut().enumerate().map(|(i, p)| p.step(i as u32 + 1, None, DT)).collect();
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[0], backdrop, |g| {
+        input.bodies.iter().for_each(|body| draw_body(g, body));
+        game.render(g, &input)
+    })?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+
+    let (mut now, mut shot) = (0.0f64, false);
+    while game.in_play() {
+        now += DT as f64;
+        if now > 150.0 {
+            return Err("Hurdles: the run never ended.".into());
+        }
+        let until = game.next_hurdle();
+        let number = game.passed() + 1;
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.bodies = people
+            .iter_mut()
+            .zip(skips)
+            .enumerate()
+            .map(|(i, (p, &skip))| p.step(i as u32 + 1, until.filter(|_| skip == 0 || number % skip != 0), DT))
+            .collect();
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+        if until.is_some_and(|until| until < 0.04) && number >= 8 && number % 6 != 0 && !shot {
+            shot = true;
+            rec.shoot(names[1], backdrop, |g| {
+                input.bodies.iter().for_each(|body| draw_body(g, body));
+                game.render(g, &input)
+            })?;
+        }
+    }
+    if !shot {
+        return Err("Hurdles: the run was over before the picture.".into());
+    }
+    let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
+    Ok(game)
+}
+
+/// Hurdles: one person who jumps every hurdle, then three: one who jumps
+/// them all, one who never jumps, and one who misses every third.
+fn hurdles(rec: &mut Recorder) -> Result<(), String> {
+    println!("hurdles");
+    let w = WIDTH as f32;
+    let mut solo = [Hopper::new(w * 0.5, true, 0.0)];
+    let game = hurdles_round(rec, 20270103, &mut solo, &[0], ["77-hurdles-start", "78-hurdles", "79-hurdles-results"])?;
+    let (score, cleared, hits, best) = game.standings().first().copied().ok_or("Hurdles: the stand-in never became a player.")?;
+    println!("  run over after {:.0} s: score {score}, {cleared} of {} cleared, {hits} hit, best run {best}", game.clock(), game.hurdles());
+    if if strict() { cleared as usize != game.hurdles() } else { cleared < 3 } {
+        return Err(format!("Hurdles: someone who jumps every hurdle cleared {cleared} of {}.", game.hurdles()));
+    }
+    rec.save_sound("hurdles")?;
+
+    println!("hurdles, three people");
+    let mut group = [Hopper::new(w * 0.22, true, 0.0), Hopper::new(w * 0.5, false, 0.0), Hopper::new(w * 0.78, true, 0.0)];
+    let game = hurdles_round(rec, 20270104, &mut group, &[0, 0, 3], ["80-hurdles-group-start", "81-hurdles-group", "82-hurdles-group-results"])?;
+    let s = game.standings();
+    let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} ({} cleared, {} hit)", i + 1, p.0, p.1, p.2)).collect();
+    println!("  run over: {}", line.join(", "));
+    if strict() && (s.len() != 3 || !(s[0].0 > s[2].0 && s[2].0 > s[1].0) || s[1].0 != 0 || s[0].2 != 0) {
+        return Err(format!("Hurdles: the clean run should win and the one who never jumps score nothing; got {s:?}."));
     }
     Ok(())
 }
@@ -1341,58 +1625,57 @@ fn open_hand(id: u32, player: u8, x: f32, y: f32, size: f32) -> (Cursor, HandPos
     (Cursor { player, id, x, y }, pose)
 }
 
-/// The framing check for two players with a bystander behind them, and the
-/// pause screens. These are host screens, so no game is needed.
+/// Choosing two players on a start screen, hands resting on buttons, and the
+/// pause screens. The pause screens are the host's, so they need no game.
 fn host_screens(rec: &mut Recorder) -> Result<(), String> {
-    println!("Framing check and pause");
+    println!("Player choice and pause");
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
     let backdrop = 0x4A5261;
 
-    let mut framing = Framing::new("BUBBLE POP", 2);
-    let mut pick_two = frame(0.0, Vec::new(), Vec::new());
-    pick_two.typed = Some('2');
-    framing.update(&pick_two, Some(0.4), false, w, h, &mut Out::default());
-    // Player 1 has both hands up; player 2 only one. Someone stands at the back.
-    let hands = |fourth: bool| {
-        let mut seen = vec![
-            open_hand(1, 0, 230.0, 520.0, 84.0),
-            open_hand(2, 0, 540.0, 500.0, 86.0),
-            open_hand(3, 1, 930.0, 510.0, 78.0),
-            open_hand(5, 0, 700.0, 380.0, 30.0),
-        ];
-        if fourth {
-            seen.push(open_hand(4, 1, 1210.0, 530.0, 80.0));
-        }
-        let hands: Vec<HandPose> = seen.into_iter().map(|(_, pose)| pose).collect();
-        frame(0.0, Vec::new(), hands)
-    };
-    // Long enough for the player-count buttons to be past their dimmed delay.
-    let waiting = hands(false);
-    for _ in 0..(1.2 / DT) as usize {
-        framing.update(&waiting, Some(0.4), false, w, h, &mut Out::default());
-    }
-    rec.shoot("20-framing-waiting", backdrop, |g| framing.render(g, &waiting))?;
-    let ready = hands(true);
-    let mut started = None;
-    for step in 0..(3.2 / DT) as usize {
+    // A game starts for one player. A hand resting on 2 PLAYERS asks the app
+    // for two, and key T asks for one again.
+    let mut game = Catch::new(false, 1);
+    game.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
+    let two = game.players_button(2).ok_or("Catch's start screen has no 2 PLAYERS button.")?;
+    let (mut players, mut asked_at) = (1u8, None);
+    for step in 0..(4.0 / DT) as usize {
+        let now = step as f64 * DT as f64;
+        // Away from the buttons for the first second, then on 2 PLAYERS.
+        let at = if step < 120 { (w * 0.5, h * 0.3) } else { two };
+        let (cursor, pose) = open_hand(1, 0, at.0, at.1, 84.0);
+        let input = Input { players, ..frame(now, vec![cursor], vec![pose]) };
         let mut out = Out::default();
-        let outcome = framing.update(&ready, Some(0.4), false, w, h, &mut out);
-        rec.hear(out);
-        if step == (1.4 / DT) as usize {
-            rec.shoot("21-framing-counting", backdrop, |g| framing.render(g, &ready))?;
+        game.update(&input, w, h, &mut out);
+        if let Some(asked) = out.players.take() {
+            (players, asked_at) = (asked, asked_at.or(Some(now)));
         }
-        if let Outcome::Start(players) = outcome {
-            started = Some(players);
+        if out.leave || game.in_play() {
+            return Err("A hand on 2 PLAYERS left the start screen.".into());
+        }
+        rec.hear(out);
+        if step == 119 {
+            rec.shoot("20-players-one", backdrop, |g| game.render(g, &input))?;
+        }
+        if asked_at.is_some_and(|at| now >= at + 0.4) {
+            rec.shoot("21-players-two", backdrop, |g| game.render(g, &input))?;
             break;
         }
     }
-    let Some(players) = started else { return Err("The framing check never started the game.".into()) };
-    if players.count != 2 || players.sizes[0] < 0.08 || players.sizes[1] < 0.08 {
-        return Err(format!("The framing check enrolled {players:?}."));
+    let Some(asked_at) = asked_at else { return Err("A hand resting on 2 PLAYERS never asked for two players.".into()) };
+    if players != 2 {
+        return Err(format!("A hand resting on 2 PLAYERS asked for {players} players."));
     }
-    println!("  enrolled {players:?}");
+    println!("  a hand resting on 2 PLAYERS asked for two players after {:.1} s", asked_at - 1.0);
+    let mut swap = Input { players: 2, ..frame(5.0, Vec::new(), Vec::new()) };
+    swap.typed = Some('t');
+    let mut out = Out::default();
+    game.update(&swap, w, h, &mut out);
+    if out.players != Some(1) {
+        return Err(format!("Key T with two players chosen asked for {:?}, not one player.", out.players));
+    }
+    println!("  key T asked for one player again");
 
-    // Hands are still up when the check hands over to the game. Two of them
+    // Hands may already be up when a start screen appears. Two of them
     // resting where the start screen's buttons turn out to be must press
     // neither, however long they stay, even if the camera loses them for a
     // moment and finds them again under new numbers.
@@ -1662,7 +1945,10 @@ fn levels(rec: &mut Recorder) -> Result<(), String> {
         goalie(rec)?;
         whack_a_mole(rec)?;
         pose_match(rec)?;
-        dodge(rec)
+        dodge(rec)?;
+        open_wide(rec)?;
+        jump_rope(rec)?;
+        hurdles(rec)
     });
     LEVEL.with(|at| at.set(Level::Normal));
     rec.quiet = false;
@@ -1692,6 +1978,9 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     just_fruit(&mut rec)?;
     pose_match(&mut rec)?;
     dodge(&mut rec)?;
+    open_wide(&mut rec)?;
+    jump_rope(&mut rec)?;
+    hurdles(&mut rec)?;
     fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
@@ -1700,7 +1989,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }
-    println!("{} pictures and 9 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 12 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 

@@ -25,7 +25,7 @@ pub struct MotionGrid {
     /// Each cell's brightness on the previous camera frame.
     last: Vec<f32>,
     cells: Vec<f32>,
-    /// The whole picture's average brightness, 0 to 1, for the lighting check.
+    /// The whole picture's average brightness, 0 to 1.
     pub brightness: f32,
 }
 

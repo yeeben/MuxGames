@@ -1,0 +1,15 @@
+[package]
+name = "open-wide"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+description = "Food falls from the sky; catch it in your mouth, and keep it shut for anything gross."
+
+[lib]
+# A dynamic library for the app to load, and an ordinary one so the scripted
+# checks can link the game in and drive it.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arcade-sdk = { path = "../../sdk" }

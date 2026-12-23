@@ -9,7 +9,9 @@
 
 pub mod abi;
 pub mod fruit;
+pub mod jump;
 pub mod manifest;
+pub mod party;
 mod shapes;
 pub mod ui;
 
@@ -137,6 +139,25 @@ impl Body {
     }
 }
 
+/// One person's face, as the camera last saw it. Positions are in screen
+/// pixels. A game asks for faces with `Game::wants_faces`; the host then
+/// looks for every face in view and reads its mouth.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Face {
+    /// Stays the same for as long as the host keeps track of this face.
+    pub id: u32,
+    /// The middle of the face, and half its height.
+    pub center: (f32, f32),
+    pub radius: f32,
+    /// The middle of the mouth, and how wide it is from corner to corner.
+    pub mouth: (f32, f32),
+    pub mouth_width: f32,
+    /// How far open the mouth is: the gap between the lips as a share of the
+    /// mouth's width. Near 0 with the lips together; about 0.3 and more
+    /// with the mouth wide open.
+    pub open: f32,
+}
+
 /// How much the camera picture is changing in each part of the screen: a
 /// grid of cells laid over it. A game asks for it with `Game::wants_motion`
 /// and can then react to any movement, not only to hands.
@@ -180,7 +201,6 @@ impl Motion {
     }
 }
 
-/// One frame of input.
 /// How hard the games are, chosen in the library. Every game reads it from
 /// `Input::level` and sets its own pace, sizes and lives by it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -222,6 +242,7 @@ impl Level {
     }
 }
 
+/// One frame of input.
 pub struct Input {
     /// Seconds on a clock that only moves forward.
     pub now: f64,
@@ -239,9 +260,9 @@ pub struct Input {
     /// For the tracking chip: frames per second and camera-to-screen delay.
     pub fps: f32,
     pub latency_ms: f32,
-    /// How many players were enrolled at the framing check: 1 or 2. With 2,
-    /// player 1 has the left half of the screen and player 2 the right, and
-    /// every cursor and hand says whose it is.
+    /// How many players there are: 1, or 2 once a game has asked for two
+    /// with `Out::players`. With 2, player 1 has the left half of the screen
+    /// and player 2 the right, and every cursor and hand says whose it is.
     pub players: u8,
     /// How hard the game should be. It does not change while a game is open.
     pub level: Level,
@@ -250,6 +271,8 @@ pub struct Input {
     /// Everyone the camera can see, whether or not they are a player. Empty
     /// unless the game asked for bodies.
     pub bodies: Vec<Body>,
+    /// Every face the camera can see. Empty unless the game asked for faces.
+    pub faces: Vec<Face>,
 }
 
 impl Default for Input {
@@ -268,6 +291,7 @@ impl Default for Input {
             level: Level::Normal,
             motion: Motion::default(),
             bodies: Vec::new(),
+            faces: Vec::new(),
         }
     }
 }
@@ -332,6 +356,11 @@ pub struct Out {
     pub sounds: Vec<Sfx>,
     /// Leave the game and go back to the library.
     pub leave: bool,
+    /// Play with this many players from now on: 1 or 2. The host then sorts
+    /// hands into that many players and says so in `Input::players`. A game
+    /// asks on its start screen, where the players choose (see
+    /// `ui::PlayerChoice`).
+    pub players: Option<u8>,
 }
 
 impl Out {
@@ -372,6 +401,11 @@ pub trait Game {
     /// Should the host track whole bodies for this game? It costs the camera
     /// thread some time on every frame, so it is off unless asked for.
     fn wants_bodies(&self) -> bool {
+        false
+    }
+    /// Should the host look for faces, and read their mouths, for this game?
+    /// Like bodies, it costs the camera thread time on every frame.
+    fn wants_faces(&self) -> bool {
         false
     }
     /// Everything needed to carry on from here, as bytes in a form of the

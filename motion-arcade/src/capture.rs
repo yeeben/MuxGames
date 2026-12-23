@@ -1,9 +1,9 @@
 #![allow(dead_code)] // shared with the M0 spike; the game does not read every field
-//! Camera capture (AVFoundation) and hand and body pose (Apple Vision).
+//! Camera capture (AVFoundation) and hand pose, body pose and faces (Apple Vision).
 //!
 //! The capture delegate runs on its own dispatch queue. For each frame it runs
 //! Vision, publishes the fingertips (and, while a game wants them, everyone's
-//! body joints) into `Shared::latest`, and (if the camera
+//! body joints and everyone's face and lips) into `Shared::latest`, and (if the camera
 //! layer is on) copies the pixels for the renderer. The render loop never waits
 //! on any of this: it only reads the newest snapshot.
 
@@ -32,6 +32,7 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 use objc2_vision::{
+    VNDetectFaceLandmarksRequest, VNFaceLandmarkRegion2D,
     VNDetectHumanBodyPoseRequest, VNHumanBodyPoseObservationJointName,
     VNHumanBodyPoseObservationJointNameLeftAnkle, VNHumanBodyPoseObservationJointNameLeftElbow,
     VNHumanBodyPoseObservationJointNameLeftHip, VNHumanBodyPoseObservationJointNameLeftKnee,
@@ -66,7 +67,7 @@ pub const MIN_BODY_CONFIDENCE: f32 = 0.2;
 pub type BodyJoints = [Option<Tip>; 14];
 
 /// A fingertip in camera coordinates: 0..1, origin bottom-left, not mirrored.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Tip {
     pub x: f32,
     pub y: f32,
@@ -82,6 +83,17 @@ pub struct Hand {
     pub middle_base: Option<Tip>,
 }
 
+/// One face in camera coordinates: the box round it, and the points Vision
+/// puts along the outer and inner edges of the lips.
+#[derive(Clone, Debug, Default)]
+pub struct FaceMarks {
+    /// The middle of the face's box, and its width and height.
+    pub center: Tip,
+    pub size: (f32, f32),
+    pub outer_lips: Vec<Tip>,
+    pub inner_lips: Vec<Tip>,
+}
+
 /// The result of one camera frame. All times are host-clock seconds.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -95,6 +107,8 @@ pub struct Snapshot {
     pub hands: Vec<Hand>,
     /// Empty unless `Shared::want_bodies` was set for this frame.
     pub bodies: Vec<BodyJoints>,
+    /// Empty unless `Shared::want_faces` was set for this frame.
+    pub faces: Vec<FaceMarks>,
 }
 
 /// One camera frame's pixels, BGRA, for the camera layer.
@@ -114,6 +128,8 @@ pub struct Shared {
     pub want_pixels: AtomicBool,
     /// Run body pose as well as hand pose on each frame.
     pub want_bodies: AtomicBool,
+    /// Look for faces and their lips on each frame.
+    pub want_faces: AtomicBool,
     pub frames_delivered: AtomicU64,
     pub frames_dropped: AtomicU64,
     pub vision_errors: AtomicU64,
@@ -124,8 +140,7 @@ struct Ivars {
     request: Retained<VNDetectHumanHandPoseRequest>,
     requests: Retained<NSArray<VNRequest>>,
     body_request: Retained<VNDetectHumanBodyPoseRequest>,
-    /// Hand pose and body pose together.
-    with_bodies: Retained<NSArray<VNRequest>>,
+    face_request: Retained<VNDetectFaceLandmarksRequest>,
     handler: Retained<VNSequenceRequestHandler>,
     seq: Cell<u64>,
 }
@@ -203,15 +218,14 @@ impl FrameDelegate {
         let as_request: &VNRequest = &request;
         let requests = NSArray::from_slice(&[as_request]);
         let body_request = unsafe { VNDetectHumanBodyPoseRequest::new() };
-        let as_body: &VNRequest = &body_request;
-        let with_bodies = NSArray::from_slice(&[as_request, as_body]);
+        let face_request = unsafe { VNDetectFaceLandmarksRequest::new() };
         let handler = unsafe { VNSequenceRequestHandler::new() };
         let this = Self::alloc().set_ivars(Ivars {
             shared,
             request,
             requests,
             body_request,
-            with_bodies,
+            face_request,
             handler,
             seq: Cell::new(0),
         });
@@ -229,8 +243,22 @@ impl FrameDelegate {
 
         let mut hands = Vec::new();
         let mut bodies = Vec::new();
+        let mut faces = Vec::new();
         let want_bodies = iv.shared.want_bodies.load(Ordering::Relaxed);
-        let requests = if want_bodies { &iv.with_bodies } else { &iv.requests };
+        let want_faces = iv.shared.want_faces.load(Ordering::Relaxed);
+        // Hand pose on every frame; body pose and faces only while a game
+        // wants them.
+        let extra = (want_bodies || want_faces).then(|| {
+            let mut all: Vec<&VNRequest> = vec![&iv.request];
+            if want_bodies {
+                all.push(&iv.body_request);
+            }
+            if want_faces {
+                all.push(&iv.face_request);
+            }
+            NSArray::from_slice(&all)
+        });
+        let requests = extra.as_ref().unwrap_or(&iv.requests);
         let performed = unsafe {
             iv.handler
                 .performRequests_onCVPixelBuffer_error(requests, &pixels)
@@ -274,6 +302,9 @@ impl FrameDelegate {
                 if want_bodies {
                     bodies = read_bodies(&iv.body_request);
                 }
+                if want_faces {
+                    faces = read_faces(&iv.face_request);
+                }
             }
             Err(_) => {
                 iv.shared.vision_errors.fetch_add(1, Ordering::Relaxed);
@@ -290,6 +321,7 @@ impl FrameDelegate {
             t_vision_done,
             hands,
             bodies,
+            faces,
         }));
         iv.shared.frames_delivered.fetch_add(1, Ordering::Relaxed);
 
@@ -359,6 +391,46 @@ fn read_bodies(request: &VNDetectHumanBodyPoseRequest) -> Vec<BodyJoints> {
         })
         // Someone with almost nothing visible is not worth a game's attention.
         .filter(|joints| joints.iter().flatten().count() >= 3)
+        .collect()
+}
+
+/// Everyone's face from a face landmarks request that has just been performed.
+fn read_faces(request: &VNDetectFaceLandmarksRequest) -> Vec<FaceMarks> {
+    let Some(results) = (unsafe { request.results() }) else {
+        return Vec::new();
+    };
+    results
+        .iter()
+        .filter_map(|face| {
+            // The box is in camera coordinates; the lips are in the box's own,
+            // 0..1 from its bottom-left corner.
+            let bounds = unsafe { face.boundingBox() };
+            let (x, y) = (bounds.origin.x as f32, bounds.origin.y as f32);
+            let (w, h) = (bounds.size.width as f32, bounds.size.height as f32);
+            let marks = unsafe { face.landmarks() }?;
+            let points = |region: Option<Retained<VNFaceLandmarkRegion2D>>| -> Vec<Tip> {
+                let Some(region) = region else { return Vec::new() };
+                let count = unsafe { region.pointCount() };
+                let first = unsafe { region.normalizedPoints() };
+                if first.is_null() || count == 0 {
+                    return Vec::new();
+                }
+                // The points belong to the region, which is alive until this returns.
+                unsafe { std::slice::from_raw_parts(first, count) }
+                    .iter()
+                    .map(|p| Tip { x: x + p.x as f32 * w, y: y + p.y as f32 * h })
+                    .collect()
+            };
+            let outer_lips = points(unsafe { marks.outerLips() });
+            let inner_lips = points(unsafe { marks.innerLips() });
+            // A face with no mouth to be seen is of no use to a game.
+            (outer_lips.len() >= 2).then_some(FaceMarks {
+                center: Tip { x: x + w / 2.0, y: y + h / 2.0 },
+                size: (w, h),
+                outer_lips,
+                inner_lips,
+            })
+        })
         .collect()
 }
 

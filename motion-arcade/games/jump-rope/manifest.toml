@@ -1,0 +1,16 @@
+id = "jump-rope"
+name = "Jump Rope"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Jump every time the rope comes round"
+players = { min = 1, max = 4 }
+scores = ["jump-rope"]
+
+[tracking]
+hands = true
+motion_grid = false
+body = true
+face = false
+
+[display]
+camera_layer = "full"

@@ -108,7 +108,7 @@ impl Volleyball {
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
             level: Level::Normal,
-            shell: Shell::new("volleyball", saved),
+            shell: Shell::new("volleyball", saved).for_one_or_two(),
             rng: Rng::new(seed),
             balls: Vec::new(),
             hands: Vec::new(),

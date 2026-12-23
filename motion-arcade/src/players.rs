@@ -1,38 +1,30 @@
-//! Which hands belong to which player. The design doc's rule: only enrolled
-//! players control a game, and everyone else in the picture is ignored.
+//! Which hands belong to which player.
 //!
-//! Players are enrolled at the framing check, which records how big each
-//! player's hands look (a stand-in for how far they are from the camera).
-//! After that, every frame:
+//! A game starts for one player. On its start screen the players can ask for
+//! two, and the host then sorts the hands every frame:
 //!
 //! - With two players, the left half of the screen is player 1's and the
 //!   right half is player 2's.
-//! - A hand that looks much smaller than its player's did is someone further
-//!   back, and is ignored.
 //! - Each player keeps at most two hands: the ones nearest the camera.
+//!   Anyone else's are ignored.
 //!
-//! The design doc also has lanes that drift to follow a player. Here the two
-//! lanes are simply the two halves of the screen, because that is also where
-//! each player's part of a game is drawn.
+//! The design doc enrols players at a framing check and has lanes that drift
+//! to follow each one. Here there is no framing check, and the two lanes are
+//! simply the two halves of the screen, because that is also where each
+//! player's part of a game is drawn.
 
 use arcade_sdk::{Cursor, HandPose};
-
-/// A hand under this share of its player's enrolled size is someone further back.
-const SMALLEST: f32 = 0.55;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Players {
     /// 1 or 2.
     pub count: u8,
-    /// How big each player's hands looked at the framing check, in screen
-    /// heights. 0 if it was not measured.
-    pub sizes: [f32; 2],
 }
 
 impl Players {
-    /// One player, not measured: what the app uses before any framing check.
+    /// One player: how every game starts.
     pub fn solo() -> Self {
-        Self { count: 1, sizes: [0.0; 2] }
+        Self { count: 1 }
     }
 
     /// Which player's side of the screen a point is on.
@@ -42,15 +34,10 @@ impl Players {
 
     /// Marks each hand and cursor with its player, and removes the ones that
     /// belong to nobody. Returns the hands that were removed.
-    pub fn assign(&self, cursors: &mut Vec<Cursor>, hands: &mut Vec<HandPose>, w: f32, h: f32) -> Vec<HandPose> {
+    pub fn assign(&self, cursors: &mut Vec<Cursor>, hands: &mut Vec<HandPose>, w: f32) -> Vec<HandPose> {
         let mut kept: Vec<(u32, u8)> = Vec::new();
         for player in 0..self.count.clamp(1, 2) {
-            let enrolled = self.sizes[player as usize] * h;
-            let mut mine: Vec<&HandPose> = hands
-                .iter()
-                .filter(|hand| self.side(hand.center.0, w) == player)
-                .filter(|hand| enrolled <= 0.0 || hand.size <= 0.0 || hand.size >= enrolled * SMALLEST)
-                .collect();
+            let mut mine: Vec<&HandPose> = hands.iter().filter(|hand| self.side(hand.center.0, w) == player).collect();
             // Nearest the camera first. A hand whose size is unknown goes last.
             mine.sort_by(|a, b| b.size.total_cmp(&a.size));
             kept.extend(mine.iter().take(2).map(|hand| (hand.id, player)));
@@ -76,7 +63,6 @@ mod tests {
     use arcade_sdk::Gesture;
 
     const W: f32 = 1440.0;
-    const H: f32 = 900.0;
 
     fn hand(id: u32, x: f32, size: f32) -> (Cursor, HandPose) {
         let pose = HandPose { id, tips: Vec::new(), center: (x, 450.0), gesture: Gesture::None, size, player: 0 };
@@ -85,7 +71,7 @@ mod tests {
 
     fn assign(players: Players, seen: Vec<(Cursor, HandPose)>) -> (Vec<(u32, u8)>, Vec<u32>) {
         let (mut cursors, mut hands): (Vec<Cursor>, Vec<HandPose>) = seen.into_iter().unzip();
-        let ignored = players.assign(&mut cursors, &mut hands, W, H);
+        let ignored = players.assign(&mut cursors, &mut hands, W);
         assert_eq!(cursors.iter().map(|c| (c.id, c.player)).collect::<Vec<_>>(), hands.iter().map(|h| (h.id, h.player)).collect::<Vec<_>>());
         (hands.iter().map(|h| (h.id, h.player)).collect(), ignored.iter().map(|h| h.id).collect())
     }
@@ -99,17 +85,8 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_much_smaller_than_the_enrolled_size_is_a_bystander() {
-        let players = Players { count: 1, sizes: [0.1, 0.0] };
-        // Enrolled at 90 px. Someone at the back of the room shows a 40 px hand.
-        let (kept, ignored) = assign(players, vec![hand(1, 300.0, 40.0), hand(2, 700.0, 80.0)]);
-        assert_eq!(kept, vec![(2, 0)]);
-        assert_eq!(ignored, vec![1]);
-    }
-
-    #[test]
     fn two_players_each_get_the_hands_on_their_own_half() {
-        let players = Players { count: 2, sizes: [0.1, 0.1] };
+        let players = Players { count: 2 };
         let seen = vec![hand(1, 200.0, 90.0), hand(2, 500.0, 88.0), hand(3, 900.0, 92.0), hand(4, 1300.0, 90.0)];
         let (kept, ignored) = assign(players, seen);
         assert_eq!(kept, vec![(1, 0), (2, 0), (3, 1), (4, 1)]);
@@ -118,7 +95,7 @@ mod tests {
 
     #[test]
     fn a_third_hand_on_one_side_is_ignored() {
-        let players = Players { count: 2, sizes: [0.1, 0.1] };
+        let players = Players { count: 2 };
         // Player 2 reaches across; player 1's side now shows three hands.
         let seen = vec![hand(1, 200.0, 90.0), hand(2, 500.0, 88.0), hand(3, 650.0, 70.0), hand(4, 1300.0, 90.0)];
         let (kept, ignored) = assign(players, seen);
@@ -128,8 +105,7 @@ mod tests {
 
     #[test]
     fn a_hand_of_unknown_size_is_still_a_players_hand() {
-        let players = Players { count: 1, sizes: [0.1, 0.0] };
-        let (kept, ignored) = assign(players, vec![hand(1, 300.0, 0.0)]);
+        let (kept, ignored) = assign(Players::solo(), vec![hand(1, 300.0, 0.0)]);
         assert_eq!(kept, vec![(1, 0)]);
         assert!(ignored.is_empty());
     }

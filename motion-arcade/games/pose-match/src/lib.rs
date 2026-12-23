@@ -72,7 +72,7 @@ const fn body(name: &'static str, arms: [f32; 4], legs: [f32; 4]) -> Pose {
     Pose { name, arms, legs: Some(legs) }
 }
 
-pub const POSES: [Pose; 19] = [
+pub const POSES: [Pose; 24] = [
     arms("ARMS UP", [95.0, 95.0, 85.0, 85.0]),
     arms("LETTER Y", [135.0, 135.0, 45.0, 45.0]),
     arms("LETTER T", [180.0, 180.0, 0.0, 0.0]),
@@ -87,6 +87,10 @@ pub const POSES: [Pose; 19] = [
     arms("HANDS ON HEAD", [150.0, 24.0, 30.0, 156.0]),
     arms("HANDS ON HIPS", [225.0, 300.0, 315.0, 240.0]),
     arms("PENGUIN", [225.0, 225.0, 315.0, 315.0]),
+    // Elbows out and up, fingertips on the shoulders.
+    arms("LETTER M", [150.0, 330.0, 30.0, 210.0]),
+    // One arm curled over the head, the other held out low on the same side.
+    arms("LETTER C", [100.0, 20.0, 335.0, 335.0]),
     // Arms up like a Y, feet wide apart.
     body("LETTER X", [135.0, 135.0, 45.0, 45.0], [235.0, 235.0, 305.0, 305.0]),
     body("STAR", [180.0, 180.0, 0.0, 0.0], [235.0, 235.0, 305.0, 305.0]),
@@ -98,6 +102,12 @@ pub const POSES: [Pose; 19] = [
     body("SIDE LUNGE", [180.0, 180.0, 0.0, 0.0], [210.0, 270.0, 300.0, 300.0]),
     // Fists up, one leg kicked straight out.
     body("SIDE KICK", [225.0, 100.0, 315.0, 80.0], [268.0, 268.0, 350.0, 350.0]),
+    // One arm straight up, the other up and out, and the leg below it out to the side.
+    body("LETTER K", [90.0, 90.0, 45.0, 45.0], [268.0, 268.0, 315.0, 315.0]),
+    // Straight arms meeting in a point over the head, feet wide apart.
+    body("LETTER A", [68.0, 68.0, 112.0, 112.0], [232.0, 232.0, 308.0, 308.0]),
+    // Arms out for balance, one knee lifted out to the side.
+    body("FLAMINGO", [180.0, 180.0, 0.0, 0.0], [268.0, 268.0, 345.0, 270.0]),
 ];
 
 /// The direction from one point on screen to another, in degrees: 0 is
@@ -555,7 +565,7 @@ impl Game for PoseMatch {
                     let standings: Vec<Standing> = self
                         .players
                         .iter()
-                        .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p) })
+                        .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p), portrait: None })
                         .collect();
                     self.shell.draw_standings(g, input, "POSE MATCH   ROUND OVER", &standings);
                     return;

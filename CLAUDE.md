@@ -94,9 +94,12 @@ round (in `check/src/main.rs`).
   closes by itself.
 - A healthy run ends with a line such as `Camera frames: 181 tracked, 0
   dropped.` About 30 frames are tracked each second.
-- Pose Match and Dodge track whole bodies as well as hands. A run of either
-  also prints a line such as `Bodies: seen in 2757 of 2759 camera frames, at
-  most 2 at once.`
+- Pose Match, Dodge, Jump Rope and Hurdles track whole bodies as well as
+  hands. A run of any of them also prints a line such as `Bodies: seen in
+  2757 of 2759 camera frames, at most 2 at once.`
+- Open Wide tracks faces. A run of it also prints a line such as `Faces: seen
+  in 240 of 241 camera frames, at most 1 at once. A mouth was open in 35 of
+  them; the widest reading was 0.41.`
 - With nobody in front of the camera the games still start and run, which is
   enough to show that the app, the packages and the renderer work.
 - It does not start on a machine without a built-in camera. It prints
@@ -125,7 +128,7 @@ round (in `check/src/main.rs`).
 ## How it is put together
 
 - `motion-arcade/src/` is the app (the host): camera, hand tracking, drawing,
-  sound, the library screen, the framing check and pausing. It has no games in
+  sound, the library screen and pausing. It has no games in
   it.
 - `motion-arcade/sdk/` is `arcade-sdk`, the only thing a game is built against.
 - `motion-arcade/games/<id>/` is one game each: a `manifest.toml` and a crate.

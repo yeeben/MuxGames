@@ -12,7 +12,7 @@ pub mod audio;
 pub mod bodies;
 pub mod capture;
 pub mod clock;
-pub mod framing;
+pub mod faces;
 pub mod library;
 pub mod motion;
 pub mod packages;

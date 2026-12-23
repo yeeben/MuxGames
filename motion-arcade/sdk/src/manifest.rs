@@ -14,6 +14,7 @@
 //! hands = true
 //! motion_grid = false
 //! body = false
+//! face = false
 //!
 //! [display]
 //! camera_layer = "dim"
@@ -46,6 +47,9 @@ pub struct Manifest {
     /// Whether the game tracks whole bodies. Such a game is played by
     /// everyone in view, so the host skips the framing check for it.
     pub body: bool,
+    /// Whether the game tracks faces. Like a body game it is played by
+    /// everyone in view, with no framing check.
+    pub face: bool,
     /// How the camera picture sits behind the game: "dim", "full" or "off".
     pub camera_layer: String,
 }
@@ -179,6 +183,7 @@ impl Manifest {
             hands: flag_of("tracking.hands", true)?,
             motion_grid: flag_of("tracking.motion_grid", false)?,
             body: flag_of("tracking.body", false)?,
+            face: flag_of("tracking.face", false)?,
             camera_layer,
             id,
         })
@@ -203,6 +208,7 @@ mod tests {
         hands = true
         motion_grid = true
         body = true
+        face = true
 
         [display]
         camera_layer = "full"
@@ -218,7 +224,7 @@ mod tests {
         assert_eq!(manifest.tagline, "Pop bubbles, with your #1 hand");
         assert_eq!(manifest.players, (1, 2));
         assert_eq!(manifest.scores, ["bubble-pop-zen", "bubble-pop-color-match"]);
-        assert!(manifest.hands && manifest.motion_grid && manifest.body);
+        assert!(manifest.hands && manifest.motion_grid && manifest.body && manifest.face);
         assert_eq!(manifest.camera_layer, "full");
     }
 
@@ -227,7 +233,7 @@ mod tests {
         let manifest = Manifest::parse("id = \"dot-tap\"\nname = \"Dot Tap\"\nversion = \"0.1.0\"\nsdk = \"0.1.0\"\n").unwrap();
         assert_eq!(manifest.players, (1, 1));
         assert_eq!(manifest.scores, ["dot-tap"]);
-        assert!(manifest.hands && !manifest.motion_grid && !manifest.body);
+        assert!(manifest.hands && !manifest.motion_grid && !manifest.body && !manifest.face);
         assert_eq!((manifest.camera_layer.as_str(), manifest.tagline.as_str()), ("dim", ""));
     }
 

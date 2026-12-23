@@ -496,6 +496,7 @@ mod tests {
                 t_vision_done: t + DELAY,
                 hands: vec![Hand { tips, wrist: None, middle_base: None }],
                 bodies: Vec::new(),
+                faces: Vec::new(),
             }));
         }
 
@@ -618,6 +619,7 @@ mod tests {
                 middle_base: Some(Tip { x: palm.0, y: palm.1 - 0.04 }),
             }],
             bodies: Vec::new(),
+            faces: Vec::new(),
         }
     }
 

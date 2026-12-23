@@ -1,8 +1,8 @@
 # Motion Arcade
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
-front of the built-in camera, alone or two at a time, or with your whole
-body in Pose Match and Dodge, up to four at a time. It comes with eight games:
+front of the built-in camera, alone or two at a time, or with your whole body
+or your face, up to four at a time. It comes with eleven games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -15,6 +15,11 @@ body in Pose Match and Dodge, up to four at a time. It comes with eight games:
 - **Pose Match:** copy the pose on screen with your arms before anyone else
   does.
 - **Dodge:** step aside from falling rocks and duck under flying bars.
+- **Open Wide:** catch falling food in your mouth, and keep it shut for
+  anything gross. Each player's own face is beside their score.
+- **Jump Rope:** jump every time the rope sweeps the floor.
+- **Hurdles:** jump on the spot to send your runner over the hurdles in your
+  lane.
 
 ![The library screen](docs/0-library.png)
 
@@ -55,6 +60,9 @@ Kids is never measured against one on Advanced.
 | Whack-a-Mole | A mole stays up 3.8 seconds at first and 2.8 at the end; one at a time for the first 21 seconds, then two; a palm reaches further | 2.8 seconds down to 1.7; up to three at once | 2.1 seconds down to 1.2; two at once from the start and three from 18 seconds in; a palm reaches less far |
 | Pose Match | 20 seconds a pose; each limb within 35 degrees; held for 0.3 seconds; one leg pose a round | 15 seconds; 30 degrees; 0.4 seconds; three leg poses | 10 seconds; 22 degrees; 0.6 seconds; five leg poses |
 | Dodge | 5 lives; a rock is warned of for 1.2 seconds and a bar for 1.5; a rock every 3.4 seconds at first; no bar in the first 20 seconds | 3 lives; warnings of 0.8 and 1.0 seconds; a rock every 2.4 seconds at first; bars from 8 seconds in | 3 lives; warnings of 0.6 and 0.8 seconds; a rock every 1.8 seconds at first; bars from 5 seconds in |
+| Open Wide | Any mouth eats, open or shut; food within 0.62 of a face radius of the mouth counts; a fall takes 4.4 seconds at first and 3.6 at the end; something falls for each player every 1.9 seconds, then every 1.4; 1 thing in 10 is gross, then 3 in 20; things fall within 1.6 face radii of the mouth | The mouth must be open by 0.18 of its width; within 0.45; 3.4 seconds down to 2.4; every 1.4 seconds, then 0.85; 1 in 5 gross, then 3 in 10; within 3 face radii | Open by 0.24; within 0.38; 2.6 seconds down to 1.8; every 1.05 seconds, then 0.6; 3 in 10 gross, then 2 in 5; within 4.5 face radii |
+| Jump Rope | 5 lives; up to 60 seconds; the first turn takes 2 seconds and each is 0.8% quicker, down to 1.1; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds of the rope counts | 3 lives; up to 90 seconds; 1.5 seconds, 1.5% quicker each turn, down to 0.6; 0.22 shoulder widths; within 0.15 seconds | 3 lives; up to 90 seconds; 1.2 seconds, 2.5% quicker each turn, down to 0.45; 0.3 shoulder widths; within 0.1 seconds |
+| Hurdles | 12 hurdles; one takes 3 seconds to reach you at first and 2.4 at the end; 3 seconds apart, then 2.2, give or take a tenth; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds counts | 20 hurdles; 2.2 seconds down to 1.5; 2.3 seconds apart, then 1.2, give or take a quarter; 0.22 shoulder widths; within 0.15 seconds | 28 hurdles; 1.6 seconds down to 1; 1.7 seconds apart, then 0.8, give or take three tenths, and never under 0.75; 0.3 shoulder widths; within 0.1 seconds |
 
 ![Blade Rush on Kids, halfway through a round: five lives and little in the air](docs/64-blade-rush-kids.png)
 
@@ -113,7 +121,7 @@ fills the screen, the mouse pointer shows while the mouse is in use and hides
 3 seconds after it last moved.
 
 Buttons are made hard to press by accident, because hands are often already
-in view when a screen appears: still raised from the framing check, or busy in
+in view when a screen appears: still raised from picking the game, or busy in
 a round when the results come up.
 
 - A button cannot be pressed for the first 0.8 seconds it is on screen, and
@@ -133,7 +141,7 @@ a round when the results come up.
   RESUME in the middle of the pause screen. A corner of the screen is hard
   to reach with a hand.
 - A game's START button, or its mode buttons, sit low on the start screen,
-  under where hands are held for the framing check.
+  under the choice of one player or two.
 
 ![A start screen: LIBRARY just left of START, both low down](docs/14-catch-start.png)
 
@@ -142,40 +150,44 @@ delayed.
 
 | Key | What it does |
 | --- | --- |
-| 1 to 6 | Pick a game on the library page showing (1 and 2 pick the number of players at the framing check, and a mode in Bubble Pop and Blade Rush) |
+| 1 to 6 | Pick a game on the library page showing (1 and 2 pick a mode in Bubble Pop and Blade Rush) |
 | Left and Right arrows | Turn the library's pages |
 | D | In the library, the next difficulty: kids, normal, advanced |
-| Return or Space | Presses the main button on screen (start, play again, resume); skips the framing check |
+| Return or Space | Presses the main button on screen (start, play again, resume) |
+| T | On a start screen with the choice, swaps between one player and two |
 | M | Sound on or off |
 | P | Swaps what the pointer follows: palm or index fingertip |
 | `-` and `=` | Less or more smoothing of hand movement |
 | `[` and `]` | Less or more prediction of hand movement |
 | `` ` `` | Shows tracking and sound numbers |
 | C | Camera picture on or off |
-| Esc | Back one step: pauses a round, leaves a game or the framing check; from the library, quits |
+| Esc | Back one step: pauses a round, leaves a game; from the library, quits |
 
 Scores are kept in `~/Library/Application Support/MotionArcade/`, a file for
 each game and mode at each difficulty, with the chosen difficulty in
 `level.txt` beside them.
 
-## Before a round: the framing check
+## Starting a round
 
-Picking a game opens a check that the camera can see you. Raise both hands
-inside the dashed area. A checklist says what is missing: hands in view, the
-right distance from the camera, enough light. When everything is ticked a
-3-second count starts the game. Return skips the check.
+Picking a game opens its start screen at once. There is no check of where you
+are standing first, and nothing to hold your hands up for: each start screen
+says whether the camera can see a hand, a body or a face, and START begins the
+round.
 
-If the game takes two players, choose 1 or 2 here, by holding a hand on the
-button or pressing the key. With 2, player 1 stands on the left and player 2
-on the right, and each raises both hands in their own half.
+A game starts for one player. The six hand games can be played by two, and
+their start screens have two buttons for it, 1 PLAYER and 2 PLAYERS: hold a
+hand on one, click it, or press T to swap. With 2, player 1 has the left half
+of the screen and player 2 the right. The choice lasts until you go back to
+the library.
 
-The check also notes how big each player's hands look to the camera. During
-the game, hands that look much smaller are taken to be someone standing
-further back and are ignored, and each player keeps their two nearest hands.
-The camera follows up to six hands so that bystanders cannot crowd the
-players out.
+Each player keeps the two hands on their half that are nearest the camera, and
+any others are ignored. The camera follows up to six hands so that people
+behind cannot crowd the players out.
 
-![The framing check counting down for two players, with a bystander ignored](docs/21-framing-counting.png)
+The body and face games (Pose Match, Dodge, Open Wide, Jump Rope and Hurdles)
+have no such choice: everyone in view plays, up to four.
+
+![A start screen with 2 PLAYERS just chosen by hand](docs/21-players-two.png)
 
 ## Pausing and going back
 
@@ -194,8 +206,10 @@ players out.
 
 ## Two players
 
-Every built-in game but Pose Match and Dodge has a two-player round, and those
-two take up to four (see [Pose Match](#pose-match) and [Dodge](#dodge)). Each player has half of the screen
+The six hand games each have a two-player round, chosen on the start screen.
+The body and face games take up to four instead (see [Pose Match](#pose-match),
+[Dodge](#dodge), [Open Wide](#open-wide), [Jump Rope](#jump-rope) and
+[Hurdles](#hurdles)). In a two-player round each player has half of the screen
 and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
@@ -377,14 +391,21 @@ to copy it. Stand back far enough for the camera to see your head, both
 elbows and both hands, and further still, so it sees your feet, for the poses
 that use your legs. The app tracks every body it can see, and everyone in view
 plays, up to four.
-There is no framing check: the round starts with whoever is in view when the
-3-second count runs out, numbered from the left, and someone who walks in
-later joins.
+The round starts with whoever is in view when the 3-second count runs out,
+numbered from the left, and someone who walks in later joins.
 
-- There are 19 poses. 13 use only the arms: Arms up, the letters Y, T, L and
-  O, Muscles, Robot, Disco both ways, One out one up, Hands on head, Hands on
-  hips and Penguin. 6 use the legs too: the letter X, Star, Tree, On one leg,
-  Side lunge and Side kick.
+- There are 24 poses. 15 use only the arms: Arms up, the letters Y, T, L, O,
+  M and C, Muscles, Robot, Disco both ways, One out one up, Hands on head,
+  Hands on hips and Penguin. 9 use the legs too: the letters X, K and A,
+  Star, Tree, On one leg, Flamingo, Side lunge and Side kick.
+- The letters are made with the whole body. M is elbows out and up with your
+  fingertips on your shoulders. C is one arm curled over your head and the
+  other held out low on the same side. K is one arm straight up, the other up
+  and out, and the leg under it out to the side. A is straight arms meeting
+  in a point over your head, with your feet wide apart.
+- Four poses are balanced on one leg: Tree (a foot against the other knee),
+  On one leg (arms up, a knee lifted to the side), Flamingo (arms out, a knee
+  lifted to the side) and the letter K.
 - A round is 8 poses, none twice. If the camera saw everyone's feet for most
   of the 3-second count, 3 of them use the legs; if not, all 8 are arm poses.
   The count says which it will be, and a leg pose is marked LEGS TOO. Each
@@ -417,10 +438,9 @@ later joins.
 ## Dodge
 
 Rocks fall and bars fly, and you get out of their way with your whole body.
-As in Pose Match, the app tracks every body it can see, everyone in view
-during the 3-second count plays, up to four, numbered from the left, and there
-is no framing check. Stand back far enough for the camera to see your head,
-shoulders and hips.
+As in Pose Match, the app tracks every body it can see, and everyone in view
+during the 3-second count plays, up to four, numbered from the left. Stand
+back far enough for the camera to see your head, shoulders and hips.
 
 - **Rocks** are aimed at each player in turn: one falls where you are
   standing, give or take a quarter of your shoulder width. A red column and a
@@ -451,6 +471,122 @@ shoulders and hips.
 ![Dodge with three players](docs/58-dodge-group.png)
 ![Dodge results](docs/59-dodge-group-results.png)
 
+## Open Wide
+
+Food falls from the sky, and you catch it in your mouth. The app finds every
+face the camera can see and reads where its mouth is and how far open, and
+everyone whose face is in view during the 3-second count plays, up to four,
+numbered from the left. Come near enough for the camera to see your mouth
+clearly.
+
+- **Your face is your player.** Each player's score is at the top of the
+  screen beside a round picture of their own face, cut live from the camera
+  picture, and the results show the same faces. Nothing of a face is saved.
+  When a face is out of view, a drawn one in the player's colour takes its
+  place.
+- **Food** is any of the eleven fruit, a donut or a cookie. It is eaten when
+  it comes within 0.45 of a face radius (half the height of your face) of the
+  middle of your mouth while your mouth is open. Open means the gap between
+  your lips is at least 0.18 of your mouth's width; it counts as shut again
+  under 0.7 of that. A ring round your mouth is green while it will eat.
+- Each piece of food scores 10 points, and 2 more for each one eaten before
+  it in a row, up to 20.
+- **Gross things** fall among the food: a smelly sock, a fish bone and a bug,
+  each in a green haze with stink lines rising from it. Eat one and you lose
+  20 points (never below 0) and your run starts again. Shut your mouth, or
+  get out from under it.
+- Things fall for each player in turn, within 3 face radii either side of
+  their mouth, so everyone has to move. One falls for each player every 1.4
+  seconds at first and every 0.85 by the end, and takes 3.4 seconds to fall
+  the height of the screen at first and 2.4 by the end. One in five is gross
+  at first, and three in ten by the end.
+- A thing is eaten by the nearest open mouth it reaches, so you can lean over
+  and take a neighbour's.
+- A round lasts 45 seconds. With one player the results show how much was
+  eaten, the best run and the gross things eaten, and the score joins the top
+  five. With more, the results rank everyone.
+- Someone the camera loses for a moment keeps their score when it finds them
+  again near where they were. Nobody new joins once the count is over.
+- Esc pauses it, and so do an open palm and everyone leaving the camera's
+  view.
+
+![Open Wide](docs/66-open-wide.png)
+![Open Wide with three players](docs/69-open-wide-group.png)
+![Open Wide results](docs/70-open-wide-group-results.png)
+
+The pictures above come from the scripted check, which has no camera: the
+plain faces stand in for real ones, and the smiling faces by the scores are
+what is drawn where the app would show each player's own face.
+
+## Jump Rope
+
+A long rope turns over everyone in view and sweeps along the floor once a
+turn. Be in the air as it passes. The app tracks every body it can see, and
+everyone in view during the 3-second count plays, up to four, numbered from
+the left. Stand back far enough for the camera to see your head and
+shoulders; it does not need to see your feet.
+
+- **A jump is read from your shoulders.** You are in the air when they have
+  risen at least 0.22 of your shoulder width above where they have mostly
+  been over the last 2.5 seconds, and down again when they are back under
+  half of that. Measuring in shoulder widths makes it the same jump near the
+  camera or far from it.
+- Under each player, on the floor, is a ball in their colour that rises as
+  they do. Get your ball over the rope.
+- If you were in the air within 0.15 seconds of the rope passing, that is a
+  jump, and jumps are the score. If not, you trip: it costs one of 3 lives,
+  and the next pass does not count for you, to let you find the rhythm again.
+  With no lives left you are out, and the others play on.
+- The first turn takes 1.5 seconds. Each one after is 1.5% quicker, down to
+  0.6 seconds, which is 100 turns a minute. The speed is shown under the
+  clock.
+- The rope ticks as it goes over the top and swishes as it reaches the floor.
+- A round ends when everyone is out, or after 90 seconds.
+- With one player the results show jumps, the best run and trips, and the
+  score joins the top five. With more, the results rank everyone, with a
+  picture of each player's face cut from the camera.
+- An open palm does not pause it, since arms go everywhere. Esc does, and so
+  does everyone leaving the camera's view.
+
+![Jump Rope](docs/72-jump-rope.png)
+![Jump Rope with three players](docs/75-jump-rope-group.png)
+
+The grey figures in these pictures stand in for the camera picture of the
+players.
+
+## Hurdles
+
+Everyone in view gets a lane with a runner in it, and jumps on the spot to
+send the runner over each hurdle. The runner's head is the player's own face,
+cut live from the camera picture. As in Jump Rope, the app tracks every body
+it can see, everyone in view during the 3-second count plays, up to four, and
+a jump is read from the shoulders in the same way.
+
+- The lanes run across the screen one under another, the first player's at
+  the top. The runners run by themselves and stay level, so nobody gets
+  ahead: the race is won on points.
+- A round is 20 hurdles, the same in every lane. The first reaches the
+  runners 2.5 seconds in. They come 2.3 seconds apart at first and 1.2 by the
+  end, each gap up to a quarter shorter or longer, and never less than 0.75
+  seconds. A hurdle takes 2.2 seconds to come down the lane at first and 1.5
+  by the end.
+- If you were in the air within 0.15 seconds of a hurdle reaching your
+  runner, the runner clears it. That scores 10 points, and 2 more for each
+  hurdle cleared before it in a row, up to 20.
+- If not, the runner knocks it over and stumbles. It scores nothing, and your
+  run starts again.
+- Clearing all 20 earns 50 more, so a clean run is 420 points.
+- Someone out of view for a second when a hurdle passes is not judged on it.
+- With one player the results show hurdles cleared, the best run and whether
+  the run was clean, and the score joins the top five. With more, the results
+  rank everyone, each with their face.
+- An open palm does not pause it. Esc does, and so does everyone leaving the
+  camera's view.
+
+![Hurdles](docs/78-hurdles.png)
+![Hurdles with three players](docs/81-hurdles-group.png)
+![Hurdles results](docs/82-hurdles-group-results.png)
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
@@ -462,7 +598,8 @@ in Volleyball does the same. In Goalie a save's note climbs with your run of sav
 Whack-a-Mole each hit on the same mole is a little higher than the last, and in
 Pose Match each new pose sounds a chord and getting it a rising run. In Dodge
 each warning beeps twice, bars whoosh, and each dodge in a run is a note
-higher.
+higher. In Open Wide food crunches and something gross gets a low groan, and
+in Jump Rope and Hurdles each jump in a run is a note higher than the last.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -524,6 +661,7 @@ scores = ["blade-rush"]
 hands = true
 motion_grid = false
 body = false
+face = false
 
 [display]
 camera_layer = "dim"
@@ -534,14 +672,21 @@ a little more of each camera frame. The game then gets every body in view in
 `Input::bodies`: 14 joints each (nose, neck, shoulders, elbows, wrists, hips,
 knees and ankles) in screen pixels, mirrored like the camera picture, with an
 id that stays the same while that person stays in view. A game can also ask
-for bodies from its code, with `Game::wants_bodies`. A body game skips the
-framing check, and counts anyone in view as present when deciding whether to
-pause.
+for bodies from its code, with `Game::wants_bodies`.
+
+`face = true` asks for faces in the same way (`Game::wants_faces` from code).
+The game gets every face in view in `Input::faces`: where its middle and its
+mouth are in screen pixels, its radius (half the height of the face), how
+wide the mouth is, and how far open, as the gap between the lips divided by
+the mouth's width: near 0 when shut, 0.3 and up when wide open.
+
+For a game that tracks bodies or faces, anyone in view counts as present when
+the app decides whether to pause.
 
 The app looks for packages in three places, in this order:
 
-1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the eight
-   built-in games;
+1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the
+   eleven built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
 3. any folder given with `--games DIR`.
@@ -613,19 +758,34 @@ it can ask for (shapes, text, sounds). `sdk/src/ui.rs` has the start and
 results screens, saved scores and the two-player displays the built-in games
 share.
 
+A few more pieces the built-in games use:
+
+- A game that two can play asks for it with `Shell::new(..).for_one_or_two()`,
+  which puts the 1 PLAYER and 2 PLAYERS buttons on its start screen. A game
+  with its own start screen uses `ui::PlayerChoice`. Either sets
+  `out.players`, and the app hands the number back in `input.players`.
+- `g.camera_disc((x, y, r), cx, cy, r2)` draws a round piece of the camera
+  picture somewhere else on screen: the piece centred on (`x`, `y`), shown
+  centred on (`cx`, `cy`). It is how a player's face gets beside their score.
+  With no camera picture nothing is drawn, so draw a stand-in first.
+- `arcade_sdk::party` keeps a seat for each of up to four people (bodies or
+  faces), numbered from the left, that outlasts the tracker losing someone
+  for a moment, and draws their pictures, tags and score rows.
+- `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders.
+
 ## Checking it without a camera
 
 ```bash
 cargo run --release -p arcade-check -- runs/check --packages target/games
 ```
 
-This plays scripted rounds of every game with stand-in hands (and, for Pose
-Match, stand-in bodies), with no window,
-camera or sound card: one-player rounds, two-player rounds, the framing check
-and the pause screens. It saves pictures (BMP files) of each screen and a sound
+This plays scripted rounds of every game with stand-in hands (and stand-in
+bodies and faces for the games that use them), with no window,
+camera or sound card: one-player rounds, two-player rounds, rounds for three,
+the choice of one player or two and the pause screens. It saves pictures (BMP files) of each screen and a sound
 recording (WAV file) of each round, which you can listen to. It fails if a
 stand-in hand scores nothing, a round never ends, a round's sound is silent or
-clips, the framing check enrols the wrong players, the quicker of two scripted
+clips, a hand held on 2 PLAYERS does not ask for two players, the quicker of two scripted
 players does not win, or a spike ball ever appears in Blade Rush's Just fruit
 mode.
 
@@ -648,7 +808,9 @@ cargo test --release --workspace
 ```
 
 This runs the unit tests: each game's rules for one and two players, the pause
-and framing rules, telling players from bystanders, the motion grid, the
+rules, which hands belong to which player, seats for up to four people,
+reading a jump from the shoulders, reading a mouth from its lips, the motion
+grid, the
 manifest reader, the library screen, gestures read from hand shapes, the sound
 synthesiser, and the simulated noisy hand.
 
@@ -660,17 +822,17 @@ synthesiser, and the simulated noisy hand.
 | `src/app.rs` | Window, frame loop, keys, switching between screens, hot reload |
 | `src/packages.rs` | Finds game packages, checks their fingerprints, loads them |
 | `src/library.rs` | The screen where you pick a game |
-| `src/framing.rs` | The framing check before a round |
 | `src/pause.rs` | Pausing when players step away; open palm and Esc as "back" |
 | `src/players.rs` | Which hands belong to which player, and which to ignore |
+| `src/faces.rs` | Gives each face in view an id that stays the same, and reads how far open its mouth is |
 | `src/motion.rs` | The motion grid |
 | `src/bodies.rs` | Gives each body in view an id that stays the same from frame to frame |
-| `src/capture.rs` | Camera and Apple Vision hand and body tracking (hands from the M0 spike) |
+| `src/capture.rs` | Camera and Apple Vision hand, body and face tracking (hands from the M0 spike) |
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; reads gestures |
-| `src/render.rs` | Draws the camera picture and a game's shapes on the GPU |
+| `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
-| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, the fruit drawings, the manifest reader and the export line |
-| `games/` | The eight built-in games, one crate each, with their manifests |
+| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump reading, the fruit drawings, the manifest reader and the export line |
+| `games/` | The eleven built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
@@ -698,13 +860,20 @@ been played by a person yet. In particular:
   little wrong could match HANDS ON HIPS for someone just standing there.
   At 35 degrees the letters X and Y, and STAR and LETTER T, also count as
   each other, since each pair differs only in how far apart the feet are.
+- The letters M, C, K and A and Flamingo in Pose Match were added without
+  anyone striking them. C and M ask for bent arms that a flat picture may
+  read badly, K and Flamingo are balances, and A's arms are only 27 degrees
+  from Arms up, so it is told apart by the feet.
 - The difficulty buttons are near the top of the screen, at about a sixth
   of the way down. A small child standing far back may not reach them; the
   D key and the mouse do the same.
-- The framing check's limits for "too near", "too far" and "too dark" are
-  guesses.
-- So is how much movement pops a bubble, and how much smaller a bystander's
-  hand must look to be ignored.
+- How much movement pops a bubble is a guess.
+- With no check before a round, nothing tells a player they are too near,
+  too far or in the dark; the start screens only say whether a hand, a body
+  or a face is in view. Bystanders' hands are no longer told from players'
+  by size: each player just keeps their two nearest.
+- The 1 PLAYER and 2 PLAYERS buttons are in the middle of the start screen
+  and take the usual 0.8-second hold. Nobody has tried choosing with a hand.
 - An open palm held still for a second on a game's start screen goes back to
   the library. The palm-pointer games invite an open hand, so this may go off
   by accident.
@@ -726,6 +895,23 @@ been played by a person yet. In particular:
   The camera sees about 30 pictures a second, a little behind, so a quick
   rock may seem to hit a player who felt they had moved.
 
+- Open Wide has only been played by stand-in faces. In one 8-second run of
+  the real app a face was found in 237 of 238 camera frames and its shut
+  mouth read 0.03, with no frames dropped. That is all that is known: an
+  open mouth has not been tried, nor how steady the reading is, what it
+  makes of a beard, a smile or a face turned aside, or whether 0.18 is the
+  right mark for "open". So is how well faces are followed with four people in view, and
+  whether the cut-out is framed well on a real face. Press `` ` `` in the
+  game to see the number of faces and the widest mouth reading.
+- Jump Rope and Hurdles have only been played by stand-in bodies. Nobody has
+  jumped in front of them. How far the shoulders must rise, the 0.15 seconds
+  of grace, the rope's speeds and the hurdles' spacing are set by reasoning.
+  The "usual height" a jump is measured from is where the shoulders have
+  mostly been for 2.5 seconds, which may creep up for someone jumping
+  without a pause. A nod, a shrug or a step towards the camera may read as a
+  jump. The camera's delay is allowed for from the measured figure, up to
+  0.2 seconds, and may still make a well-timed jump feel late.
+
 ## Where it differs from the design document
 
 - The motion grid is worked out on the CPU from the camera picture, not in a
@@ -740,7 +926,13 @@ been played by a person yet. In particular:
 - A game's code decides how bright the camera picture is behind it from moment
   to moment. Of the manifest's `camera_layer` values only `"off"` changes
   anything. `hands` is read and not used: every game gets hand tracking.
-- At most two players are enrolled.
+- There is no framing check. Picking a game opens its start screen, the
+  hand games offer one player or two there, and no lanes or hand sizes are
+  recorded, so a bystander's hands are not told from a player's by size.
+- The hand games take at most two players. The body and face games take up
+  to four, who are not enrolled: everyone in view plays.
+- Faces are tracked as well as hands and bodies, which the design document
+  does not ask for.
 - When a game is hot-reloaded, the old build stays in memory until the app
   quits.
 - A crash inside a game ends the app.

@@ -136,7 +136,7 @@ impl WhackAMole {
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
             level: Level::Normal,
-            shell: Shell::new("whack-a-mole", saved),
+            shell: Shell::new("whack-a-mole", saved).for_one_or_two(),
             rng: Rng::new(seed),
             moles: Vec::new(),
             popups: Popups::default(),

@@ -115,7 +115,7 @@ impl Goalie {
     pub fn new(saved: bool, seed: u64) -> Self {
         Self {
             level: Level::Normal,
-            shell: Shell::new("goalie", saved),
+            shell: Shell::new("goalie", saved).for_one_or_two(),
             rng: Rng::new(seed),
             shots: Vec::new(),
             popups: Popups::default(),

@@ -598,7 +598,7 @@ impl Game for Dodge {
                     let standings: Vec<Standing> = self
                         .players
                         .iter()
-                        .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p) })
+                        .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p), portrait: None })
                         .collect();
                     self.shell.draw_standings(g, input, "DODGE   ROUND OVER", &standings);
                     return;

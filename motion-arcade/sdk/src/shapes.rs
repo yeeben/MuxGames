@@ -34,11 +34,14 @@ pub struct Shapes {
     pub h: f32,
     clip_a: [f32; 3],
     clip_b: [f32; 3],
+    /// Where each piece of the camera picture starts in `verts`. Each is six
+    /// vertices, which the host draws from the camera picture, not as a shape.
+    patches: Vec<usize>,
 }
 
 impl Shapes {
     pub fn new(w: f32, h: f32) -> Self {
-        Self { verts: Vec::with_capacity(16384), w, h, clip_a: NO_CLIP, clip_b: NO_CLIP }
+        Self { verts: Vec::with_capacity(16384), w, h, clip_a: NO_CLIP, clip_b: NO_CLIP, patches: Vec::new() }
     }
 
     /// For the host: how many vertices have been drawn.
@@ -55,8 +58,47 @@ impl Shapes {
     /// For the host: adds another list's shapes after this one's, stopping
     /// at `most` vertices in all.
     pub fn append(&mut self, other: &Shapes, most: usize) {
-        let room = most.saturating_sub(self.verts.len());
-        self.verts.extend_from_slice(&other.verts[..other.verts.len().min(room)]);
+        let (start, room) = (self.verts.len(), most.saturating_sub(self.verts.len()));
+        let taken = other.verts.len().min(room);
+        self.verts.extend_from_slice(&other.verts[..taken]);
+        self.patches.extend(other.patches.iter().filter(|&&at| at + 6 <= taken).map(|&at| start + at));
+    }
+
+    /// A round piece of the camera picture, drawn somewhere else: a player's
+    /// face beside their score, say. `from` is the piece as it lies on the
+    /// full-screen camera picture: its centre and radius in screen pixels.
+    /// It is drawn centred on (`cx`, `cy`) with radius `r`, mirrored as the
+    /// camera picture is. Nothing is drawn when there is no camera picture,
+    /// so draw something under it for then.
+    pub fn camera_disc(&mut self, from: (f32, f32, f32), cx: f32, cy: f32, r: f32) {
+        let (fx, fy, fr) = from;
+        self.patches.push(self.verts.len());
+        for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            self.verts.push(Vertex {
+                pos: self.ndc(cx + dx * r, cy + dy * r),
+                // Screen pixels for now; the host turns them into places in
+                // the camera picture with `place_patches`.
+                uv: [fx + dx * fr, fy + dy * fr],
+                color: [1.0; 4],
+                clip_a: [cx, cy, r],
+                clip_b: NO_CLIP,
+            });
+        }
+    }
+
+    /// For the host: where each piece of camera picture starts, in vertices.
+    pub fn patches(&self) -> &[usize] {
+        &self.patches
+    }
+
+    /// For the host: tells every piece of camera picture where the camera
+    /// picture lies on screen, which is the rectangle given to `camera_quad`.
+    pub fn place_patches(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        for &at in &self.patches {
+            for vertex in &mut self.verts[at..at + 6] {
+                vertex.uv = [1.0 - (vertex.uv[0] - x) / w.max(1.0), (vertex.uv[1] - y) / h.max(1.0)];
+            }
+        }
     }
 
     /// For the host: the rectangle the camera picture is drawn on, mirrored

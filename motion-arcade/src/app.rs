@@ -1,7 +1,6 @@
 //! The app itself: the window, the frame loop and the keyboard. Each frame it
 //! reads the freshest hand tracking, runs the screen that is showing (the
-//! library, the framing check, or a game from a package) and draws it over
-//! the camera picture.
+//! library, or a game from a package) and draws it over the camera picture.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -20,10 +19,10 @@ use arcade_sdk::{Game, Input, Level, Motion, Out, Pointer, Shapes, rgb};
 use crate::audio::Audio;
 use crate::capture::{self, Camera, Shared};
 use crate::clock::host_now;
-use crate::framing::{Framing, Outcome};
 use crate::library::{Entry, Library};
 use crate::motion::MotionGrid;
 use crate::bodies::Bodies;
+use crate::faces::Faces;
 use crate::packages::{self, Package, Packages, State};
 use crate::pause::{Pauser, Step};
 use crate::players::Players;
@@ -33,8 +32,8 @@ use crate::tracker::Tracker;
 const USAGE: &str = "\
 motion-arcade [options]
   --windowed        run in a window (fullscreen is the default)
-  --game ID         start straight in a game, skipping the framing check.
-                    ID is the id in the game's manifest, such as blade-rush
+  --game ID         start straight in a game. ID is the id in the game's
+                    manifest, such as blade-rush
   --games DIR       also look for game packages in DIR (can be repeated)
   --list            say which game packages were found, then quit
   --no-sound        run silently
@@ -51,7 +50,8 @@ Keys
                     (1 and 2 pick a mode in Bubble Pop and Blade Rush)
   Left and Right    turn the library's pages
   D                 in the library, the next difficulty: kids, normal, advanced
-  Return or Space   press the main button on screen; skip the framing check
+  Return or Space   press the main button on screen
+  T                 on a game's start screen: one player or two
   M                 sound on or off
   P                 swap what the pointer follows: palm or index fingertip
   - and =           less or more smoothing of hand movement
@@ -147,13 +147,12 @@ struct App {
     /// it asked for no camera picture behind it.
     manifest_motion: bool,
     manifest_no_camera: bool,
-    /// From the running game's manifest: it tracks whole bodies.
+    /// From the running game's manifest: it tracks whole bodies, and faces.
     manifest_body: bool,
+    manifest_face: bool,
     bodies: Bodies,
-    /// The framing check for the game about to start, with its package's
-    /// id, when that is showing.
-    framing: Option<(Framing, String)>,
-    /// Who is playing, from the last framing check.
+    faces: Faces,
+    /// Who is playing: one player, or two once a game's start screen asks.
     players: Players,
     pauser: Pauser,
     motion: MotionGrid,
@@ -190,6 +189,7 @@ impl App {
             self.manifest_motion = manifest.is_some_and(|m| m.motion_grid);
             self.manifest_no_camera = manifest.is_some_and(|m| m.camera_layer == "off");
             self.manifest_body = manifest.is_some_and(|m| m.body);
+            self.manifest_face = manifest.is_some_and(|m| m.face);
             self.playing = Some((id.to_string(), package.generation));
             self.game = Some(game);
             self.pauser.reset();
@@ -237,13 +237,14 @@ impl App {
         let (cam_w, cam_h, cam_fps) = (self.camera.info.width, self.camera.info.height, self.camera.info.fps);
         let cam_rect = CamRect::fill(w, h, cam_w as f32 / cam_h.max(1) as f32);
 
-        // The camera picture is needed for the camera layer, for the framing
-        // check's lighting test and for a game that asked for the motion grid.
-        // A game asks for the motion grid in its manifest or in its code.
+        // The camera picture is needed for the camera layer and for a game
+        // that asked for the motion grid, in its manifest or in its code.
         let wants_motion = self.game.as_ref().is_some_and(|game| game.wants_motion() || self.manifest_motion);
-        let wants_pixels = self.show_camera || wants_motion || self.framing.is_some();
+        let wants_pixels = self.show_camera || wants_motion;
         let wants_bodies = self.game.as_ref().is_some_and(|game| game.wants_bodies() || self.manifest_body);
+        let wants_faces = self.game.as_ref().is_some_and(|game| game.wants_faces() || self.manifest_face);
         self.shared.want_bodies.store(wants_bodies, Ordering::Relaxed);
+        self.shared.want_faces.store(wants_faces, Ordering::Relaxed);
         self.shared.want_pixels.store(wants_pixels, Ordering::Relaxed);
         let pixels = self.shared.frame.lock().unwrap().take();
         if let Some(pixels) = pixels {
@@ -268,9 +269,15 @@ impl App {
             if wants_bodies {
                 self.bodies.ingest(snapshot, now, h, |x, y| cam_rect.to_screen(x, y));
             }
+            if wants_faces {
+                self.faces.ingest(snapshot, now, h, |x, y| cam_rect.to_screen(x, y));
+            }
         }
         if !wants_bodies {
             self.bodies.reset();
+        }
+        if !wants_faces {
+            self.faces.reset();
         }
 
         // This frame reaches the screen about two refreshes from now.
@@ -282,12 +289,12 @@ impl App {
             self.frame_times.pop_front();
         }
 
-        // A game sees only its players' hands. The library and the framing
-        // check see every hand in view.
+        // A game sees only its players' hands. The library sees every hand
+        // in view.
         let mut cursors = self.tracker.cursors(t_display, dt, h);
         let mut hands = self.tracker.poses(h);
         let in_game = self.game.is_some();
-        let ignored = if in_game { self.players.assign(&mut cursors, &mut hands, w, h) } else { Vec::new() };
+        let ignored = if in_game { self.players.assign(&mut cursors, &mut hands, w) } else { Vec::new() };
         let input = Input {
             now,
             dt,
@@ -302,6 +309,7 @@ impl App {
             level: self.library.level(),
             motion: if wants_motion { self.motion.snapshot(w, h) } else { Motion::default() },
             bodies: if wants_bodies { self.bodies.current() } else { Vec::new() },
+            faces: if wants_faces { self.faces.current() } else { Vec::new() },
         };
         let back = std::mem::take(&mut self.back);
         let mut out = Out::default();
@@ -315,40 +323,20 @@ impl App {
             game.render(&mut shapes, &input);
             self.pauser.render(&mut shapes, &input);
             game.camera_brightness()
-        } else if let Some((framing, id)) = self.framing.as_mut() {
-            // No lighting verdict until a camera picture has come.
-            let light = (self.motion.brightness > 0.0).then_some(self.motion.brightness);
-            let (outcome, id) = (framing.update(&input, light, back, w, h, &mut out), id.clone());
-            framing.render(&mut shapes, &input);
-            match outcome {
-                Outcome::Stay => {}
-                Outcome::Back => self.framing = None,
-                Outcome::Start(players) => {
-                    self.players = players;
-                    self.framing = None;
-                    self.start(&id);
-                }
-            }
-            // Bright, so you can see where you are standing.
-            0.7
         } else {
             let picked = self.library.update(&input, w, h, &mut out).and_then(|index| self.packages.list.get(index));
-            if let Some(manifest) = picked.and_then(|package| package.manifest.as_ref()) {
-                if manifest.body {
-                    // Everyone in view plays a body game, so there is nobody
-                    // to enrol: it starts straight away.
-                    self.players = Players::solo();
-                    let id = manifest.id.clone();
-                    self.start(&id);
-                } else {
-                    // The host enrols at most two players.
-                    let framing = Framing::new(&manifest.name.to_uppercase(), manifest.players.1.min(2));
-                    self.framing = Some((framing, manifest.id.clone()));
-                }
+            if let Some(id) = picked.and_then(|package| package.manifest.as_ref()).map(|manifest| manifest.id.clone()) {
+                // A game starts the moment it is picked, for one player. Its
+                // own start screen offers two, if two can play it.
+                self.players = Players::solo();
+                self.start(&id);
             }
             self.library.render(&mut shapes, &input, if self.audio.is_on() { "ON" } else { "OFF" });
             0.12
         };
+        if let Some(count) = out.players.filter(|_| self.game.is_some()) {
+            self.players = Players { count: count.clamp(1, 2) };
+        }
         if out.leave {
             self.game = None;
             self.playing = None;
@@ -393,26 +381,32 @@ impl App {
                     self.refresh_hz
                 ),
                 format!("CAMERA {cam_w}X{cam_h}  {cam_fps:.0} FPS"),
+                match input.faces.iter().map(|face| face.open).reduce(f32::max) {
+                    Some(open) => format!("FACES {}   WIDEST MOUTH OPEN {:.2}", input.faces.len(), open),
+                    None => format!("BODIES {}", input.bodies.len()),
+                },
                 format!("SOUND  {}", self.audio.status.to_uppercase()),
             ];
             let y0 = h / 2.0 - 60.0 * u;
-            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 214.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
+            shapes.rrect(36.0 * u, y0 - 14.0 * u, 560.0 * u, 238.0 * u, 12.0 * u, rgb(0x0E1116, 0.85));
             for (i, line) in lines.iter().enumerate() {
                 shapes.text(52.0 * u, y0 + i as f32 * 24.0 * u, 2.0 * u, line, rgb(0xF5F7FA, 1.0));
             }
         }
 
         let no_camera = self.game.is_some() && self.manifest_no_camera;
-        let camera_layer = (self.show_camera && !no_camera).then_some((cam_rect, brightness));
-        self.renderer.as_mut().unwrap().draw(frame, camera_layer, &shapes);
+        // The camera picture as it lies on screen, for a game that draws
+        // pieces of it, and how bright to draw the whole of it behind the game.
+        let camera = self.show_camera.then_some((cam_rect, (!no_camera).then_some(brightness)));
+        self.renderer.as_mut().unwrap().draw(frame, camera, &shapes);
     }
 
     fn key(&mut self, key: &Key, event_loop: &ActiveEventLoop) {
         match key {
             Key::Named(NamedKey::Escape) => {
-                // Back one step: pause a round, leave a game or the framing
-                // check; out of the library to the desktop.
-                if self.game.is_some() || self.framing.is_some() {
+                // Back one step: pause a round, leave a game; out of the
+                // library to the desktop.
+                if self.game.is_some() {
                     self.back = true;
                 } else {
                     event_loop.exit();
@@ -600,9 +594,10 @@ pub fn run() {
         playing: None,
         manifest_motion: false,
         manifest_body: false,
+        manifest_face: false,
         bodies: Bodies::new(),
+        faces: Faces::new(),
         manifest_no_camera: false,
-        framing: None,
         players: Players::solo(),
         pauser: Pauser::new(),
         motion: MotionGrid::default(),
@@ -639,6 +634,13 @@ pub fn run() {
     if app.bodies.frames > 0 {
         let b = &app.bodies;
         println!("Bodies: seen in {} of {} camera frames, at most {} at once.", b.frames_with_bodies, b.frames, b.most);
+    }
+    if app.faces.frames > 0 {
+        let f = &app.faces;
+        println!(
+            "Faces: seen in {} of {} camera frames, at most {} at once. A mouth was open in {} of them; the widest reading was {:.2}.",
+            f.frames_with_faces, f.frames, f.most, f.frames_with_open_mouths, f.widest
+        );
     }
     let dropped = app.shared.frames_dropped.load(Ordering::Relaxed);
     let delivered = app.shared.frames_delivered.load(Ordering::Relaxed);
