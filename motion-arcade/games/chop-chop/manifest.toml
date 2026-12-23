@@ -1,0 +1,14 @@
+id = "chop-chop"
+name = "Chop Chop"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Chop carrots as fast as you can"
+players = { min = 1, max = 2 }
+scores = ["chop-chop"]
+
+[tracking]
+hands = true
+motion_grid = false
+
+[display]
+camera_layer = "dim"

@@ -25,7 +25,7 @@ use crate::bodies::Bodies;
 use crate::faces::Faces;
 use crate::packages::{self, Package, Packages, State};
 use crate::pause::{Pauser, Step};
-use crate::players::Players;
+use crate::players::{Headcount, Players};
 use crate::render::{CamRect, Renderer};
 use crate::tracker::Tracker;
 
@@ -51,7 +51,8 @@ Keys
   Left and Right    turn the library's pages
   D                 in the library, the next difficulty: kids, normal, advanced
   Return or Space   press the main button on screen
-  T                 on a game's start screen: one player or two
+  T                 on a start screen: swap one player and two (the app counts
+                    the faces in view by itself)
   M                 sound on or off
   P                 swap what the pointer follows: palm or index fingertip
   - and =           less or more smoothing of hand movement
@@ -154,6 +155,9 @@ struct App {
     faces: Faces,
     /// Who is playing: one player, or two once a game's start screen asks.
     players: Players,
+    /// Whether two can play the game that is open, and the count of them.
+    two_can_play: bool,
+    headcount: Headcount,
     pauser: Pauser,
     motion: MotionGrid,
     /// Esc was pressed this frame.
@@ -190,6 +194,8 @@ impl App {
             self.manifest_no_camera = manifest.is_some_and(|m| m.camera_layer == "off");
             self.manifest_body = manifest.is_some_and(|m| m.body);
             self.manifest_face = manifest.is_some_and(|m| m.face);
+            self.two_can_play = manifest.is_some_and(|m| m.players.1 == 2);
+            self.headcount = Headcount::new();
             self.playing = Some((id.to_string(), package.generation));
             self.game = Some(game);
             self.pauser.reset();
@@ -242,7 +248,11 @@ impl App {
         let wants_motion = self.game.as_ref().is_some_and(|game| game.wants_motion() || self.manifest_motion);
         let wants_pixels = self.show_camera || wants_motion;
         let wants_bodies = self.game.as_ref().is_some_and(|game| game.wants_bodies() || self.manifest_body);
-        let wants_faces = self.game.as_ref().is_some_and(|game| game.wants_faces() || self.manifest_face);
+        let game_wants_faces = self.game.as_ref().is_some_and(|game| game.wants_faces() || self.manifest_face);
+        // On the start and results screens of a game that two can play, the
+        // faces in view say how many are playing.
+        let counting = self.two_can_play && self.game.as_ref().is_some_and(|game| !game.in_play());
+        let wants_faces = game_wants_faces || counting;
         self.shared.want_bodies.store(wants_bodies, Ordering::Relaxed);
         self.shared.want_faces.store(wants_faces, Ordering::Relaxed);
         self.shared.want_pixels.store(wants_pixels, Ordering::Relaxed);
@@ -294,6 +304,12 @@ impl App {
         let mut cursors = self.tracker.cursors(t_display, dt, h);
         let mut hands = self.tracker.poses(h);
         let in_game = self.game.is_some();
+        if counting {
+            if self.typed == Some('t') {
+                self.headcount.swap();
+            }
+            self.players = Players { count: self.headcount.update(self.faces.current().len(), dt) };
+        }
         let ignored = if in_game { self.players.assign(&mut cursors, &mut hands, w) } else { Vec::new() };
         let input = Input {
             now,
@@ -309,7 +325,7 @@ impl App {
             level: self.library.level(),
             motion: if wants_motion { self.motion.snapshot(w, h) } else { Motion::default() },
             bodies: if wants_bodies { self.bodies.current() } else { Vec::new() },
-            faces: if wants_faces { self.faces.current() } else { Vec::new() },
+            faces: if game_wants_faces { self.faces.current() } else { Vec::new() },
         };
         let back = std::mem::take(&mut self.back);
         let mut out = Out::default();
@@ -326,17 +342,14 @@ impl App {
         } else {
             let picked = self.library.update(&input, w, h, &mut out).and_then(|index| self.packages.list.get(index));
             if let Some(id) = picked.and_then(|package| package.manifest.as_ref()).map(|manifest| manifest.id.clone()) {
-                // A game starts the moment it is picked, for one player. Its
-                // own start screen offers two, if two can play it.
+                // A game starts the moment it is picked. If two can play
+                // it, the faces in view at its start screen say whether two do.
                 self.players = Players::solo();
                 self.start(&id);
             }
             self.library.render(&mut shapes, &input, if self.audio.is_on() { "ON" } else { "OFF" });
             0.12
         };
-        if let Some(count) = out.players.filter(|_| self.game.is_some()) {
-            self.players = Players { count: count.clamp(1, 2) };
-        }
         if out.leave {
             self.game = None;
             self.playing = None;
@@ -599,6 +612,8 @@ pub fn run() {
         faces: Faces::new(),
         manifest_no_camera: false,
         players: Players::solo(),
+        two_can_play: false,
+        headcount: Headcount::new(),
         pauser: Pauser::new(),
         motion: MotionGrid::default(),
         back: false,

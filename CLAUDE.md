@@ -94,12 +94,15 @@ round (in `check/src/main.rs`).
   closes by itself.
 - A healthy run ends with a line such as `Camera frames: 181 tracked, 0
   dropped.` About 30 frames are tracked each second.
-- Pose Match, Dodge, Jump Rope and Hurdles track whole bodies as well as
-  hands. A run of any of them also prints a line such as `Bodies: seen in
+- Pose Match, Dodge, Jump Rope, Hurdles and Balloon Pump track whole bodies
+  as well as hands. A run of any of them also prints a line such as `Bodies: seen in
   2757 of 2759 camera frames, at most 2 at once.`
 - Open Wide tracks faces. A run of it also prints a line such as `Faces: seen
   in 240 of 241 camera frames, at most 1 at once. A mouth was open in 35 of
   them; the widest reading was 0.41.`
+- The seven hand games count the faces in view on their start and results
+  screens, to choose between one player and two. A run of one of them prints
+  a `Faces:` line too.
 - With nobody in front of the camera the games still start and run, which is
   enough to show that the app, the packages and the renderer work.
 - It does not start on a machine without a built-in camera. It prints
@@ -120,6 +123,7 @@ round (in `check/src/main.rs`).
 | What you see | What it means |
 | --- | --- |
 | `Camera frames: 0 tracked` | The camera delivered nothing. Usually camera access has not been allowed, or another app has the camera. It has also happened once or twice on the first run after a rebuild for no known reason: run it again |
+| `Camera: Nobody answered the camera access prompt within 2 minutes.` | macOS asked whether the app may use the camera, which it can do again after a rebuild, and nobody answered. A person has to; then run it again |
 | `Camera: Camera access is denied for this app.` | A person has to allow it in System Settings > Privacy & Security > Camera |
 | A game's card says it needs rebuilding | Its package was built against a different version of `sdk/`. `./run.sh` repacks the built-in games; for another game run `target/release/arcade install GAME` |
 | `The app did not shut down normally.` | It crashed. Look for `motion-arcade` in `~/Library/Logs/DiagnosticReports` |
@@ -151,7 +155,8 @@ Things that are easy to get wrong:
 - **Scores are files** in `~/Library/Application Support/MotionArcade/`. Tests
   and `arcade-check` never write there.
 - **There are three difficulty levels** (Kids, Normal, Advanced), chosen in
-  the library and handed to every game as `input.level`. A game keeps every
+  the library and handed to every game as `input.level`. The library opens
+  on Kids unless another level was saved. A game keeps every
   number that differs between them in its `tuning` function, where Normal
   uses the game's constants. After changing one, update the table under
   "Difficulty" in the README. `arcade-check` plays Normal, then every

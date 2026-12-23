@@ -164,7 +164,6 @@ pub struct BubblePop {
     modes: DwellButton,
     library: DwellButton,
     /// One player or two, chosen on the start screen.
-    choice: ui::PlayerChoice,
     w: f32,
     h: f32,
 
@@ -206,7 +205,6 @@ impl BubblePop {
             again: DwellButton::new(),
             modes: DwellButton::new(),
             library: DwellButton::new(),
-            choice: ui::PlayerChoice::new(),
             w: 1440.0,
             h: 900.0,
             score: 0,
@@ -592,7 +590,7 @@ impl BubblePop {
         g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, "60 SECONDS   QUICK POPS BUILD A CHAIN   SMALL BUBBLES SCORE MORE", rgb(MUTED, 1.0));
 
         ui::level_line(g, 492.0 * u, input.level);
-        self.choice.draw(g, input);
+        ui::players_line(g, 556.0 * u, input);
         if input.players == 2 {
             self.zen.draw(g, "START", 0x3DD9FF, INK);
             g.text_centered(w / 2.0, self.zen.y + self.zen.h + 16.0 * u, 2.5 * u, "PLAYER 1 POPS BLUE ON THE LEFT   PLAYER 2 POPS PINK ON THE RIGHT", rgb(MUTED, 1.0));
@@ -693,7 +691,6 @@ impl Game for BubblePop {
                 self.zen.place(left + (300.0 + ui::BUTTON_GAP) * u, 660.0 * u, 380.0 * u, 130.0 * u);
                 self.color.place(left + (680.0 + ui::BUTTON_GAP * 2.0) * u, 660.0 * u, 380.0 * u, 130.0 * u);
                 self.drift(input.dt);
-                self.choice.update(input, w / 2.0, 534.0 * u, h, out);
                 if input.players == 2 {
                     ui::place_back_and_main(&mut self.library, &mut self.zen, w / 2.0, 660.0 * u, 380.0 * u, 130.0 * u, h);
                     if self.zen.update(input) || input.confirm {

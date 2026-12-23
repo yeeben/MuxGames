@@ -20,3 +20,5 @@ dodge = { path = "../games/dodge" }
 open-wide = { path = "../games/open-wide" }
 jump-rope = { path = "../games/jump-rope" }
 hurdles = { path = "../games/hurdles" }
+chop-chop = { path = "../games/chop-chop" }
+balloon-pump = { path = "../games/balloon-pump" }

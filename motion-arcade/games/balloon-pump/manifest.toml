@@ -1,0 +1,16 @@
+id = "balloon-pump"
+name = "Balloon Pump"
+version = "1.0.0"
+sdk = "0.1.0"
+tagline = "Run on the spot to pump up your balloon"
+players = { min = 1, max = 4 }
+scores = ["balloon-pump"]
+
+[tracking]
+hands = true
+motion_grid = false
+body = true
+face = false
+
+[display]
+camera_layer = "full"

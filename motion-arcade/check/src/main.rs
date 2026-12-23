@@ -13,6 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
+use arcade_sdk::steps::runner;
 use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Level, Out, Shapes, distance_to_stretch, rgb};
 use blade_rush::BladeRush;
 use bubble_pop::{BubblePop, Mode};
@@ -23,6 +24,8 @@ use whack_a_mole::WhackAMole;
 use pose_match::{AT_REST, PoseMatch, body_in_pose};
 use dodge::{Dodge, Kind, Obstacle, standing_body};
 use hurdles::Hurdles;
+use balloon_pump::BalloonPump;
+use chop_chop::{ChopChop, Chopper};
 use jump_rope::{Hopper, JumpRope};
 use open_wide::{Muncher, OpenWide};
 use motion_arcade::app::entries;
@@ -30,6 +33,7 @@ use motion_arcade::audio::{Mixer, write_wav};
 use motion_arcade::library::{Entry, Library};
 use motion_arcade::packages::{Packages, State};
 use motion_arcade::pause::{Pauser, Step};
+use motion_arcade::players::Headcount;
 use motion_arcade::render::Renderer;
 
 const WIDTH: u32 = 1440;
@@ -364,7 +368,7 @@ fn built_in_entries() -> Vec<Entry> {
         title: title.into(),
         tagline: tagline.into(),
         scores: Vec::new(),
-        players: (1, if ["Pose Match", "Dodge", "Open Wide", "Jump Rope", "Hurdles"].contains(&title) { 4 } else { 2 }),
+        players: (1, if ["Pose Match", "Dodge", "Open Wide", "Jump Rope", "Hurdles", "Balloon Pump"].contains(&title) { 4 } else { 2 }),
         cover: Some(Box::new(cover)),
         problem: None,
     };
@@ -380,6 +384,8 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Open Wide", "Catch falling food in your mouth", open_wide::cover),
         entry("Jump Rope", "Jump every time the rope comes round", jump_rope::cover),
         entry("Hurdles", "Jump the hurdles in your lane", hurdles::cover),
+        entry("Chop Chop", "Chop carrots as fast as you can", chop_chop::cover),
+        entry("Balloon Pump", "Run on the spot to pump up your balloon", balloon_pump::cover),
     ]
 }
 
@@ -411,9 +417,9 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
         return Err(format!("Resting a fingertip on the second card, Bubble Pop, chose {chosen:?}."));
     }
 
-    // Seven games make two pages. Rest a fingertip on NEXT, then pick the
-    // first card on the second page by its key.
-    let (x, y) = library.next_button().ok_or("The library has only one page for seven games.")?;
+    // Six games fit on a page. Rest a fingertip on NEXT, then pick the first
+    // card on the second page by its key.
+    let (x, y) = library.next_button().ok_or("The library has only one page for thirteen games.")?;
     // The hand starts over the middle of the screen and moves onto NEXT.
     let away = Cursor { player: 0, id: 1, x: w / 2.0, y: h / 2.0 };
     let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y };
@@ -446,37 +452,40 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
         return Err(format!("Key 1 on the second page chose {chosen:?}, not the seventh game."));
     }
 
-    // The difficulty: a hand held on KIDS chooses it, and the cards then show
-    // the best scores at that level.
+    // The difficulty: the library opens on Kids. A hand held on NORMAL chooses
+    // that, and the cards then show the best scores at that level.
     let mut library = Library::new(built_in_entries(), false);
     library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
-    let (x, y) = library.level_button(Level::Kids);
+    if library.level() != Level::Kids {
+        return Err(format!("With no level saved the library opened on {:?}, not Kids.", library.level()));
+    }
+    let (x, y) = library.level_button(Level::Normal);
     let cursor = Cursor { player: 0, id: 1, x: x + 60.0, y: y + 6.0 };
     let (mut now, mut held) = (0.0f64, 0.0f32);
     let mut input = frame(now, vec![cursor], Vec::new());
-    while library.level() != Level::Kids && held < 4.0 {
+    while library.level() != Level::Normal && held < 4.0 {
         now += DT as f64;
         held += DT;
         input = frame(now, vec![cursor], Vec::new());
         if library.update(&input, w, h, &mut Out::default()).is_some() {
-            return Err("A hand held on KIDS chose a game.".into());
+            return Err("A hand held on NORMAL chose a game.".into());
         }
     }
-    if library.level() != Level::Kids {
-        return Err("A hand held on KIDS for 4 seconds did not choose it.".into());
+    if library.level() != Level::Normal {
+        return Err("A hand held on NORMAL for 4 seconds did not choose it.".into());
     }
-    println!("  a hand held on KIDS chose it after {held:.1} s");
-    rec.shoot("61-library-kids", 0x15181D, |g| library.render(g, &input, "ON"))?;
+    println!("  the library opened on KIDS, and a hand held on NORMAL chose it after {held:.1} s");
+    rec.shoot("61-library-normal", 0x15181D, |g| library.render(g, &input, "ON"))?;
     // The D key goes on to the next level, and a click picks one outright.
     let mut key = frame(now + DT as f64, Vec::new(), Vec::new());
     key.typed = Some('d');
     library.update(&key, w, h, &mut Out::default());
     let mut click = frame(now + 2.0 * DT as f64, Vec::new(), Vec::new());
-    click.click = Some(library.level_button(Level::Advanced));
+    click.click = Some(library.level_button(Level::Kids));
     let after_key = library.level();
     library.update(&click, w, h, &mut Out::default());
-    if (after_key, library.level()) != (Level::Normal, Level::Advanced) {
-        return Err(format!("The D key then a click on ADVANCED gave {after_key:?} then {:?}.", library.level()));
+    if (after_key, library.level()) != (Level::Advanced, Level::Kids) {
+        return Err(format!("The D key then a click on KIDS gave {after_key:?} then {:?}.", library.level()));
     }
 
     // The mouse: a click on NEXT turns the page at once, and a click on a
@@ -915,6 +924,92 @@ fn hurdles(rec: &mut Recorder) -> Result<(), String> {
     Ok(())
 }
 
+/// Chop Chop: two hands chopping, one three times a second and the other a
+/// little over twice.
+fn chop_chop(rec: &mut Recorder) -> Result<(), String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let mut game = ChopChop::new(false, 20270105);
+    let choppers = [Chopper::new(w * 0.4, 3.0, 0.2), Chopper::new(w * 0.6, 2.2, 0.2)];
+    shell_round(rec, 83, "chop-chop", &mut game, 120, |game, _| (0..2).map(|i| choppers[i].hand(i as u32 + 1, 0, game.clock(), h)).collect())
+}
+
+/// Plays one round of Balloon Pump with stand-in people, each running on the
+/// spot at their own steps a second, and saves three pictures named from
+/// `names`: the start screen, the race with the leader's balloon most of the
+/// way full, and the results.
+fn balloon_pump_round(rec: &mut Recorder, people: &[(f32, f32)], names: [&str; 3]) -> Result<BalloonPump, String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let backdrop = 0x2A313C;
+    let mut game = BalloonPump::new(false, 1);
+    let bodies = |game: &BalloonPump| people.iter().enumerate().map(|(i, &(x, rate))| runner(i as u32 + 1, x, h * 0.36, 140.0, game.clock(), rate)).collect::<Vec<Body>>();
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.bodies = bodies(&game);
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[0], backdrop, |g| {
+        input.bodies.iter().for_each(|body| draw_body(g, body));
+        game.render(g, &input)
+    })?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+
+    let needed = balloon_pump::tuning(level()).pumps;
+    let (mut now, mut shot) = (0.0f64, false);
+    while game.in_play() {
+        now += DT as f64;
+        if now > 150.0 {
+            return Err("Balloon Pump: the race never ended.".into());
+        }
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.bodies = bodies(&game);
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+        let most = game.standings().iter().map(|s| s.0).max().unwrap_or(0);
+        if most * 10 >= needed * 7 && !shot {
+            shot = true;
+            rec.shoot(names[1], backdrop, |g| {
+                input.bodies.iter().for_each(|body| draw_body(g, body));
+                game.render(g, &input)
+            })?;
+        }
+    }
+    if !shot {
+        return Err("Balloon Pump: the race was over before anyone's balloon was most of the way full.".into());
+    }
+    let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    rec.shoot(names[2], 0x1B222C, |g| game.render(g, &input))?;
+    Ok(game)
+}
+
+/// Balloon Pump: one person running on the spot at three steps a second,
+/// then three people at different paces, the quickest on the left.
+fn balloon_pump(rec: &mut Recorder) -> Result<(), String> {
+    println!("balloon-pump");
+    let w = WIDTH as f32;
+    let needed = balloon_pump::tuning(level()).pumps;
+    let game = balloon_pump_round(rec, &[(w * 0.5, 3.0)], ["89-balloon-pump-start", "90-balloon-pump", "91-balloon-pump-results"])?;
+    let (pumps, full_at) = game.standings().first().copied().ok_or("Balloon Pump: the stand-in never became a player.")?;
+    println!("  race over after {:.0} s: {pumps} of {needed} steps, a score of {} steps a minute", game.clock(), game.score());
+    let Some(full_at) = full_at else { return Err(format!("Balloon Pump: three steps a second filled only {pumps} of {needed}.")) };
+    if strict() && ((full_at - needed as f32 / 3.0).abs() > 1.5 || game.score().abs_diff(180) > 12) {
+        return Err(format!("Balloon Pump: three steps a second filled the balloon in {full_at:.1} s for a score of {}.", game.score()));
+    }
+    rec.save_sound("balloon-pump")?;
+
+    println!("balloon-pump, three people");
+    let game = balloon_pump_round(rec, &[(w * 0.22, 3.2), (w * 0.5, 2.0), (w * 0.78, 2.6)], ["92-balloon-pump-group-start", "93-balloon-pump-group", "94-balloon-pump-group-results"])?;
+    let s = game.standings();
+    let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} steps{}", i + 1, p.0, if p.1.is_some() { " (full)" } else { "" })).collect();
+    println!("  race over after {:.0} s: {}", game.clock(), line.join(", "));
+    if s.len() != 3 || s[0].1.is_none() || s[1].1.is_some() || s[2].1.is_some() || !(s[2].0 > s[1].0 && s[1].0 > 0) {
+        return Err(format!("Balloon Pump: the quickest runner should fill their balloon first and the slowest have the least; got {s:?}."));
+    }
+    Ok(())
+}
+
 /// One stand-in person for Pose Match: where they stand, and how long into
 /// each pose they take to copy it (`None` for a pose they never get).
 struct Poser {
@@ -1204,6 +1299,17 @@ impl Scripted for Goalie {
     }
 }
 
+impl Scripted for ChopChop {
+    fn start_button(&self) -> Option<(f32, f32)> {
+        self.button()
+    }
+
+    fn result(&self) -> (u32, String) {
+        let (slices, carrots, fastest) = self.progress();
+        (slices, format!("{slices} slices, {carrots} whole carrots, at most {fastest} in a second"))
+    }
+}
+
 /// Moves `from` towards `to` by at most `step` pixels.
 fn towards(from: (f32, f32), to: (f32, f32), step: f32) -> (f32, f32) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
@@ -1343,6 +1449,7 @@ fn catch(rec: &mut Recorder) -> Result<(), String> {
 
 /// Goalie: two palms; the nearer free one goes to each ball's ring. After 75
 /// seconds they drop out of view, so three goals go in and the round ends.
+/// On Kids there are no lives, and the round ends by itself after a minute.
 fn goalie(rec: &mut Recorder) -> Result<(), String> {
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
     let mut game = Goalie::new(false, 20261216);
@@ -1531,6 +1638,13 @@ fn two_players(rec: &mut Recorder) -> Result<(), String> {
         (cursors.into_iter().filter(|_| now < 45.0).collect(), Vec::new())
     })?;
 
+    // Chop Chop: a hand each, and player 1's chops faster.
+    let mut game = ChopChop::new(false, 20270107);
+    let choppers = [Chopper::new(w * 0.25, 3.0, 0.2), Chopper::new(w * 0.75, 2.0, 0.2)];
+    versus_round(rec, 86, "chop-chop", &mut game, ChopChop::versus, |game, _| {
+        ((0..2).map(|player| choppers[player].hand(player as u32 + 1, player as u8, game.clock(), h)).collect(), Vec::new())
+    })?;
+
     // Whack-a-Mole: each mallet goes to the nearest mole on its half and
     // hits it as often as it can. Player 2's is slower.
     let mut game = WhackAMole::new(false, 20261224);
@@ -1625,55 +1739,59 @@ fn open_hand(id: u32, player: u8, x: f32, y: f32, size: f32) -> (Cursor, HandPos
     (Cursor { player, id, x, y }, pose)
 }
 
-/// Choosing two players on a start screen, hands resting on buttons, and the
+/// Counting the players on a start screen, hands resting on buttons, and the
 /// pause screens. The pause screens are the host's, so they need no game.
 fn host_screens(rec: &mut Recorder) -> Result<(), String> {
-    println!("Player choice and pause");
+    println!("Player count and pause");
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
     let backdrop = 0x4A5261;
 
-    // A game starts for one player. A hand resting on 2 PLAYERS asks the app
-    // for two, and key T asks for one again.
+    // Nobody chooses how many play. The app counts the faces in view while a
+    // start screen is up: one makes it a one-player round, and a second face
+    // that stays for half a second makes it two. Key T swaps it by hand.
     let mut game = Catch::new(false, 1);
-    game.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
-    let two = game.players_button(2).ok_or("Catch's start screen has no 2 PLAYERS button.")?;
-    let (mut players, mut asked_at) = (1u8, None);
+    let mut count = Headcount::new();
+    let (mut players, mut joined_at) = (1u8, None);
     for step in 0..(4.0 / DT) as usize {
         let now = step as f64 * DT as f64;
-        // Away from the buttons for the first second, then on 2 PLAYERS.
-        let at = if step < 120 { (w * 0.5, h * 0.3) } else { two };
-        let (cursor, pose) = open_hand(1, 0, at.0, at.1, 84.0);
-        let input = Input { players, ..frame(now, vec![cursor], vec![pose]) };
+        // One face for the first second, then two.
+        let faces = if step < 120 { 1 } else { 2 };
+        players = count.update(faces, DT);
+        let input = Input { players, ..frame(now, Vec::new(), Vec::new()) };
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
-        if let Some(asked) = out.players.take() {
-            (players, asked_at) = (asked, asked_at.or(Some(now)));
-        }
         if out.leave || game.in_play() {
-            return Err("A hand on 2 PLAYERS left the start screen.".into());
+            return Err("A second face coming into view left the start screen.".into());
         }
         rec.hear(out);
         if step == 119 {
+            if players != 1 {
+                return Err(format!("One face in view made {players} players."));
+            }
             rec.shoot("20-players-one", backdrop, |g| game.render(g, &input))?;
         }
-        if asked_at.is_some_and(|at| now >= at + 0.4) {
+        if players == 2 && joined_at.is_none() {
+            joined_at = Some(now);
+        }
+        if joined_at.is_some_and(|at| now >= at + 0.4) {
             rec.shoot("21-players-two", backdrop, |g| game.render(g, &input))?;
             break;
         }
     }
-    let Some(asked_at) = asked_at else { return Err("A hand resting on 2 PLAYERS never asked for two players.".into()) };
+    let Some(joined_at) = joined_at else { return Err("A second face in view for 3 seconds never made it a two-player round.".into()) };
+    println!("  a second face in view made it two players after {:.1} s", joined_at - 1.0);
+    // A face the camera loses for a second does not end a pair's game.
+    for _ in 0..(1.0 / DT) as usize {
+        players = count.update(1, DT);
+    }
     if players != 2 {
-        return Err(format!("A hand resting on 2 PLAYERS asked for {players} players."));
+        return Err("One face lost for a second took a two-player game back to one player.".into());
     }
-    println!("  a hand resting on 2 PLAYERS asked for two players after {:.1} s", asked_at - 1.0);
-    let mut swap = Input { players: 2, ..frame(5.0, Vec::new(), Vec::new()) };
-    swap.typed = Some('t');
-    let mut out = Out::default();
-    game.update(&swap, w, h, &mut out);
-    if out.players != Some(1) {
-        return Err(format!("Key T with two players chosen asked for {:?}, not one player.", out.players));
+    count.swap();
+    if count.update(2, DT) != 1 {
+        return Err("Key T with two players in view did not make it one player.".into());
     }
-    println!("  key T asked for one player again");
+    println!("  key T made it one player again");
 
     // Hands may already be up when a start screen appears. Two of them
     // resting where the start screen's buttons turn out to be must press
@@ -1887,8 +2005,8 @@ fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
 }
 
 /// Pictures of three games on Kids, each a few seconds into a round with
-/// nobody playing: the five lives in Goalie and Dodge, and how little is in
-/// the air in Blade Rush next to picture 3.
+/// nobody playing: the clock in place of lives in Goalie, the five lives in
+/// Dodge, and how little is in the air in Blade Rush next to picture 3.
 fn kids_pictures(rec: &mut Recorder) -> Result<(), String> {
     println!("Pictures on KIDS");
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
@@ -1948,7 +2066,9 @@ fn levels(rec: &mut Recorder) -> Result<(), String> {
         dodge(rec)?;
         open_wide(rec)?;
         jump_rope(rec)?;
-        hurdles(rec)
+        hurdles(rec)?;
+        chop_chop(rec)?;
+        balloon_pump(rec)
     });
     LEVEL.with(|at| at.set(Level::Normal));
     rec.quiet = false;
@@ -1981,6 +2101,8 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     open_wide(&mut rec)?;
     jump_rope(&mut rec)?;
     hurdles(&mut rec)?;
+    chop_chop(&mut rec)?;
+    balloon_pump(&mut rec)?;
     fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
@@ -1989,7 +2111,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }
-    println!("{} pictures and 12 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 14 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 

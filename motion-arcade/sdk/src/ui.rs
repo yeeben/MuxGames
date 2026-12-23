@@ -168,63 +168,15 @@ pub fn draw_back(g: &mut Shapes, back: &DwellButton, label: &str) {
     back.draw_ring(g);
 }
 
-/// The choice between one player and two, on a game's start screen: two
-/// buttons side by side, the one in force lit. Choosing asks the host for
-/// that many players with `Out::players`; the key T swaps between them.
-pub struct PlayerChoice {
-    buttons: [DwellButton; 2],
-}
-
-impl Default for PlayerChoice {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl PlayerChoice {
-    /// Each button's width and height, and the gap between them, in design units.
-    pub const BUTTON: (f32, f32) = (230.0, 62.0);
-    pub const GAP: f32 = 12.0;
-
-    pub fn new() -> Self {
-        Self { buttons: [DwellButton::new(), DwellButton::new()] }
-    }
-
-    /// Call every frame the start screen shows. The pair is centred on
-    /// `cx` with its top at `y`, in pixels.
-    pub fn update(&mut self, input: &Input, cx: f32, y: f32, h: f32, out: &mut Out) {
-        let u = h / 900.0;
-        let (bw, bh) = (Self::BUTTON.0 * u, Self::BUTTON.1 * u);
-        let swap = input.typed == Some('t');
-        for (i, button) in self.buttons.iter_mut().enumerate() {
-            let wanted = i as u8 + 1;
-            button.place(cx - bw - Self::GAP * u / 2.0 + i as f32 * (bw + Self::GAP * u), y, bw, bh);
-            let pressed = button.update(input) || (swap && input.players != wanted);
-            if pressed && input.players != wanted && out.players.is_none() {
-                out.players = Some(wanted);
-                out.sounds.extend(sfx_select());
-            }
-        }
-    }
-
-    pub fn draw(&self, g: &mut Shapes, input: &Input) {
-        let u = g.unit();
-        for (i, button) in self.buttons.iter().enumerate() {
-            let chosen = input.players == i as u8 + 1;
-            let radius = button.h / 2.0;
-            g.rrect(button.x, button.y, button.w, button.h, radius, rgb(if chosen { CYAN } else { 0x232A35 }, 1.0));
-            let label = if i == 0 { "1 PLAYER" } else { "2 PLAYERS" };
-            let px = 3.2 * u;
-            g.text_centered(button.x + button.w / 2.0, button.y + button.h / 2.0 - 3.5 * px, px, label, rgb(if chosen { INK } else { PAPER }, 1.0));
-            button.draw_veil(g, radius);
-            button.draw_ring(g);
-        }
-    }
-
-    /// For the test bots: the middle of the button for `players` players.
-    pub fn button(&self, players: u8) -> (f32, f32) {
-        let b = &self.buttons[(players.clamp(1, 2) - 1) as usize];
-        (b.x + b.w / 2.0, b.y + b.h / 2.0)
+/// On a start screen, for a game that two can play: says how many players
+/// the app has counted, in a line centred at `y` pixels down. The app counts
+/// the faces in view (see `Input::players`), so nobody has to choose.
+pub fn players_line(g: &mut Shapes, y: f32, input: &Input) {
+    let u = g.unit();
+    if input.players == 2 {
+        g.text_centered(g.w / 2.0, y, 3.0 * u, "2 PLAYERS IN VIEW: LEFT HALF AGAINST RIGHT HALF", rgb(PAPER, 1.0));
+    } else {
+        g.text_centered(g.w / 2.0, y, 2.4 * u, "1 PLAYER. WITH TWO OF YOU IN VIEW, IT IS LEFT HALF AGAINST RIGHT HALF.", rgb(MUTED, 1.0));
     }
 }
 
@@ -351,8 +303,8 @@ pub struct Shell {
     start: DwellButton,
     again: DwellButton,
     library: DwellButton,
-    /// The choice of one player or two, for a game that two can play.
-    choice: Option<PlayerChoice>,
+    /// Whether two can play the game, left half against right half.
+    two: bool,
 }
 
 impl Shell {
@@ -364,21 +316,15 @@ impl Shell {
             start: DwellButton::new(),
             again: DwellButton::new(),
             library: DwellButton::new(),
-            choice: None,
+            two: false,
         }
     }
 
     /// For a game that two can play, left half against right half: its
-    /// start screen then offers the choice of one player or two.
+    /// start screen then says how many players the app has counted.
     pub fn for_one_or_two(mut self) -> Self {
-        self.choice = Some(PlayerChoice::new());
+        self.two = true;
         self
-    }
-
-    /// For the test bots: the middle of the start screen's button for
-    /// `players` players, in a game that two can play.
-    pub fn players_button(&self, players: u8) -> Option<(f32, f32)> {
-        self.choice.as_ref().filter(|_| self.phase == Phase::Ready).map(|choice| choice.button(players))
     }
 
     pub fn playing(&self) -> bool {
@@ -394,9 +340,6 @@ impl Shell {
             Phase::Playing => return false,
             Phase::Ready => {
                 place_back_and_main(&mut self.library, &mut self.start, w / 2.0, 730.0 * u, 360.0 * u, 110.0 * u, h);
-                if let Some(choice) = self.choice.as_mut() {
-                    choice.update(input, w / 2.0, 540.0 * u, h, out);
-                }
                 self.start.update(input)
             }
             Phase::Over { .. } => {
@@ -443,15 +386,13 @@ impl Shell {
         g.text_centered(w / 2.0, 250.0 * u, title_px, front.title, rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, front.tagline, rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, front.rules, rgb(MUTED, 1.0));
-        if input.players == 2 {
-            g.text_centered(w / 2.0, 500.0 * u, 3.0 * u, "2 PLAYERS: LEFT HALF AGAINST RIGHT HALF", rgb(PAPER, 1.0));
-        } else if let Some(best) = self.scores.best() {
+        if let Some(best) = self.scores.best().filter(|_| input.players != 2) {
             g.text_centered(w / 2.0, 500.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
         }
-        level_line(g, 628.0 * u, input.level);
-        if let Some(choice) = &self.choice {
-            choice.draw(g, input);
+        if self.two {
+            players_line(g, if input.players == 2 { 520.0 } else { 556.0 } * u, input);
         }
+        level_line(g, 628.0 * u, input.level);
         self.start.draw(g, "START", CYAN, INK);
         let hint = if input.cursors.is_empty() {
             ("NO HAND IN VIEW. RAISE A HAND, OR PRESS RETURN.", AMBER)

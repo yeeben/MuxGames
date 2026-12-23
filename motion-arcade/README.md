@@ -2,7 +2,7 @@
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
 front of the built-in camera, alone or two at a time, or with your whole body
-or your face, up to four at a time. It comes with eleven games:
+or your face, up to four at a time. It comes with thirteen games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -18,8 +18,15 @@ or your face, up to four at a time. It comes with eleven games:
 - **Open Wide:** catch falling food in your mouth, and keep it shut for
   anything gross. Each player's own face is beside their score.
 - **Jump Rope:** jump every time the rope sweeps the floor.
-- **Hurdles:** jump on the spot to send your runner over the hurdles in your
-  lane.
+- **Hurdles:** jump on the spot to send your runner over the hurdles coming
+  down the track towards you.
+- **Chop Chop:** chop carrots with your hands, as many slices as you can in
+  30 seconds.
+- **Balloon Pump:** run on the spot to pump up your balloon. The first one
+  full wins.
+
+It is set up for children. The library opens on the Kids difficulty, and
+nobody has to say how many are playing: the app counts who is in view.
 
 ![The library screen](docs/0-library.png)
 
@@ -34,9 +41,10 @@ press the left and right arrow keys.
 Above the cards are three buttons: KIDS, NORMAL and ADVANCED. Hold a fingertip
 on one for 1.5 seconds, click it, or press D to go to the next. The choice
 applies to every game, is shown on each game's start screen, and is kept for
-the next time the app runs. `./run.sh --level kids` sets it for one run only.
+the next time the app runs. Until one has been chosen the library opens on
+KIDS. `./run.sh --level normal` sets it for one run only.
 
-![The library with KIDS chosen](docs/61-library-kids.png)
+![The library with NORMAL chosen](docs/61-library-normal.png)
 
 It is three buttons and not a slider on purpose. A hand in the air cannot hold
 a slider's knob steady or let go of it at a chosen spot, and nothing in the
@@ -46,9 +54,11 @@ reaching for a game does not pass.
 
 Normal is each game as its section below describes it. Kids slows things
 down, puts less on screen at once, makes what you hit or catch with bigger,
-and gives more lives. Advanced does the opposite. Scoring is the same at
-every level, so each level keeps its own best score and top five: a round on
-Kids is never measured against one on Advanced.
+and gives more lives. Advanced does the opposite. Goalie on Kids has no lives
+at all: it is a timed round, and the score is the number of shots blocked.
+Otherwise scoring is the same at every level. Each level keeps its own best
+score and top five, so a round on Kids is never measured against one on
+Advanced.
 
 | Game | Kids | Normal | Advanced |
 | --- | --- | --- | --- |
@@ -56,13 +66,15 @@ Kids is never measured against one on Advanced.
 | Bubble Pop | Bigger, slower bubbles; at most 18 on screen (9 in Color match) | At most 30 (16 in Color match) | Smaller, faster bubbles; at most 40 (22 in Color match) |
 | Volleyball | A bigger palm; everything about a fifth slower; a second ball only after 25 touches, never a third | A second ball after 10 touches, a third after 30 | A smaller palm; faster from the first serve; more balls after 5 and 15 touches |
 | Catch | A basket a third wider; things fall slower and further apart; few spike balls, none in the first 18 seconds | Spike balls from 5 seconds in | A narrower basket; things fall faster and closer together; more spike balls |
-| Goalie | 5 goals and you are out; a shot takes 2.3 seconds at first and never less than 1.4; never two at once; a palm reaches further | 3 goals; 1.7 seconds down to 0.75; two at once after 8 shots | 3 goals; 1.45 seconds down to 0.6; two at once after 4 shots; a palm reaches less far |
+| Goalie | No lives: a round is 60 seconds and the score is the number of shots blocked; a shot takes 2.3 seconds at first and never less than 1.4; never two at once; a palm reaches further | 3 goals; 1.7 seconds down to 0.75; two at once after 8 shots | 3 goals; 1.45 seconds down to 0.6; two at once after 4 shots; a palm reaches less far |
 | Whack-a-Mole | A mole stays up 3.8 seconds at first and 2.8 at the end; one at a time for the first 21 seconds, then two; a palm reaches further | 2.8 seconds down to 1.7; up to three at once | 2.1 seconds down to 1.2; two at once from the start and three from 18 seconds in; a palm reaches less far |
 | Pose Match | 20 seconds a pose; each limb within 35 degrees; held for 0.3 seconds; one leg pose a round | 15 seconds; 30 degrees; 0.4 seconds; three leg poses | 10 seconds; 22 degrees; 0.6 seconds; five leg poses |
 | Dodge | 5 lives; a rock is warned of for 1.2 seconds and a bar for 1.5; a rock every 3.4 seconds at first; no bar in the first 20 seconds | 3 lives; warnings of 0.8 and 1.0 seconds; a rock every 2.4 seconds at first; bars from 8 seconds in | 3 lives; warnings of 0.6 and 0.8 seconds; a rock every 1.8 seconds at first; bars from 5 seconds in |
 | Open Wide | Any mouth eats, open or shut; food within 0.62 of a face radius of the mouth counts; a fall takes 4.4 seconds at first and 3.6 at the end; something falls for each player every 1.9 seconds, then every 1.4; 1 thing in 10 is gross, then 3 in 20; things fall within 1.6 face radii of the mouth | The mouth must be open by 0.18 of its width; within 0.45; 3.4 seconds down to 2.4; every 1.4 seconds, then 0.85; 1 in 5 gross, then 3 in 10; within 3 face radii | Open by 0.24; within 0.38; 2.6 seconds down to 1.8; every 1.05 seconds, then 0.6; 3 in 10 gross, then 2 in 5; within 4.5 face radii |
 | Jump Rope | 5 lives; up to 60 seconds; the first turn takes 2 seconds and each is 0.8% quicker, down to 1.1; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds of the rope counts | 3 lives; up to 90 seconds; 1.5 seconds, 1.5% quicker each turn, down to 0.6; 0.22 shoulder widths; within 0.15 seconds | 3 lives; up to 90 seconds; 1.2 seconds, 2.5% quicker each turn, down to 0.45; 0.3 shoulder widths; within 0.1 seconds |
-| Hurdles | 12 hurdles; one takes 3 seconds to reach you at first and 2.4 at the end; 3 seconds apart, then 2.2, give or take a tenth; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds counts | 20 hurdles; 2.2 seconds down to 1.5; 2.3 seconds apart, then 1.2, give or take a quarter; 0.22 shoulder widths; within 0.15 seconds | 28 hurdles; 1.6 seconds down to 1; 1.7 seconds apart, then 0.8, give or take three tenths, and never under 0.75; 0.3 shoulder widths; within 0.1 seconds |
+| Hurdles | 12 hurdles; one takes 3 seconds over the last three quarters of the track at first and 2.4 at the end; 3 seconds apart, then 2.2, give or take a tenth; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds counts | 20 hurdles; 2.2 seconds down to 1.5; 2.3 seconds apart, then 1.2, give or take a quarter; 0.22 shoulder widths; within 0.15 seconds | 28 hurdles; 1.6 seconds down to 1; 1.7 seconds apart, then 0.8, give or take three tenths, and never under 0.75; 0.3 shoulder widths; within 0.1 seconds |
+| Chop Chop | A chop is a hand moving down 0.07 of the screen's height within 0.5 seconds; 6 slices to a carrot | 0.10 of the height within 0.35 seconds; 8 slices | 0.14 of the height within 0.3 seconds; 10 slices |
+| Balloon Pump | 30 steps fill a balloon; up to 45 seconds; a bounce of 0.04 shoulder widths is a step when the knees are out of view | 50 steps; up to 60 seconds; 0.05 shoulder widths | 80 steps; up to 75 seconds; 0.07 shoulder widths |
 
 ![Blade Rush on Kids, halfway through a round: five lives and little in the air](docs/64-blade-rush-kids.png)
 
@@ -141,7 +153,7 @@ a round when the results come up.
   RESUME in the middle of the pause screen. A corner of the screen is hard
   to reach with a hand.
 - A game's START button, or its mode buttons, sit low on the start screen,
-  under the choice of one player or two.
+  under the line that says how many will play.
 
 ![A start screen: LIBRARY just left of START, both low down](docs/14-catch-start.png)
 
@@ -154,7 +166,7 @@ delayed.
 | Left and Right arrows | Turn the library's pages |
 | D | In the library, the next difficulty: kids, normal, advanced |
 | Return or Space | Presses the main button on screen (start, play again, resume) |
-| T | On a start screen with the choice, swaps between one player and two |
+| T | On a hand game's start screen, swaps between one player and two, whatever the camera counted |
 | M | Sound on or off |
 | P | Swaps what the pointer follows: palm or index fingertip |
 | `-` and `=` | Less or more smoothing of hand movement |
@@ -174,20 +186,26 @@ are standing first, and nothing to hold your hands up for: each start screen
 says whether the camera can see a hand, a body or a face, and START begins the
 round.
 
-A game starts for one player. The six hand games can be played by two, and
-their start screens have two buttons for it, 1 PLAYER and 2 PLAYERS: hold a
-hand on one, click it, or press T to swap. With 2, player 1 has the left half
-of the screen and player 2 the right. The choice lasts until you go back to
-the library.
+Nobody chooses how many play. The seven hand games (Blade Rush, Bubble Pop,
+Volleyball, Catch, Goalie, Whack-a-Mole and Chop Chop) can be played by one or
+by two, and the app decides by counting the faces in view while a start or
+results screen is up. One face, or none, makes a one-player round. Two or more
+make a two-player round, with player 1 on the left half of the screen and
+player 2 on the right. The start screen says which it will be.
+
+A second face has to stay in view for half a second before it counts, and be
+gone for 2 seconds before it stops counting, so a face the camera loses for a
+moment does not end a pair's game. The count does not change during a round.
+Press T to swap by hand; that then stands until you go back to the library.
 
 Each player keeps the two hands on their half that are nearest the camera, and
 any others are ignored. The camera follows up to six hands so that people
 behind cannot crowd the players out.
 
-The body and face games (Pose Match, Dodge, Open Wide, Jump Rope and Hurdles)
-have no such choice: everyone in view plays, up to four.
+In the body and face games (Pose Match, Dodge, Open Wide, Jump Rope, Hurdles
+and Balloon Pump) everyone in view plays, up to four.
 
-![A start screen with 2 PLAYERS just chosen by hand](docs/21-players-two.png)
+![A start screen with two people in view](docs/21-players-two.png)
 
 ## Pausing and going back
 
@@ -206,10 +224,11 @@ have no such choice: everyone in view plays, up to four.
 
 ## Two players
 
-The six hand games each have a two-player round, chosen on the start screen.
+The seven hand games each have a two-player round, played when two people are
+in view on the start screen (see [Starting a round](#starting-a-round)).
 The body and face games take up to four instead (see [Pose Match](#pose-match),
-[Dodge](#dodge), [Open Wide](#open-wide), [Jump Rope](#jump-rope) and
-[Hurdles](#hurdles)). In a two-player round each player has half of the screen
+[Dodge](#dodge), [Open Wide](#open-wide), [Jump Rope](#jump-rope),
+[Hurdles](#hurdles) and [Balloon Pump](#balloon-pump)). In a two-player round each player has half of the screen
 and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
@@ -222,7 +241,10 @@ the winner. Two-player scores are not added to the top-five lists.
 - **Volleyball:** a net down the middle. Each has their own balls, and the
   round runs its 60 seconds.
 - **Catch:** the same fruit, coins and spikes fall on both halves.
-- **Goalie:** each guards half of the goal and has 3 lives.
+- **Goalie:** each guards half of the goal and has 3 lives. On Kids there
+  are no lives: the round runs 60 seconds and whoever blocks the most wins.
+- **Chop Chop:** each has a board and a carrot on their own half, and the
+  most slices in 30 seconds wins.
 - **Whack-a-Mole:** the same moles pop up on both halves, up to two at a time.
 
 A hand only counts on its own player's half.
@@ -357,10 +379,15 @@ ring when the ball gets there.
   seconds.
 - From the 8th shot on, two can come at once, one on each side of the goal.
 - Three goals let in ends the round.
+- On Kids it is different. There are no lives, a goal let in costs nothing,
+  and the round lasts 60 seconds with the clock at the top of the screen.
+  Each shot blocked is one point, so the score is how many you blocked. About
+  26 shots come in that time.
 
 A hand that arrives up to a tenth of a second after the ball still saves it.
 
 ![Goalie](docs/18-goalie.png)
+![Goalie on Kids: a clock, and no lives](docs/62-goalie-kids.png)
 
 ## Whack-a-Mole
 
@@ -562,14 +589,18 @@ cut live from the camera picture. As in Jump Rope, the app tracks every body
 it can see, everyone in view during the 3-second count plays, up to four, and
 a jump is read from the shoulders in the same way.
 
-- The lanes run across the screen one under another, the first player's at
-  the top. The runners run by themselves and stay level, so nobody gets
-  ahead: the race is won on points.
+- You look down the track from behind the runners. It runs away to the
+  horizon, with a lane for each player side by side, the first player's on
+  the left. The hurdles come down it towards you, small in the distance and
+  growing, with the next two or three in view.
+- The runners run by themselves and stay level, so nobody gets ahead: the
+  race is won on points.
 - A round is 20 hurdles, the same in every lane. The first reaches the
   runners 2.5 seconds in. They come 2.3 seconds apart at first and 1.2 by the
   end, each gap up to a quarter shorter or longer, and never less than 0.75
-  seconds. A hurdle takes 2.2 seconds to come down the lane at first and 1.5
-  by the end.
+  seconds. A hurdle comes into view about 7 seconds before it reaches the
+  runners at first and about 5 by the end. It covers the last three quarters
+  of the track on screen in 2.2 seconds at first and 1.5 by the end.
 - If you were in the air within 0.15 seconds of a hurdle reaching your
   runner, the runner clears it. That scores 10 points, and 2 more for each
   hurdle cleared before it in a row, up to 20.
@@ -587,6 +618,61 @@ a jump is read from the shoulders in the same way.
 ![Hurdles with three players](docs/81-hurdles-group.png)
 ![Hurdles results](docs/82-hurdles-group-results.png)
 
+## Chop Chop
+
+A carrot lies on a chopping board and you chop it with your hands. Every
+quick downward chop of a hand cuts one slice off the end, and the knife on
+screen comes down with it.
+
+- A chop is a hand moving down by a tenth of the screen's height within 0.35
+  seconds. Going further or harder makes no difference, and it does not
+  matter where on the screen the hand is.
+- A hand has to come back up by half that distance before it can chop again.
+  Both hands count, so two hands taking turns chop twice as fast as one.
+- A carrot is 8 slices. When it is all slices the next one is already there.
+- A round is 30 seconds, after a count of 3, and the score is the number of
+  slices. The results also show whole carrots, the most slices in any one
+  second, and slices a second.
+- The camera often loses a hand in the middle of a fast chop. A hand seen
+  again within 0.3 seconds, close to where one was lost, carries on as the
+  same hand, so the chop still counts.
+- With two players each has a board on their own half, and the most slices
+  wins.
+- An open palm does not pause it. Esc does, and so does stepping away.
+
+![Chop Chop](docs/84-chop-chop.png)
+![Chop Chop with two players](docs/87-chop-chop-2p.png)
+
+## Balloon Pump
+
+Everyone in view has a foot pump and a balloon with their own face on it. Run
+on the spot: every step is one push of the pump, and the balloon grows a
+little. The first to fill their balloon wins.
+
+- The app tracks every body it can see. Everyone in view during the 3-second
+  count plays, up to four, numbered from the left. Nobody pumps during the
+  count.
+- A step is read in two ways. When the camera can see your knees, a step is
+  counted each time the other knee becomes the higher one. When it cannot,
+  each bounce of the shoulders, up and back down by 0.05 shoulder widths, is
+  a step. The bounce is ignored for 3 seconds after a step read from the
+  knees, so no step is counted twice. Steps less than a tenth of a second
+  apart are not counted.
+- 50 steps fill a balloon. The race ends 1.6 seconds after the first balloon
+  is full. If none is full after 60 seconds, it ends there and the fullest
+  balloon wins.
+- With one player the score is your pace in steps a minute: the steps you
+  took over the time it took to fill the balloon, or over the whole 60
+  seconds if you did not fill it. It joins the top five.
+- With more, the results rank everyone, each with their face: a full balloon
+  first, then by steps.
+- An open palm does not pause it. Esc does, and so does everyone leaving the
+  camera's view.
+
+![Balloon Pump](docs/90-balloon-pump.png)
+![Balloon Pump with three players](docs/93-balloon-pump-group.png)
+![Balloon Pump results](docs/94-balloon-pump-group-results.png)
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
@@ -600,6 +686,8 @@ Pose Match each new pose sounds a chord and getting it a rising run. In Dodge
 each warning beeps twice, bars whoosh, and each dodge in a run is a note
 higher. In Open Wide food crunches and something gross gets a low groan, and
 in Jump Rope and Hurdles each jump in a run is a note higher than the last.
+In Chop Chop each chop knocks on the board and a finished carrot rings, and in
+Balloon Pump each step puffs, on a note that climbs as the balloon fills.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -686,7 +774,7 @@ the app decides whether to pause.
 The app looks for packages in three places, in this order:
 
 1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the
-   eleven built-in games;
+   thirteen built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
 3. any folder given with `--games DIR`.
@@ -760,10 +848,11 @@ share.
 
 A few more pieces the built-in games use:
 
-- A game that two can play asks for it with `Shell::new(..).for_one_or_two()`,
-  which puts the 1 PLAYER and 2 PLAYERS buttons on its start screen. A game
-  with its own start screen uses `ui::PlayerChoice`. Either sets
-  `out.players`, and the app hands the number back in `input.players`.
+- A game that two can play says so in its manifest, with
+  `players = { min = 1, max = 2 }`. The app then counts the faces in view on
+  its start and results screens and hands the number of players in
+  `input.players`. `Shell::new(..).for_one_or_two()` shows that number on the
+  start screen; a game with its own start screen calls `ui::players_line`.
 - `g.camera_disc((x, y, r), cx, cy, r2)` draws a round piece of the camera
   picture somewhere else on screen: the piece centred on (`x`, `y`), shown
   centred on (`cx`, `cy`). It is how a player's face gets beside their score.
@@ -771,7 +860,9 @@ A few more pieces the built-in games use:
 - `arcade_sdk::party` keeps a seat for each of up to four people (bodies or
   faces), numbered from the left, that outlasts the tracker losing someone
   for a moment, and draws their pictures, tags and score rows.
-- `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders.
+- `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
+  `arcade_sdk::steps::Stepper` counts steps run on the spot, from the knees
+  or the bounce of the shoulders.
 
 ## Checking it without a camera
 
@@ -782,10 +873,10 @@ cargo run --release -p arcade-check -- runs/check --packages target/games
 This plays scripted rounds of every game with stand-in hands (and stand-in
 bodies and faces for the games that use them), with no window,
 camera or sound card: one-player rounds, two-player rounds, rounds for three,
-the choice of one player or two and the pause screens. It saves pictures (BMP files) of each screen and a sound
+the count of players and the pause screens. It saves pictures (BMP files) of each screen and a sound
 recording (WAV file) of each round, which you can listen to. It fails if a
 stand-in hand scores nothing, a round never ends, a round's sound is silent or
-clips, a hand held on 2 PLAYERS does not ask for two players, the quicker of two scripted
+clips, a second face in view does not make it a two-player round, the quicker of two scripted
 players does not win, or a spike ball ever appears in Blade Rush's Just fruit
 mode.
 
@@ -808,8 +899,9 @@ cargo test --release --workspace
 ```
 
 This runs the unit tests: each game's rules for one and two players, the pause
-rules, which hands belong to which player, seats for up to four people,
-reading a jump from the shoulders, reading a mouth from its lips, the motion
+rules, which hands belong to which player, counting the players from the
+faces in view, seats for up to four people, reading a jump from the
+shoulders, counting steps run on the spot, reading a mouth from its lips, the motion
 grid, the
 manifest reader, the library screen, gestures read from hand shapes, the sound
 synthesiser, and the simulated noisy hand.
@@ -823,7 +915,7 @@ synthesiser, and the simulated noisy hand.
 | `src/packages.rs` | Finds game packages, checks their fingerprints, loads them |
 | `src/library.rs` | The screen where you pick a game |
 | `src/pause.rs` | Pausing when players step away; open palm and Esc as "back" |
-| `src/players.rs` | Which hands belong to which player, and which to ignore |
+| `src/players.rs` | How many players there are, from the faces in view; which hands belong to which player, and which to ignore |
 | `src/faces.rs` | Gives each face in view an id that stays the same, and reads how far open its mouth is |
 | `src/motion.rs` | The motion grid |
 | `src/bodies.rs` | Gives each body in view an id that stays the same from frame to frame |
@@ -831,8 +923,8 @@ synthesiser, and the simulated noisy hand.
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; reads gestures |
 | `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
-| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump reading, the fruit drawings, the manifest reader and the export line |
-| `games/` | The eleven built-in games, one crate each, with their manifests |
+| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump and step reading, the fruit drawings, the manifest reader and the export line |
+| `games/` | The thirteen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
@@ -872,8 +964,28 @@ been played by a person yet. In particular:
   too far or in the dark; the start screens only say whether a hand, a body
   or a face is in view. Bystanders' hands are no longer told from players'
   by size: each player just keeps their two nearest.
-- The 1 PLAYER and 2 PLAYERS buttons are in the middle of the start screen
-  and take the usual 0.8-second hold. Nobody has tried choosing with a hand.
+- Counting the players from the faces in view has only been tried with a
+  scripted count. Nobody has checked that two children side by side are both
+  found. Any second face in view for half a second makes a hand game a
+  two-player round, so a parent watching from behind would too; key T swaps
+  it back. The half second and the 2 seconds are set by reasoning.
+- Goalie's 60-second round on Kids, and the 26 or so shots in it, are set by
+  reasoning.
+- The view down the track in Hurdles has only been looked at in still
+  pictures. A hurdle grows quickly over its last stretch, and nobody knows
+  yet whether the moment it reaches the runner is easy to judge.
+- Chop Chop has only been played by stand-in hands. The camera sees about 30
+  pictures a second and the app smooths what it sees, so a fast chop may
+  read as shorter than it was, or the hand may be lost for longer than the
+  0.3 seconds allowed for. The tenth of the screen's height and the 0.35
+  seconds are set by reasoning. A wave, or a hand dropping out of view, may
+  count as a chop.
+- Balloon Pump has only been played by stand-in bodies. Whether real running
+  on the spot is counted step for step is not known. A laptop's camera
+  rarely sees knees, a gentle jog may bounce the shoulders by less than 0.05
+  shoulder widths, a fast one may be too quick for 30 pictures a second, and
+  swaying or nodding may count as steps. 50 steps may be too many or too
+  few.
 - An open palm held still for a second on a game's start screen goes back to
   the library. The palm-pointer games invite an open hand, so this may go off
   by accident.
@@ -927,8 +1039,9 @@ been played by a person yet. In particular:
   to moment. Of the manifest's `camera_layer` values only `"off"` changes
   anything. `hands` is read and not used: every game gets hand tracking.
 - There is no framing check. Picking a game opens its start screen, the
-  hand games offer one player or two there, and no lanes or hand sizes are
-  recorded, so a bystander's hands are not told from a player's by size.
+  hand games count the faces in view there to choose between one player and
+  two, and no lanes or hand sizes are recorded, so a bystander's hands are
+  not told from a player's by size.
 - The hand games take at most two players. The body and face games take up
   to four, who are not enrolled: everyone in view plays.
 - Faces are tracked as well as hands and bodies, which the design document

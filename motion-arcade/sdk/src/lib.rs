@@ -12,6 +12,7 @@ pub mod fruit;
 pub mod jump;
 pub mod manifest;
 pub mod party;
+pub mod steps;
 mod shapes;
 pub mod ui;
 
@@ -260,9 +261,12 @@ pub struct Input {
     /// For the tracking chip: frames per second and camera-to-screen delay.
     pub fps: f32,
     pub latency_ms: f32,
-    /// How many players there are: 1, or 2 once a game has asked for two
-    /// with `Out::players`. With 2, player 1 has the left half of the screen
-    /// and player 2 the right, and every cursor and hand says whose it is.
+    /// How many players there are, 1 or 2, in a game whose manifest says two
+    /// can play. Nobody chooses: on the game's start and results screens the
+    /// host counts the faces in view, and two or more make it 2. It does not
+    /// change during a round. With 2, player 1 has the left half of the
+    /// screen and player 2 the right, and every cursor and hand says whose
+    /// it is.
     pub players: u8,
     /// How hard the game should be. It does not change while a game is open.
     pub level: Level,
@@ -356,11 +360,6 @@ pub struct Out {
     pub sounds: Vec<Sfx>,
     /// Leave the game and go back to the library.
     pub leave: bool,
-    /// Play with this many players from now on: 1 or 2. The host then sorts
-    /// hands into that many players and says so in `Input::players`. A game
-    /// asks on its start screen, where the players choose (see
-    /// `ui::PlayerChoice`).
-    pub players: Option<u8>,
 }
 
 impl Out {

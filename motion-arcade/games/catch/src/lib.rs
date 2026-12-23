@@ -134,11 +134,6 @@ impl Catch {
         self.shell.button()
     }
 
-    /// For the test bot: the middle of the start screen's button for `players` players.
-    pub fn players_button(&self, players: u8) -> Option<(f32, f32)> {
-        self.shell.players_button(players)
-    }
-
     /// For the test bot: (fruit and coins caught, fruit missed, spikes caught, best streak, score).
     pub fn progress(&self) -> (u32, u32, u32, u32, u32) {
         (self.caught[0], self.missed[0], self.spikes[0], self.best_streak[0], self.score[0])

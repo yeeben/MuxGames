@@ -1,7 +1,9 @@
 //! Which hands belong to which player.
 //!
-//! A game starts for one player. On its start screen the players can ask for
-//! two, and the host then sorts the hands every frame:
+//! Nobody chooses how many are playing. On the start and results screens of
+//! a game that two can play, the host counts the faces in view (`Headcount`):
+//! two or more make it a two-player round. It then sorts the hands every
+//! frame:
 //!
 //! - With two players, the left half of the screen is player 1's and the
 //!   right half is player 2's.
@@ -57,8 +59,87 @@ impl Players {
     }
 }
 
+/// Counts the players for a game that two can play, from the faces in view
+/// while its start or results screen is up. Two or more faces make two
+/// players. The count has to hold for a moment before it is believed, and
+/// for longer to go back down, so a face the camera loses for a second does
+/// not end a pair's game. Key T swaps the count by hand, and that then
+/// stands until the game is left.
+#[derive(Clone, Copy, Debug)]
+pub struct Headcount {
+    count: u8,
+    /// How long the faces in view have said something else.
+    differing: f32,
+    forced: Option<u8>,
+}
+
+impl Default for Headcount {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Headcount {
+    /// How long a second face must stay in view, and how long it must be
+    /// gone, before the count changes.
+    pub const JOIN_SECONDS: f32 = 0.5;
+    pub const LEAVE_SECONDS: f32 = 2.0;
+
+    pub fn new() -> Self {
+        Self { count: 1, differing: 0.0, forced: None }
+    }
+
+    /// Takes in one frame's count of faces, and returns the players.
+    pub fn update(&mut self, faces: usize, dt: f32) -> u8 {
+        let seen = if faces >= 2 { 2 } else { 1 };
+        if seen == self.count {
+            self.differing = 0.0;
+        } else {
+            self.differing += dt;
+            if self.differing >= if seen > self.count { Self::JOIN_SECONDS } else { Self::LEAVE_SECONDS } {
+                (self.count, self.differing) = (seen, 0.0);
+            }
+        }
+        self.players()
+    }
+
+    pub fn players(&self) -> u8 {
+        self.forced.unwrap_or(self.count)
+    }
+
+    /// Key T: the other number of players, whatever is in view.
+    pub fn swap(&mut self) {
+        self.forced = Some(3 - self.players());
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn two_faces_in_view_make_two_players_once_they_have_stayed_a_moment() {
+        use super::Headcount;
+        let dt = 1.0 / 60.0;
+        let mut count = Headcount::new();
+        let run = |count: &mut Headcount, faces: usize, seconds: f32| (0..(seconds / dt).round() as usize).map(|_| count.update(faces, dt)).last().unwrap();
+        assert_eq!(run(&mut count, 1, 1.0), 1);
+        assert_eq!(run(&mut count, 0, 1.0), 1, "nobody in view is still one player");
+        // A second face flickering in is not believed; one that stays is.
+        assert_eq!(run(&mut count, 2, Headcount::JOIN_SECONDS - 0.1), 1);
+        assert_eq!(run(&mut count, 1, 0.1), 1);
+        assert_eq!(run(&mut count, 2, Headcount::JOIN_SECONDS + 0.1), 2);
+        assert_eq!(run(&mut count, 4, 1.0), 2, "a crowd is still left against right");
+        // A face lost for a second does not end the pair's game. Gone for good, it does.
+        assert_eq!(run(&mut count, 1, 1.0), 2);
+        assert_eq!(run(&mut count, 2, 0.1), 2);
+        assert_eq!(run(&mut count, 1, Headcount::LEAVE_SECONDS + 0.1), 1);
+        // Key T swaps it by hand, and then the faces no longer decide.
+        count.swap();
+        assert_eq!(count.players(), 2);
+        assert_eq!(run(&mut count, 1, 5.0), 2);
+        count.swap();
+        assert_eq!(run(&mut count, 3, 5.0), 1);
+    }
+
     use super::*;
     use arcade_sdk::Gesture;
 

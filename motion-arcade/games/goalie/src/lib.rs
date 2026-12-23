@@ -9,6 +9,8 @@ use arcade_sdk::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
 
 // Distances are in screen heights, times in seconds.
 const LIVES: u32 = 3;
+/// How long a round lasts on Kids, where there are no lives.
+pub const KIDS_SECONDS: f32 = 60.0;
 /// The ball's size when it reaches the goal line.
 const BALL_RADIUS: f32 = 0.065;
 const GLOVE_SIZE: f32 = 0.07;
@@ -69,6 +71,9 @@ fn mouth(w: f32, h: f32) -> (f32, f32, f32, f32) {
 /// The numbers that differ between the difficulty levels.
 struct Tuning {
     lives: u32,
+    /// On Kids there are no lives: a round lasts this many seconds, a goal
+    /// costs nothing, and the score is the number of shots blocked.
+    timed: Option<f32>,
     /// How near the palm has to be to stop a shot, in screen heights.
     reach: f32,
     /// A shot's seconds in the air: the first, the shortest, and how much
@@ -82,9 +87,9 @@ struct Tuning {
 
 fn tuning(level: Level) -> Tuning {
     level.pick(
-        Tuning { lives: 5, reach: 0.165, flight: (2.3, 1.4, 0.02), gap: (2.5, 1.4, 0.03), doubles_from: None },
-        Tuning { lives: LIVES, reach: REACH, flight: (FLIGHT.0, FLIGHT.1, 0.03), gap: (GAP.0, GAP.1, 0.045), doubles_from: Some(DOUBLES_FROM) },
-        Tuning { lives: LIVES, reach: 0.11, flight: (1.45, 0.6, 0.035), gap: (1.55, 0.45, 0.05), doubles_from: Some(4) },
+        Tuning { lives: 0, timed: Some(KIDS_SECONDS), reach: 0.165, flight: (2.3, 1.4, 0.02), gap: (2.5, 1.4, 0.03), doubles_from: None },
+        Tuning { lives: LIVES, timed: None, reach: REACH, flight: (FLIGHT.0, FLIGHT.1, 0.03), gap: (GAP.0, GAP.1, 0.045), doubles_from: Some(DOUBLES_FROM) },
+        Tuning { lives: LIVES, timed: None, reach: 0.11, flight: (1.45, 0.6, 0.035), gap: (1.55, 0.45, 0.05), doubles_from: Some(4) },
     )
 }
 
@@ -107,6 +112,10 @@ pub struct Goalie {
     saves: [u32; 2],
     streak: [u32; 2],
     best_streak: [u32; 2],
+    /// Goals let in, which on Kids cost nothing.
+    let_in: [u32; 2],
+    /// Seconds into the round.
+    clock: f32,
     flash: f32,
 }
 
@@ -128,6 +137,8 @@ impl Goalie {
             saves: [0; 2],
             streak: [0; 2],
             best_streak: [0; 2],
+            let_in: [0; 2],
+            clock: 0.0,
             flash: 0.0,
         }
     }
@@ -137,9 +148,12 @@ impl Goalie {
         self.popups.clear();
         self.two = players == 2;
         (self.next_in, self.flash) = (1.2, 0.0);
-        let lives = tuning(self.level).lives;
+        // In a timed round nobody goes out: a "life" only says who is playing.
+        let t = tuning(self.level);
+        let lives = if t.timed.is_some() { 1 } else { t.lives };
         self.lives = [lives, if self.two { lives } else { 0 }];
         (self.score, self.faced, self.saves, self.streak, self.best_streak) = ([0; 2], [0; 2], [0; 2], [0; 2], [0; 2]);
+        (self.let_in, self.clock) = ([0; 2], 0.0);
     }
 
     /// For the test bot: each ball still coming as (x and y where it will
@@ -160,6 +174,11 @@ impl Goalie {
     /// For the test bot: the centre of the button that starts a round, if one is showing.
     pub fn button(&self) -> Option<(f32, f32)> {
         self.shell.button()
+    }
+
+    /// For the test bot: seconds into the round.
+    pub fn clock(&self) -> f32 {
+        self.clock
     }
 
     /// For the test bot: (saves, best streak, shots faced, lives, score).
@@ -231,6 +250,8 @@ impl Game for Goalie {
         }
         let dt = input.dt.min(0.05);
         let u = h / 900.0;
+        let timed = tuning(self.level).timed;
+        self.clock += dt;
 
         self.next_in -= dt;
         if self.next_in <= 0.0 {
@@ -256,7 +277,8 @@ impl Game for Goalie {
                         let away = if dx.abs() + dy.abs() > 1.0 { dx.signum() } else { self.rng.range(-1.0, 1.0) };
                         shot.state = State::Saved { vx: away * 0.5 * h, vy: -0.7 * h };
                         self.saves[side] += 1;
-                        let points = 10 + self.streak[side].min(STREAK_BONUS_MOST);
+                        // On Kids the score is simply how many were blocked.
+                        let points = if timed.is_some() { 1 } else { 10 + self.streak[side].min(STREAK_BONUS_MOST) };
                         self.streak[side] += 1;
                         self.best_streak[side] = self.best_streak[side].max(self.streak[side]);
                         self.score[side] += points;
@@ -269,7 +291,10 @@ impl Game for Goalie {
                         out.play_at(Sfx::new(Wave::Triangle, note(pitch), note(pitch + 5.0), 0.14, 0.24), shot.to.0, w);
                     } else if shot.age >= shot.flight + GRACE {
                         shot.state = State::In;
-                        self.lives[side] = self.lives[side].saturating_sub(1);
+                        self.let_in[side] += 1;
+                        if timed.is_none() {
+                            self.lives[side] = self.lives[side].saturating_sub(1);
+                        }
                         self.streak[side] = 0;
                         self.flash = 1.0;
                         self.popups.add(shot.to.0, shot.to.1 - 110.0 * u, "GOAL", 0xFF6B81);
@@ -289,7 +314,7 @@ impl Game for Goalie {
         shots.retain(|shot| shot.since < 0.6);
         self.shots = shots;
 
-        if self.lives == [0; 2] {
+        if self.lives == [0; 2] || timed.is_some_and(|seconds| self.clock >= seconds) {
             self.shots.clear();
             if self.two {
                 self.shell.finish_versus(out);
@@ -303,11 +328,12 @@ impl Game for Goalie {
         let (w, h, u) = (g.w, g.h, g.unit());
         match self.shell.phase {
             Phase::Ready => {
-                let front = Front {
-                    title: "GOALIE",
-                    tagline: "BLOCK EVERY SHOT WITH YOUR HANDS.",
-                    rules: "A RING SHOWS WHERE EACH BALL WILL ARRIVE   3 GOALS AND YOU ARE OUT",
+                let t = tuning(input.level);
+                let rules = match t.timed {
+                    Some(seconds) => format!("A RING SHOWS WHERE EACH BALL WILL ARRIVE   HOW MANY CAN YOU BLOCK IN {seconds} SECONDS?"),
+                    None => format!("A RING SHOWS WHERE EACH BALL WILL ARRIVE   {} GOALS AND YOU ARE OUT", t.lives),
                 };
+                let front = Front { title: "GOALIE", tagline: "BLOCK EVERY SHOT WITH YOUR HANDS.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 draw_glove(g, w / 2.0 - 190.0 * u, 150.0 * u, 58.0 * u, 0.0);
                 draw_soccer_ball(g, w / 2.0, 140.0 * u, 62.0 * u, 0.3, 1.0);
@@ -340,22 +366,32 @@ impl Game for Goalie {
                 }
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
+                let timed = tuning(self.level).timed;
                 if self.two {
                     ui::divider(g);
-                    ui::versus_scores(g, self.score, Some((self.lives, tuning(self.level).lives)));
+                    ui::versus_scores(g, self.score, timed.is_none().then(|| (self.lives, tuning(self.level).lives)));
                     for side in (0..2).filter(|&side| self.lives[side] == 0) {
                         g.text_centered(w * (0.25 + 0.5 * side as f32), h * 0.45, 8.0 * u, "OUT", rgb(ui::PLAYER_COLORS[side], 0.9));
                     }
                 } else {
                     self.shell.draw_score(g, self.score[0]);
-                    ui::hearts(g, self.lives[0], tuning(self.level).lives);
+                    if timed.is_none() {
+                        ui::hearts(g, self.lives[0], tuning(self.level).lives);
+                    }
                 }
+                // On Kids the clock is at the top, and the hints go under it.
+                let top = if let Some(seconds) = timed {
+                    ui::timer_bar(g, seconds - self.clock, seconds);
+                    90.0 * u
+                } else {
+                    0.0
+                };
                 if self.streak[0] >= 3 && !self.two {
-                    g.text_centered(w / 2.0, 40.0 * u, 5.0 * u, &format!("{} SAVES IN A ROW", self.streak[0]), rgb(AMBER, 1.0));
+                    g.text_centered(w / 2.0, top + 40.0 * u, 5.0 * u, &format!("{} SAVES IN A ROW", self.streak[0]), rgb(AMBER, 1.0));
                 } else if input.cursors.is_empty() {
-                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "RAISE YOUR HANDS", rgb(AMBER, 1.0));
+                    g.text_centered(w / 2.0, top + 44.0 * u, 3.0 * u, "RAISE YOUR HANDS", rgb(AMBER, 1.0));
                 } else if self.saves == [0; 2] {
-                    g.text_centered(w / 2.0, 44.0 * u, 3.0 * u, "GET A HAND TO THE RING BEFORE THE BALL", rgb(MUTED, 1.0));
+                    g.text_centered(w / 2.0, top + 44.0 * u, 3.0 * u, "GET A HAND TO THE RING BEFORE THE BALL", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
                 ui::chip(g, true, "ESC = PAUSE", None);
@@ -365,7 +401,7 @@ impl Game for Goalie {
                     let rows = [
                         ("SAVES", self.saves.map(|n| n.to_string())),
                         ("BEST RUN", self.best_streak.map(|n| n.to_string())),
-                        ("SHOTS FACED", self.faced.map(|n| n.to_string())),
+                        ("GOALS LET IN", self.let_in.map(|n| n.to_string())),
                     ];
                     self.shell.draw_versus(g, input, "GOALIE   TWO PLAYERS   ROUND OVER", self.score, &rows);
                     return;
@@ -373,7 +409,7 @@ impl Game for Goalie {
                 let stats = [
                     ("SAVES", self.saves[0].to_string(), PAPER),
                     ("BEST RUN", self.best_streak[0].to_string(), AMBER),
-                    ("SHOTS FACED", self.faced[0].to_string(), PAPER),
+                    ("GOALS LET IN", self.let_in[0].to_string(), PAPER),
                 ];
                 self.shell.draw_over(g, input, "GOALIE   ROUND OVER", self.score[0], stats);
             }
@@ -572,27 +608,45 @@ mod tests {
     }
 
 
-    /// How many lives a round starts with at a level, and how long it lasts
-    /// with nobody in goal.
-    fn unguarded(level: Level) -> (u32, f32) {
+    /// How long a round lasts at a level with nobody in goal, and how many
+    /// goals went in.
+    fn unguarded(level: Level) -> (f32, u32) {
         let mut game = Goalie::new(false, 4);
         game.update(&Input { level, confirm: true, dt: DT, ..Default::default() }, W, H, &mut Out::default());
-        let (lives, mut seconds) = (game.lives[0], 0.0);
+        let mut seconds = 0.0;
         while game.shell.playing() && seconds < 120.0 {
             game.update(&Input { level, dt: DT, ..Default::default() }, W, H, &mut Out::default());
             seconds += DT;
         }
-        (lives, seconds)
+        (seconds, game.let_in[0])
     }
 
     #[test]
-    fn kids_has_more_lives_and_slower_shots_and_advanced_faster_ones() {
+    fn kids_play_against_the_clock_with_no_lives_and_advanced_has_faster_shots() {
         let (kids, normal, advanced) = (unguarded(Level::Kids), unguarded(Level::Normal), unguarded(Level::Advanced));
-        assert_eq!((kids.0, normal.0, advanced.0), (5, LIVES, LIVES));
-        assert!(kids.1 > normal.1 * 1.6, "{kids:?} {normal:?}");
-        assert!(advanced.1 < normal.1, "{advanced:?} {normal:?}");
+        // On Kids goals cost nothing: the round runs its minute however many go in.
+        assert!((kids.0 - KIDS_SECONDS).abs() < 0.1 && kids.1 > LIVES + 5, "{kids:?}");
+        assert_eq!((normal.1, advanced.1), (LIVES, LIVES));
+        assert!(advanced.0 < normal.0, "{advanced:?} {normal:?}");
         // Two at once never comes on Kids, and a palm reaches further there.
         assert!(tuning(Level::Kids).doubles_from.is_none());
         assert!(tuning(Level::Kids).reach > REACH && tuning(Level::Advanced).reach < REACH);
+    }
+
+    #[test]
+    fn on_kids_the_score_is_how_many_shots_were_blocked() {
+        let mut game = Goalie::new(false, 4);
+        game.update(&Input { level: Level::Kids, confirm: true, dt: DT, ..Default::default() }, W, H, &mut Out::default());
+        // A palm on every ring for the first half minute, then nobody in goal.
+        while game.shell.playing() {
+            let cursors = game.targets().first().filter(|_| game.clock < 30.0).map(|t| vec![Cursor { player: 0, id: 1, x: t.0, y: t.1 }]).unwrap_or_default();
+            game.update(&Input { level: Level::Kids, dt: DT, cursors, ..Default::default() }, W, H, &mut Out::default());
+        }
+        let (saves, best, faced, _, score) = game.progress();
+        assert!(saves >= 10 && score == saves && best == saves, "{:?}", game.progress());
+        // A ball may still have been in the air when the time ran out.
+        assert!(faced - saves - game.let_in[0] <= 1);
+        assert!(game.let_in[0] >= 8, "{} went in once nobody was in goal", game.let_in[0]);
+        assert!((game.clock - KIDS_SECONDS).abs() < 0.1);
     }
 }

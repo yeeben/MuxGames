@@ -48,6 +48,10 @@ fn about(level: Level) -> &'static str {
     level.pick("SLOWER, WITH LESS AT ONCE", "THE GAMES AS THEY WERE MADE", "FASTER, WITH MORE AT ONCE")
 }
 
+/// The level the library opens on until someone chooses another: most
+/// players are children.
+pub const STARTS_ON: Level = Level::Kids;
+
 /// The file the chosen level is kept in between runs.
 fn level_file() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join("Library/Application Support/MotionArcade/level.txt"))
@@ -79,7 +83,7 @@ impl Library {
             .filter(|_| saved)
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|text| Level::named(&text))
-            .unwrap_or_default();
+            .unwrap_or(STARTS_ON);
         let mut library = Self {
             entries: Vec::new(),
             cards: Vec::new(),
@@ -531,12 +535,12 @@ mod tests {
     fn a_level_is_chosen_by_a_held_hand_a_click_or_the_d_key() {
         use arcade_sdk::{ARM_SECONDS, Cursor};
         let mut library = Library::new(vec![entry("One", false)], false);
-        assert_eq!(library.level(), Level::Normal);
+        assert_eq!(library.level(), Level::Kids, "it opens on Kids");
         library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
 
-        // A hand held on KIDS: nothing in the time it takes on other
+        // A hand held on NORMAL: nothing in the time it takes on other
         // screens, then chosen once the library's longer hold is up.
-        let (x, y) = library.level_button(Level::Kids);
+        let (x, y) = library.level_button(Level::Normal);
         let dt = 1.0 / 60.0;
         let held = |library: &mut Library, from: f64, seconds: f32| {
             for i in 1..=(seconds / dt).round() as usize {
@@ -545,9 +549,9 @@ mod tests {
             }
         };
         held(&mut library, 0.0, ARM_SECONDS + HOLD_SECONDS - 0.2);
-        assert_eq!(library.level(), Level::Normal);
-        held(&mut library, (ARM_SECONDS + HOLD_SECONDS - 0.2) as f64, 0.4);
         assert_eq!(library.level(), Level::Kids);
+        held(&mut library, (ARM_SECONDS + HOLD_SECONDS - 0.2) as f64, 0.4);
+        assert_eq!(library.level(), Level::Normal);
 
         // A click chooses at once, and says so with a sound.
         let mut out = Out::default();
