@@ -95,8 +95,8 @@ round (in `check/src/hands.rs` for a game played with the hands, in
   closes by itself.
 - A healthy run ends with a line such as `Camera frames: 181 tracked, 0
   dropped.` About 30 frames are tracked each second.
-- Pose Match, Dodge, Jump Rope, Hurdles, Balloon Pump and Hippo Chomp track
-  whole bodies as well as hands. A run of any of them also prints a line such
+- Pose Match, Dodge, Jump Rope, Hurdles, Balloon Pump, Hippo Chomp and Red
+  Light Green Light track whole bodies as well as hands. A run of any of them also prints a line such
   as `Bodies: seen in 2757 of 2759 camera frames, at most 2 at once.`
 - Every run prints a line such as `Hands: read in 180 of 240 camera frames.
   One was placed from its arm in 35.` A hand the camera cannot read (a fist,

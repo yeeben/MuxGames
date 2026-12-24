@@ -25,7 +25,7 @@ pub fn library(rec: &mut Recorder) -> Result<(), String> {
     // Hands choose nothing here. One resting on a card, on NEXT and on a
     // difficulty for five seconds each must pick no game, turn no page and
     // leave the difficulty alone.
-    let next = library.next_button().ok_or("The library has only one page for fifteen games.")?;
+    let next = library.next_button().ok_or("The library has only one page for seventeen games.")?;
     let mut now = 0.0f64;
     for (x, y) in [library.card(1), next, library.level_button(Level::Advanced)] {
         for _ in 0..(5.0 / DT) as usize {
