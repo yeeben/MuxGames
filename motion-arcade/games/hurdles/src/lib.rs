@@ -1,22 +1,28 @@
 //! Hurdles: everyone in view runs a lane of hurdles and jumps each one.
 //!
 //! The host tracks every body the camera can see, and everyone in view
-//! plays, up to four. The track runs away from you to the horizon, with a
+//! plays, up to four. A farm track runs away from you to the horizon, with a
 //! lane for each player side by side and a runner in each, seen from behind,
-//! whose head is the player's own face. The runners run by themselves; the
-//! hurdles come towards them out of the distance, the same in every lane,
-//! and each player jumps on the spot to send their runner over each one. A hurdle cleared scores, more for each
+//! in an animal suit with the player's own face in its hood. The runners run
+//! by themselves; the hurdles, which are barn gates, come towards them out of
+//! the distance, the same in every lane, and each player jumps on the spot to
+//! send their runner over each one. A hurdle cleared scores, more for each
 //! one in a row; a hurdle hit is knocked over and scores nothing. A round is
 //! 20 hurdles, which come quicker and closer together as it goes, and
 //! clearing every one earns a bonus.
 //!
 //! A jump is read from the shoulders (see `arcade_sdk::jump`), so the camera
-//! need not see anyone's feet.
+//! need not see anyone's feet. How it all looks is in `farm`.
+
+mod farm;
+
+pub use farm::cover;
 
 use arcade_sdk::jump::Jumper;
 use arcade_sdk::party::{self, Roster, Seat, Spot};
-use arcade_sdk::ui::{self, AMBER, Front, GREEN, MUTED, PANEL, PAPER, Phase, Shell, Standing};
+use arcade_sdk::ui::{self, AMBER, Front, GREEN, MUTED, PAPER, Phase, Shell, Standing};
 use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
+use farm::{HURDLE_HEIGHT, SIGHT, View};
 
 pub const HURDLES: usize = 20;
 /// A hurdle cleared scores this, and this much more for each one cleared
@@ -50,8 +56,6 @@ const MOST_DELAY: f32 = 0.2;
 /// Someone out of view for this long is not judged.
 const AWAY: f32 = 1.0;
 const RED: u32 = 0xFF4D5E;
-const TRACK: u32 = 0xB5523B;
-const TRACK_DARK: u32 = 0xA5482F;
 
 /// The numbers that differ between the difficulty levels. Pairs are the
 /// value at the start and at the end of the run.
@@ -182,15 +186,6 @@ impl Hurdles {
         self.lay_course();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
-    }
-
     /// For the test bot: seconds into the run, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -218,15 +213,12 @@ impl Hurdles {
         self.players.seats.iter().map(|s| (s.data.score, s.data.cleared, s.data.hits, s.data.best_streak)).collect()
     }
 
-    fn update_round(&mut self, input: &Input, w: f32, _h: f32, out: &mut Out) {
+    fn update_round(&mut self, input: &Input, w: f32, out: &mut Out) {
         let dt = input.dt.min(0.05);
         let t = tuning(self.level);
-        let people: Vec<(u32, f32, f32)> = input.bodies.iter().filter_map(|b| b.center().map(|c| (b.id, c.0, c.1))).collect();
-        let seen: Vec<usize> = (0..input.bodies.len()).filter(|&i| input.bodies[i].center().is_some()).collect();
         // Newcomers join before the run starts, not in the middle of it.
-        let sitting = self.players.seat(&people, self.countdown > 0.0, dt, w, || Runner { air_at: -10.0, ..Default::default() });
-        for (seat, person) in self.players.seats.iter_mut().zip(&sitting) {
-            let body = person.map(|i| &input.bodies[seen[i]]);
+        let seated = self.players.seat_bodies(&input.bodies, self.countdown > 0.0, dt, w, || Runner { air_at: -10.0, ..Default::default() });
+        for (seat, body) in self.players.seats.iter_mut().zip(seated) {
             let runner = &mut seat.data;
             runner.jumper.update(body, dt, t.take_off);
             runner.head = body.and_then(party::head_of);
@@ -234,14 +226,9 @@ impl Hurdles {
             runner.cheer = (runner.cheer - dt * 1.4).max(0.0);
         }
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
+            if ui::count_down(&mut self.countdown, dt, out) {
                 self.players.number_from_left();
-                out.play(Sfx::new(Wave::Square, 990.0, 990.0, 0.25, 0.2));
+                out.play(ui::sfx_go());
             }
             return;
         }
@@ -324,14 +311,12 @@ impl Game for Hurdles {
             self.begin();
         }
         if self.shell.playing() {
-            self.update_round(input, w, h, out);
+            self.update_round(input, w, out);
         } else {
             // On the menus the players' pictures follow their heads.
-            let people: Vec<(u32, f32, f32)> = input.bodies.iter().filter_map(|b| b.center().map(|c| (b.id, c.0, c.1))).collect();
-            let seen: Vec<usize> = (0..input.bodies.len()).filter(|&i| input.bodies[i].center().is_some()).collect();
-            let sitting = self.players.seat(&people, false, input.dt, w, Runner::default);
-            for (seat, person) in self.players.seats.iter_mut().zip(&sitting) {
-                seat.data.head = person.and_then(|i| party::head_of(&input.bodies[seen[i]]));
+            let seated = self.players.seat_bodies(&input.bodies, false, input.dt, w, Runner::default);
+            for (seat, body) in self.players.seats.iter_mut().zip(seated) {
+                seat.data.head = body.and_then(party::head_of);
             }
         }
     }
@@ -345,12 +330,7 @@ impl Game for Hurdles {
                 let front = Front { title: "HURDLES", tagline: "JUMP ON THE SPOT TO SEND YOUR RUNNER OVER EACH HURDLE.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 cover(g, w / 2.0, 150.0 * u, u * 1.25);
-                let people = match input.bodies.len() {
-                    0 => ("NOBODY IN VIEW YET. STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS.".to_string(), AMBER),
-                    1 => ("1 PERSON IN VIEW. EVERYONE IN VIEW GETS A LANE, UP TO 4.".to_string(), GREEN),
-                    n => (format!("{n} PEOPLE IN VIEW. EVERYONE IN VIEW GETS A LANE, UP TO 4."), GREEN),
-                };
-                g.text_centered(w / 2.0, 552.0 * u, 2.4 * u, &people.0, rgb(people.1, 1.0));
+                party::people_line(g, input.bodies.len(), "GETS A LANE", "STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS.");
             }
             Phase::Playing => self.render_round(g, input),
             Phase::Over { .. } => {
@@ -398,171 +378,19 @@ impl Game for Hurdles {
     }
 }
 
-/// The view down the track: the hurdles come from the horizon towards the
-/// runners, who are seen from behind, side by side, one lane each.
-struct View {
-    /// The middle of the track, the height of the horizon, and the height of
-    /// the line the runners' feet are on, in pixels.
-    cx: f32,
-    horizon: f32,
-    near: f32,
-    /// How wide a lane is at the runners' feet.
-    lane_w: f32,
-    lanes: usize,
-}
-
-/// How quickly things shrink with distance: something one hurdle's approach
-/// ahead looks a quarter of the size it does at the runners' feet.
-const DEPTH: f32 = 3.0;
-/// How far ahead a hurdle can be seen, so the next two or three are in view.
-const SIGHT: f32 = 3.2;
-
-impl View {
-    fn new(w: f32, h: f32, lanes: usize) -> Self {
-        let u = h / 900.0;
-        let lanes = lanes.max(1);
-        let lane_w = (0.92 * w / lanes as f32).min(if lanes == 1 { 400.0 } else { 330.0 } * u);
-        Self { cx: w / 2.0, horizon: 0.3 * h, near: 0.8 * h, lane_w, lanes }
-    }
-
-    /// How big something `ahead` lane lengths in front of the runners looks,
-    /// against the same thing at their feet. Things just behind them look
-    /// bigger, and soon slide off the bottom of the screen.
-    fn scale(&self, ahead: f32) -> f32 {
-        1.0 / (1.0 + DEPTH * ahead).max(0.35)
-    }
-
-    /// How far ahead the ground at screen height `y` is.
-    fn ahead_at(&self, y: f32) -> f32 {
-        let scale = ((y - self.horizon) / (self.near - self.horizon)).max(0.001);
-        (1.0 / scale - 1.0) / DEPTH
-    }
-
-    /// Where on screen the ground is, `across` lane widths from the middle
-    /// of the track and `ahead` lane lengths in front of the runners.
-    fn ground(&self, across: f32, ahead: f32) -> (f32, f32) {
-        let scale = self.scale(ahead);
-        (self.cx + across * self.lane_w * scale, self.horizon + (self.near - self.horizon) * scale)
-    }
-
-    /// How far across the middle of a lane is.
-    fn lane(&self, lane: usize) -> f32 {
-        lane as f32 - (self.lanes as f32 - 1.0) / 2.0
-    }
-}
-
-/// The track, in bands that slide towards the runners as they run, with a
-/// white line between the lanes.
-fn draw_track(g: &mut Shapes, view: &View, run: f32) {
-    let (h, u) = (g.h, g.unit());
-    let half = view.lanes as f32 / 2.0;
-    let step = 6.0 * u;
-    let mut y = view.horizon + step;
-    while y < h {
-        let ahead = view.ahead_at(y + step / 2.0);
-        let band = ((ahead + run) / 0.1).floor() as i64;
-        let half_w = half * view.lane_w * view.scale(ahead);
-        g.rect(view.cx - half_w, y, 2.0 * half_w, step + 1.0, rgb(if band.rem_euclid(2) == 0 { TRACK } else { TRACK_DARK }, 0.95));
-        y += step;
-    }
-    let (far, near) = (view.ahead_at(view.horizon + step), view.ahead_at(h));
-    for line in 0..=view.lanes {
-        let across = line as f32 - half;
-        let (a, b) = (view.ground(across, far), view.ground(across, near));
-        g.line(a.0, a.1, b.0, b.1, 4.0 * u, rgb(PAPER, 0.85));
-    }
-}
-
-/// A hurdle seen from the front, standing on the ground at (`x`, `ground`),
-/// `wide` across. One that was hit lies flat.
-fn draw_hurdle(g: &mut Shapes, x: f32, ground: f32, wide: f32, knocked: bool) {
-    let tall = wide * HURDLE_HEIGHT;
-    let bar = tall * 0.3;
-    let post = wide * 0.05;
-    let top = if knocked { ground - bar * 0.7 } else { ground - tall };
-    if !knocked {
-        for side in [-1.0, 1.0] {
-            g.rect(x + side * (wide / 2.0 - post) - post / 2.0, top, post, tall, rgb(0x2B2F38, 1.0));
-            g.rect(x + side * (wide / 2.0 - post) - post * 1.5, ground - post * 0.6, post * 3.0, post * 0.6, rgb(0x2B2F38, 1.0));
-        }
-    }
-    let height = if knocked { bar * 0.7 } else { bar };
-    g.rrect(x - wide / 2.0, top, wide, height, height * 0.2, rgb(if knocked { 0xC9C4B8 } else { 0xF5F2EA }, 1.0));
-    for stripe in 0..5 {
-        let left = x - wide / 2.0 + wide * (0.08 + 0.19 * stripe as f32);
-        g.rect(left, top, wide * 0.08, height, rgb(RED, if knocked { 0.7 } else { 1.0 }));
-    }
-}
-
-/// How tall a hurdle is, as a share of its width.
-const HURDLE_HEIGHT: f32 = 0.42;
-
-/// A runner seen from behind: a figure in `color` with its feet at (`x`,
-/// `feet`), `tall` from feet to shoulders, and a big head that is the
-/// player's own face. `stride` turns the legs and arms, `tucked` (0 to 1)
-/// lifts both feet for a jump, and `lean` tips it over for a stumble.
-#[allow(clippy::too_many_arguments)]
-fn draw_runner(g: &mut Shapes, x: f32, feet: f32, tall: f32, color: u32, face: Option<Spot>, stride: f32, tucked: f32, lean: f32) {
-    let ink = rgb(color, 1.0);
-    let dark = rgb(0x14171D, 0.35);
-    let limb = tall * 0.13;
-    let tip = lean * 0.3 * tall;
-    let (hips, shoulders) = (feet - 0.5 * tall, feet - tall + lean * 0.12 * tall);
-    let swing = stride.sin();
-    for (side, forward) in [(-1.0f32, swing.max(0.0)), (1.0, (-swing).max(0.0))] {
-        // A leg: the foot comes up behind on its stride, and both come up in a jump.
-        let lift = forward * (1.0 - tucked) + 0.8 * tucked;
-        let hip = (x + side * 0.13 * tall, hips);
-        let foot = (x + side * (0.14 + 0.12 * tucked) * tall, feet - lift * 0.3 * tall);
-        let knee = ((hip.0 + foot.0) / 2.0 + side * (0.04 + 0.14 * lift) * tall, (hip.1 + foot.1) / 2.0 - lift * 0.05 * tall);
-        g.line(hip.0, hip.1, knee.0, knee.1, limb, ink);
-        g.line(knee.0, knee.1, foot.0, foot.1, limb, ink);
-        g.ellipse(foot.0, foot.1, limb * 0.7, limb * (0.45 + 0.4 * lift), 0.0, ink);
-        // The arm on the other side comes up with it; both go up in a jump.
-        let up = (1.0 - forward) * (1.0 - tucked) * swing.abs() + tucked;
-        let shoulder = (x + tip + side * 0.24 * tall, shoulders + 0.07 * tall);
-        let elbow = (shoulder.0 + side * (0.1 + 0.08 * tucked) * tall, shoulder.1 + (0.2 - 0.14 * up) * tall);
-        let hand = (elbow.0 + side * 0.03 * tall, elbow.1 + (0.14 - 0.4 * up) * tall);
-        g.line(shoulder.0, shoulder.1, elbow.0, elbow.1, limb * 0.85, ink);
-        g.line(elbow.0, elbow.1, hand.0, hand.1, limb * 0.85, ink);
-        g.circle(hand.0, hand.1, limb * 0.55, ink);
-    }
-    // The back, with shorts, so it reads as someone running away from you.
-    g.rrect(x + tip / 2.0 - 0.25 * tall, shoulders, 0.5 * tall, hips - shoulders + 0.06 * tall, 0.12 * tall, ink);
-    g.rrect(x + tip / 4.0 - 0.25 * tall, hips - 0.1 * tall, 0.5 * tall, 0.16 * tall, 0.06 * tall, dark);
-    let r = tall * 0.5;
-    party::portrait(g, x + tip, shoulders - r * 0.8, r, color, face);
-}
-
 impl Hurdles {
     fn render_round(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (g.w, g.h, g.unit());
         let t = tuning(self.level);
 
-        // The players in the camera picture, tagged so each knows their lane.
-        for seat in &self.players.seats {
-            if let Some(head) = seat.data.head.filter(|_| seat.in_view()) {
-                let color = if seat.data.jumper.airborne { GREEN } else { seat.color() };
-                party::head_tag(g, head, &seat.tag(), color, 1.0);
-            }
-        }
-
         // The track, a lane for each player, the first player's on the left.
         let view = View::new(w, h, self.players.len());
-        draw_track(g, &view, self.run);
+        farm::draw_farm(g, &view, self.run, input.now as f32);
         // The finish line, after the last hurdle.
         if let Some(&last) = self.places.last() {
             let ahead = last + self.speed(self.clock) * RUN_OUT * 0.8 - self.run;
             if ahead < SIGHT && ahead > -0.1 {
-                let scale = view.scale(ahead);
-                let squares = view.lanes * 8;
-                let (left, y) = view.ground(-(view.lanes as f32) / 2.0, ahead);
-                let size = view.lane_w * scale / 8.0;
-                for square in 0..squares * 2 {
-                    let (column, row) = (square % squares, square / squares);
-                    let color = if (column + row) % 2 == 0 { rgb(PAPER, 0.95) } else { rgb(0x14171D, 0.95) };
-                    g.rect(left + column as f32 * size, y - (2 - row) as f32 * size * 0.5, size + 0.5, size * 0.5 + 0.5, color);
-                }
+                farm::draw_finish(g, &view, ahead);
             }
         }
         // Each lane's hurdles: the ones ahead behind the runner, far ones first.
@@ -570,7 +398,7 @@ impl Hurdles {
             let ahead = self.places[i] - self.run;
             let knocked = self.players.seats.get(lane).is_some_and(|seat| seat.data.went.get(i) == Some(&Some(false)));
             let (x, ground) = view.ground(view.lane(lane), ahead);
-            draw_hurdle(g, x, ground, 0.78 * view.lane_w * view.scale(ahead), knocked);
+            farm::draw_hurdle(g, x, ground, 0.78 * view.lane_w * view.scale(ahead), knocked);
         };
         let seen = |i: &usize| self.places[*i] - self.run < SIGHT && self.places[*i] - self.run > -0.12;
         for lane in 0..view.lanes {
@@ -588,15 +416,18 @@ impl Hurdles {
             let lift = ((runner.jumper.lift - 0.04).max(0.0) / (t.take_off - 0.04).max(0.01)).min(1.3);
             let rise = lift * tall * 1.05;
             let stride = if self.countdown > 0.0 { 0.6 } else { self.run * 26.0 };
-            let ink = if runner.stumble > 0.0 && (runner.stumble * 12.0) as i32 % 2 == 0 { RED } else { seat.color() };
-            g.ellipse(x, ground + 4.0 * u, figure * 0.42 * (1.0 - 0.35 * lift.min(1.0)), 9.0 * u, 0.0, rgb(0x000000, 0.4));
-            draw_runner(g, x, ground - rise, figure, ink, runner.head.filter(|_| seat.in_view()), stride, lift.min(1.0), runner.stumble.min(1.0));
+            let light = if runner.stumble > 0.0 && (runner.stumble * 12.0) as i32 % 2 == 0 { [1.25, 0.6, 0.5, 0.35] } else { farm::EVENING };
+            g.glow(x, ground + 2.0 * u, figure * 0.62 * (1.0 - 0.3 * lift.min(1.0)), 15.0 * u, rgb(0x2A1405, 0.8 - 0.35 * lift.min(1.0)));
+            farm::draw_runner(g, x, ground - rise, figure, seat.number - 1, seat.color(), runner.head.filter(|_| seat.in_view()), stride, lift.min(1.0), runner.stumble.min(1.0), light);
+            if runner.stumble > 0.0 {
+                farm::draw_crash(g, x, ground, figure, runner.stumble);
+            }
             // What the last hurdle did, over the runner's head.
             let over = ground - rise - figure * 2.0 - 40.0 * u;
             if runner.cheer > 0.0 {
-                g.text_centered(x, over, 4.0 * u, &format!("+{}", runner.last_points), rgb(GREEN, runner.cheer.min(0.5) * 2.0));
+                farm::shout(g, x, over, &format!("+{}", runner.last_points), GREEN, runner.cheer);
             } else if runner.stumble > 0.0 {
-                g.text_centered(x, over, 4.0 * u, "HIT", rgb(RED, runner.stumble.min(0.5) * 2.0));
+                farm::shout(g, x, over, "HIT", RED, runner.stumble);
             }
         }
         // The hurdles the runners have passed, in front of them.
@@ -610,10 +441,11 @@ impl Hurdles {
             let (x, ground) = view.ground(view.lane(lane), 0.0);
             let (chip_w, chip_h) = (230.0 * u, 56.0 * u);
             let top = ground + 34.0 * u;
-            g.rrect(x - chip_w / 2.0, top, chip_w, chip_h, 16.0 * u, rgb(PANEL, 0.88));
-            g.rect(x - chip_w / 2.0 + 14.0 * u, top + 12.0 * u, 6.0 * u, chip_h - 24.0 * u, rgb(seat.color(), 1.0));
+            ui::panel(g, x - chip_w / 2.0, top, chip_w, chip_h, 16.0 * u, 1.0);
+            g.rrect(x - chip_w / 2.0 + 12.0 * u, top + 12.0 * u, 7.0 * u, chip_h - 24.0 * u, 3.5 * u, rgb(seat.color(), 1.0));
             g.text(x - chip_w / 2.0 + 32.0 * u, top + 19.0 * u, 2.6 * u, &seat.tag(), rgb(seat.color(), 1.0));
-            g.text_right(x + chip_w / 2.0 - 18.0 * u, top + 10.0 * u, 5.0 * u, &seat.data.score.to_string(), rgb(PAPER, 1.0));
+            let score = seat.data.score.to_string();
+            ui::figures(g, x + chip_w / 2.0 - 20.0 * u - Shapes::title_width(4.8 * u, &score), top + 10.0 * u, 4.8 * u, &score, rgb(0xFFE9B8, 1.0));
             if seat.unseen > AWAY {
                 g.text_centered(x, top - 26.0 * u, 2.4 * u, "OUT OF VIEW", rgb(AMBER, 1.0));
             }
@@ -622,20 +454,29 @@ impl Hurdles {
         // How far through the run it is, top centre.
         let (bar_w, bar_h) = (500.0 * u, 14.0 * u);
         let bar_x = w / 2.0 - bar_w / 2.0;
-        g.rrect(bar_x - 20.0 * u, 34.0 * u, bar_w + 40.0 * u, 78.0 * u, 20.0 * u, rgb(PANEL, 0.7));
-        g.rrect(bar_x, 52.0 * u, bar_w, bar_h, bar_h / 2.0, rgb(0xFFFFFF, 0.1));
-        let done = self.passed as f32 / self.times.len().max(1) as f32;
-        g.rrect(bar_x, 52.0 * u, (bar_w * done).max(bar_h), bar_h, bar_h / 2.0, rgb(ui::CYAN, 1.0));
+        ui::panel(g, bar_x - 20.0 * u, 34.0 * u, bar_w + 40.0 * u, 78.0 * u, 20.0 * u, 0.95);
+        ui::meter(g, bar_x, 52.0 * u, bar_w, bar_h, self.passed as f32 / self.times.len().max(1) as f32, AMBER);
         let text = if self.passed >= self.times.len() { "TO THE FINISH".to_string() } else { format!("HURDLE {} OF {}", self.passed + 1, self.times.len()) };
         g.text_centered(w / 2.0, 80.0 * u, 3.0 * u, &text, rgb(PAPER, 1.0));
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
+            ui::panel(g, 28.0 * u, 42.0 * u, Shapes::text_width(2.4 * u, &best) + 40.0 * u, 52.0 * u, 16.0 * u, 0.95);
             g.text(48.0 * u, 60.0 * u, 2.4 * u, &best, rgb(MUTED, 1.0));
         }
+        // The players as the camera sees them, tagged so each knows their lane.
+        let heads: Vec<(Spot, String, u32)> = self
+            .players
+            .seats
+            .iter()
+            .filter(|seat| seat.in_view())
+            .filter_map(|seat| Some((seat.data.head?, seat.tag(), if seat.data.jumper.airborne { GREEN } else { seat.color() })))
+            .collect();
+        farm::draw_mirror(g, &heads);
 
         if self.countdown > 0.0 {
-            g.circle(w / 2.0, 220.0 * u, 96.0 * u, rgb(PANEL, 0.88));
-            g.text_centered(w / 2.0, 220.0 * u - 56.0 * u, 16.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
+            let px = 17.0 * u;
+            g.glow(w / 2.0, 262.0 * u, 170.0 * u, 130.0 * u, rgb(0x2A1405, 0.6));
+            g.title(w / 2.0, 262.0 * u - 3.5 * px, px, &format!("{}", self.countdown.ceil() as u32), rgb(ui::TITLE[0], 1.0), rgb(ui::TITLE[1], 1.0), rgb(0x5A2A12, 1.0));
         }
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS", AMBER))
@@ -646,31 +487,12 @@ impl Hurdles {
         };
         if let Some((text, color)) = hint {
             let width = Shapes::text_width(2.8 * u, text) + 40.0 * u;
-            g.rrect(w / 2.0 - width / 2.0, 128.0 * u, width, 44.0 * u, 14.0 * u, rgb(PANEL, 0.8));
+            ui::panel(g, w / 2.0 - width / 2.0, 128.0 * u, width, 44.0 * u, 14.0 * u, 0.95);
             g.text_centered(w / 2.0, 140.0 * u, 2.8 * u, text, rgb(color, 1.0));
         }
         ui::tracking_chip(g, input);
         ui::chip(g, true, "ESC = PAUSE", None);
     }
-}
-
-/// The picture on this game's library card: the track running away to the
-/// horizon, a hurdle coming, and a runner in the air over another.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let (horizon, near) = (cy - 60.0 * u, cy + 50.0 * u);
-    let half_at = |y: f32| 14.0 * u + (y - horizon) / (near - horizon) * 150.0 * u;
-    let mut y = horizon;
-    while y < near {
-        let band = ((1.0 / ((y - horizon) / (near - horizon)).max(0.06)) * 1.6) as i32;
-        g.rect(cx - half_at(y), y, 2.0 * half_at(y), 4.0 * u + 0.5, rgb(if band % 2 == 0 { TRACK } else { TRACK_DARK }, 1.0));
-        y += 4.0 * u;
-    }
-    for side in [-1.0, 1.0] {
-        g.line(cx + side * half_at(horizon), horizon, cx + side * half_at(near), near, 3.0 * u, rgb(PAPER, 0.85));
-    }
-    draw_hurdle(g, cx, horizon + 26.0 * u, 62.0 * u, false);
-    draw_hurdle(g, cx, near - 6.0 * u, 150.0 * u, false);
-    draw_runner(g, cx, near - 62.0 * u, 34.0 * u, party::COLORS[0], None, 0.9, 1.0, 0.0);
 }
 
 arcade_sdk::export_game!(hurdles, Hurdles, cover);
@@ -726,7 +548,7 @@ mod tests {
         let first = bodies(&game, hoppers);
         game.update(&Input { dt: DT, level, bodies: first, confirm: true, ..Default::default() }, W, H, &mut Out::default());
         for _ in 0..(120.0 / DT) as usize {
-            if !game.playing() {
+            if !game.shell.playing() {
                 break;
             }
             let now = bodies(&game, hoppers);
