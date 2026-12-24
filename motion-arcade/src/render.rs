@@ -91,6 +91,7 @@ impl Renderer {
 
         let mut renderer = Self::build(device, queue, config.format, config.width, config.height);
         renderer.surface = Some((surface, config));
+        renderer.make_sheets_behind();
         Ok(renderer)
     }
 
@@ -180,7 +181,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&repeating) },
             ],
         });
-        let sheets = Sheets::new(&device, &sampler);
+        let sheets = Sheets::new(&device, &queue, &sampler);
 
         let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
@@ -270,6 +271,12 @@ impl Renderer {
             );
         }
         texture
+    }
+
+    /// Makes games' sheets of pictures on a thread from now on, so that no
+    /// frame waits for one. Until a sheet is ready its pictures are left out.
+    pub fn make_sheets_behind(&mut self) {
+        self.sheets.make_behind();
     }
 
     /// Follows this many rays each way for a texel of the sheets of pictures
@@ -365,7 +372,7 @@ impl Renderer {
         all.place_patches(rect.x, rect.y, rect.w, rect.h);
         self.queue.write_buffer(&self.vertex_buffer, 0, all.bytes());
         let (sheets, turns) = all.sheets();
-        self.sheets.ready(&self.device, &self.queue, sheets);
+        self.sheets.ready(sheets);
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
@@ -488,3 +495,41 @@ impl Renderer {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arcade_sdk::rgb;
+
+    /// A camera picture of three upright stripes, red, green and blue from
+    /// the camera's left, so blue is on the left of the mirrored screen.
+    fn stripes() -> CamFrame {
+        let (width, height) = (96u32, 60u32);
+        let data = (0..width * height).flat_map(|i| [[0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255]][(i % width / 32) as usize]).collect();
+        CamFrame { width, height, stride: width * 4, data }
+    }
+
+    #[test]
+    fn pieces_of_the_camera_picture_are_cut_out_in_among_the_shapes() {
+        let (w, h) = (480u32, 300u32);
+        let mut renderer = Renderer::offscreen(w, h).unwrap();
+        renderer.upload_camera(&stripes());
+        let rect = CamRect::fill(w as f32, h as f32, 96.0 / 60.0);
+        let mut g = Shapes::new(w as f32, h as f32);
+        g.rect(0.0, 0.0, w as f32, h as f32, rgb(0x808080, 1.0));
+        // A face from the red side of the screen, drawn at the left, and
+        // under a black bar.
+        g.camera_disc((400.0, 150.0, 40.0), 60.0, 60.0, 40.0);
+        g.rect(50.0, 50.0, 20.0, 20.0, rgb(0x000000, 1.0));
+        // The whole picture, small.
+        g.camera_box(300.0, 200.0, 160.0, 90.0, 12.0);
+        let pixels = renderer.draw_offscreen_over(Some((rect, None)), &g).unwrap();
+        let at = |x: usize, y: usize| &pixels[(y * w as usize + x) * 4..][..3];
+        let gray = at(200, 150).to_vec();
+        assert_eq!(at(60, 32), [255, 0, 0], "the face");
+        assert_eq!(at(60, 60), [0, 0, 0], "what is drawn over the face");
+        assert_eq!(at(95, 95), gray, "outside the round face");
+        assert_eq!([at(320, 245), at(380, 245), at(440, 245)], [[0, 0, 255], [0, 255, 0], [255, 0, 0]], "the small picture");
+        assert_eq!(at(301, 201), gray, "its round corner");
+    }
+}

@@ -153,8 +153,8 @@ pub fn veil(g: &mut Shapes, alpha: f32) {
     g.fade_rect(0.0, 0.0, w, h * 0.5, rgb(0x141B31, 0.78 * alpha), rgb(0x0B0F1D, 0.62 * alpha));
     g.fade_rect(0.0, h * 0.5, w, h * 0.5, rgb(0x0B0F1D, 0.62 * alpha), rgb(0x05070D, 0.92 * alpha));
     g.shine(w * 0.5, -0.12 * h, 0.72 * w, 0.75 * h, rgb(0xFFB35C, 0.13 * alpha));
-    g.shine(w * 0.08, h * 0.9, 0.42 * w, 0.5 * h, rgb(0x3C6BFF, 0.05 * alpha));
-    g.shine(w * 0.94, h * 0.85, 0.42 * w, 0.5 * h, rgb(0xB04CFF, 0.04 * alpha));
+    g.shine(w * 0.08, h * 0.9, 0.42 * w, 0.5 * h, rgb(0x2E8CA0, 0.07 * alpha));
+    g.shine(w * 0.94, h * 0.85, 0.42 * w, 0.5 * h, rgb(0x2E8CA0, 0.06 * alpha));
 }
 
 /// A game's name across its start screen, 250 design units from the top.
@@ -652,8 +652,8 @@ pub fn versus_scores(g: &mut Shapes, scores: [u32; 2], lives: Option<([u32; 2], 
         let x = if player == 0 { 28.0 * u } else { w - 28.0 * u - width };
         panel(g, x, 24.0 * u, width, tall * u, 20.0 * u, 0.86);
         g.rrect(x + 6.0 * u, 44.0 * u, 7.0 * u, (tall - 40.0) * u, 3.5 * u, rgb(PLAYER_COLORS[player], 1.0));
-        g.text(x + 24.0 * u, 36.0 * u, 2.5 * u, &format!("PLAYER {}", player + 1), rgb(PLAYER_COLORS[player], 1.0));
-        figures(g, x + 24.0 * u, 64.0 * u, size * 0.96 * u, &text, rgb(0xFFE9B8, 1.0));
+        g.text(x + 24.0 * u, 34.0 * u, 2.5 * u, &format!("PLAYER {}", player + 1), rgb(PLAYER_COLORS[player], 1.0));
+        figures(g, x + 24.0 * u, 68.0 * u, size * 0.88 * u, &text, rgb(0xFFE9B8, 1.0));
         if let Some((left, of)) = lives {
             for i in 0..of {
                 let color = if i < left[player] { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };

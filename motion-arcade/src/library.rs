@@ -307,12 +307,16 @@ impl Library {
                     g.text(card.x + 24.0 * cu, foot_y, foot, "CANNOT BE PLAYED", rgb(DIM, 1.0));
                 }
                 None => {
-                    g.text_centered(cx, top + 202.0 * cu, 1.8 * cu, &entry.tagline.to_uppercase(), rgb(MUTED, 1.0));
+                    let tagline = entry.tagline.to_uppercase();
+                    let px = (1.8 * cu).min((card.w - 44.0 * cu) / Shapes::text_width(1.0, &tagline).max(1.0));
+                    g.text_centered(cx, top + 202.0 * cu, px, &tagline, rgb(MUTED, 1.0));
                     let best = self.bests[i].map_or("NOT PLAYED YET".to_string(), |best| format!("BEST {best}"));
                     g.text(card.x + 24.0 * cu, foot_y, foot, &best, rgb(AMBER, 1.0));
                     if entry.players.1 >= 2 {
-                        // In the top corner, clear of the picture.
+                        // In the top corner, on a dark tab in case the picture reaches it.
                         let label = format!("{}-{} PLAYERS", entry.players.0, entry.players.1);
+                        let wide = Shapes::text_width(1.7 * cu, &label) + 18.0 * cu;
+                        g.rrect(card.x + card.w - 17.0 * cu - wide, top + 16.0 * cu, wide, 24.0 * cu, 8.0 * cu, rgb(0x0B0E16, 0.62));
                         g.text_right(card.x + card.w - 26.0 * cu, top + 22.0 * cu, 1.7 * cu, &label, rgb(PAPER, 0.8));
                     }
                 }

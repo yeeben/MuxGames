@@ -3,16 +3,28 @@
 //! once, and keeps what it finds in two textures: the colour of each picture,
 //! and which way every part of it faces, how glossy it is and how much of a
 //! game's tint it takes. Drawing from a sheet is then one rectangle.
+//!
+//! Making a sheet can take a second, so the app does it on a thread of its
+//! own, a piece at a time, and carries on drawing. Until a sheet is ready its
+//! pictures are left out. For pictures of the screen it is made on the spot.
 
-use arcade_sdk::art::{Art, PRELUDE};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
+
+use arcade_sdk::art::{Art, Cell, PRELUDE};
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const FACING: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Sheets kept made. A game uses one or two; the library's cards a few more.
 const KEPT: usize = 8;
-/// The GPU makes a sheet a piece at a time, this many texels square, so that
-/// it never keeps the display waiting for long.
+/// The GPU makes a sheet a piece at a time, this many texels square: small
+/// ones while the app is drawing, which may have to wait for one to finish,
+/// and smallest for scenery, which takes the most work.
 const PIECE: u32 = 256;
+const MODEL_PIECE: u32 = 128;
+const PICTURE_PIECE: u32 = 64;
 
 /// After a sheet's own shader: one triangle pair for each cell, and what each
 /// texel of it is.
@@ -62,12 +74,12 @@ fn make_picture(i: Placed) -> Made {
     let step = vec2f(abs(dpdx(i.at.x)), abs(dpdy(i.at.y)));
     let shape = max(vec2f(1.0), vec2f(step.y / step.x, step.x / step.y));
     var color = vec4f(0.0);
-    for (var s = 0; s < SAMPLES * SAMPLES; s++) {
-        let off = (vec2f(f32(s % SAMPLES), f32(s / SAMPLES)) + 0.5) / f32(SAMPLES) - 0.5;
+    for (var s = 0; s < FEWER * FEWER; s++) {
+        let off = (vec2f(f32(s % FEWER), f32(s / FEWER)) + 0.5) / f32(FEWER) - 0.5;
         let c = picture(i.cell, (i.at + off * step) * shape, step.y / step.x);
         color += vec4f(c.rgb * c.a, c.a);
     }
-    return Made(color / f32(SAMPLES * SAMPLES), vec4f(0.0));
+    return Made(color / f32(FEWER * FEWER), vec4f(0.0));
 }
 "#;
 
@@ -97,17 +109,45 @@ struct Sheet {
     used: u64,
 }
 
-/// The sheets made so far.
-pub struct Sheets {
+/// A copy of what a sheet is made from. The original is in a game's own
+/// library, which a thread must not lean on: the game might be closed.
+struct Plan {
+    name: String,
+    wgsl: String,
+    size: (u32, u32),
+    cells: Vec<Cell>,
+}
+
+impl Plan {
+    fn of(art: &Art) -> Self {
+        Self { name: art.name.into(), wgsl: art.wgsl.into(), size: art.size, cells: art.cells.to_vec() }
+    }
+}
+
+/// What it takes to make a sheet, on whichever thread.
+#[derive(Clone)]
+struct Maker {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
     layout: wgpu::BindGroupLayout,
     halver: wgpu::ShaderModule,
     smooth: wgpu::Sampler,
+    /// Rays each way per texel, and one fewer for scenery.
+    samples: u32,
+    /// Waits for each piece before starting the next, so that the frames
+    /// being drawn meanwhile are not kept waiting behind all of them.
+    gentle: bool,
+}
+
+/// The sheets made so far.
+pub struct Sheets {
+    maker: Maker,
     made: Vec<Sheet>,
+    /// The sheets being made now, or that could not be.
+    making: Vec<(u64, Option<Receiver<Result<wgpu::BindGroup, String>>>)>,
     /// What stands in when nothing is drawn from a sheet: one clear texel.
     blank: wgpu::BindGroup,
     frame: u64,
-    /// Rays each way per texel.
-    samples: u32,
     /// What is wrong with the last sheet that could not be made.
     wrong: Option<String>,
 }
@@ -175,16 +215,22 @@ fn pipeline(device: &wgpu::Device, layout: Option<&wgpu::PipelineLayout>, shader
 }
 
 impl Sheets {
-    pub fn new(device: &wgpu::Device, smooth: &wgpu::Sampler) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, smooth: &wgpu::Sampler) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sheet"), entries: &[texture_entry(0), texture_entry(1)] });
         let halver = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("halver"), source: wgpu::ShaderSource::Wgsl(HALVER.into()) });
-        let blank = Self::group(device, &layout, &target(device, COLOR, (1, 1), 1), &target(device, FACING, (1, 1), 1));
-        Self { layout, halver, smooth: smooth.clone(), made: Vec::new(), blank, frame: 0, samples: 3, wrong: None }
+        let maker = Maker { device: device.clone(), queue: queue.clone(), layout, halver, smooth: smooth.clone(), samples: 3, gentle: false };
+        let blank = maker.group(&target(device, COLOR, (1, 1), 1), &target(device, FACING, (1, 1), 1));
+        Self { maker, made: Vec::new(), making: Vec::new(), blank, frame: 0, wrong: None }
+    }
+
+    /// From now on, makes sheets on a thread while drawing goes on.
+    pub fn make_behind(&mut self) {
+        self.maker.gentle = true;
     }
 
     /// Follows this many rays each way for a texel of any sheet made from now on.
     pub fn set_samples(&mut self, samples: u32) {
-        self.samples = samples.max(1);
+        self.maker.samples = samples.max(1);
     }
 
     /// Why a sheet could not be made, if one could not.
@@ -193,34 +239,50 @@ impl Sheets {
     }
 
     pub fn layout(&self) -> &wgpu::BindGroupLayout {
-        &self.layout
+        &self.maker.layout
     }
 
     pub fn blank(&self) -> &wgpu::BindGroup {
         &self.blank
     }
 
-    fn group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, color: &wgpu::Texture, facing: &wgpu::Texture) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sheet"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color.create_view(&Default::default())) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&facing.create_view(&Default::default())) },
-            ],
-        })
-    }
-
-    /// Makes any of these sheets that are not made yet, and forgets the ones
-    /// not used for longest. Call it once a frame, before `get`.
-    pub fn ready(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, arts: &[&'static Art]) {
+    /// Sees to any of these sheets that are not made yet, and forgets the
+    /// ones not used for longest. Call it once a frame, before `get`.
+    pub fn ready(&mut self, arts: &[&'static Art]) {
         self.frame += 1;
-        for art in arts {
-            match self.made.iter_mut().find(|sheet| sheet.key == art.key) {
-                Some(sheet) => sheet.used = self.frame,
-                None => {
-                    let group = self.make(device, queue, art);
-                    self.made.push(Sheet { key: art.key, group, used: self.frame });
+        // Take in whatever the threads have finished.
+        for at in (0..self.making.len()).rev() {
+            let (key, Some(work)) = &self.making[at] else { continue };
+            let (key, done) = (*key, work.try_recv());
+            match done {
+                Ok(Ok(group)) => {
+                    self.made.push(Sheet { key, group, used: self.frame });
+                    self.making.swap_remove(at);
+                }
+                Ok(Err(wrong)) => self.give_up(at, wrong),
+                Err(TryRecvError::Disconnected) => self.give_up(at, "The thread making a sheet of pictures stopped.".into()),
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        for &art in arts {
+            if let Some(sheet) = self.made.iter_mut().find(|sheet| sheet.key == art.key) {
+                sheet.used = self.frame;
+            } else if !self.making.iter().any(|(key, _)| *key == art.key) {
+                if self.maker.gentle {
+                    let (maker, plan, (send, receive)) = (self.maker.clone(), Plan::of(art), channel());
+                    std::thread::spawn(move || {
+                        // Nobody is left to tell once the app is closing.
+                        let _ = send.send(maker.make(&plan));
+                    });
+                    self.making.push((art.key, Some(receive)));
+                } else {
+                    match self.maker.make(&Plan::of(art)) {
+                        Ok(group) => self.made.push(Sheet { key: art.key, group, used: self.frame }),
+                        Err(wrong) => {
+                            self.making.push((art.key, None));
+                            self.give_up(self.making.len() - 1, wrong);
+                        }
+                    }
                 }
             }
         }
@@ -235,16 +297,57 @@ impl Sheets {
         }
     }
 
+    /// Remembers that a sheet cannot be made, so as not to try every frame.
+    fn give_up(&mut self, at: usize, wrong: String) {
+        eprintln!("{wrong}");
+        self.making[at].1 = None;
+        self.wrong = Some(wrong);
+    }
+
     pub fn get(&self, art: &Art) -> &wgpu::BindGroup {
         self.made.iter().find(|sheet| sheet.key == art.key).map_or(&self.blank, |sheet| &sheet.group)
     }
+}
 
-    fn make(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, art: &Art) -> wgpu::BindGroup {
+impl Maker {
+    fn group(&self, color: &wgpu::Texture, facing: &wgpu::Texture) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sheet"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&facing.create_view(&Default::default())) },
+            ],
+        })
+    }
+
+    /// Hands a piece of work to the GPU, and if there is no hurry waits for
+    /// it. It asks now and then instead of blocking, which would hold up the
+    /// thread that draws.
+    fn submit(&self, encoder: wgpu::CommandEncoder) {
+        self.queue.submit([encoder.finish()]);
+        if !self.gentle {
+            return;
+        }
+        let done = Arc::new(AtomicBool::new(false));
+        let told = done.clone();
+        self.queue.on_submitted_work_done(move || told.store(true, Ordering::Release));
+        while !done.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(1));
+            if self.device.poll(wgpu::PollType::Poll).is_err() {
+                return;
+            }
+        }
+    }
+
+    fn make(&self, art: &Plan) -> Result<wgpu::BindGroup, String> {
+        let device = &self.device;
         // The sheet's own lines come last but for ours, and ours are counted,
         // so that a mistake can be pointed to by its line in the sheet.
-        let source = format!("const SAMPLES: i32 = {};\n{MAKER}\n{PRELUDE}\n{}", self.samples, art.wgsl);
+        let (samples, fewer) = (self.samples, self.samples.max(2) - 1);
+        let source = format!("const SAMPLES: i32 = {samples}; const FEWER: i32 = {fewer};\n{MAKER}\n{PRELUDE}\n{}", art.wgsl);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(art.name), source: wgpu::ShaderSource::Wgsl(source.into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(&art.name), source: wgpu::ShaderSource::Wgsl(source.into()) });
         if pollster::block_on(scope.pop()).is_some() {
             let ours = 2 + MAKER.lines().count() + PRELUDE.lines().count();
             let mut wrong = format!("The pictures of \"{}\" could not be made:", art.name);
@@ -252,9 +355,7 @@ impl Sheets {
                 let line = message.location.map_or(0, |at| (at.line_number as usize).saturating_sub(ours));
                 wrong += &format!("\n  line {line}: {}", message.message.trim());
             }
-            eprintln!("{wrong}");
-            self.wrong = Some(wrong);
-            return self.blank.clone();
+            return Err(wrong);
         }
         let levels = (art.size.0.min(art.size.1).max(1).ilog2() + 1).min(6);
         let (color, facing) = (target(device, COLOR, art.size, levels), target(device, FACING, art.size, levels));
@@ -266,31 +367,37 @@ impl Sheets {
                 continue;
             }
             let pipeline = pipeline(device, Some(&layout), &shader, maker, &[COLOR, FACING]);
+            let piece = match (self.gentle, model) {
+                (false, _) => PIECE,
+                (true, true) => MODEL_PIECE,
+                (true, false) => PICTURE_PIECE,
+            };
             for (index, cell) in art.cells.iter().enumerate().filter(|(_, cell)| cell.model == model) {
-                for y in (0..cell.h).step_by(PIECE as usize) {
-                    for x in (0..cell.w).step_by(PIECE as usize) {
+                for y in (0..cell.h).step_by(piece as usize) {
+                    for x in (0..cell.w).step_by(piece as usize) {
                         let mut encoder = device.create_command_encoder(&Default::default());
                         {
                             let mut pass = pass(&mut encoder, &[onto(&color_view, fresh), onto(&facing_view, fresh)]);
                             pass.set_pipeline(&pipeline);
                             pass.set_viewport(cell.x as f32, cell.y as f32, cell.w as f32, cell.h as f32, 0.0, 1.0);
-                            pass.set_scissor_rect(cell.x + x, cell.y + y, PIECE.min(cell.w - x), PIECE.min(cell.h - y));
+                            pass.set_scissor_rect(cell.x + x, cell.y + y, piece.min(cell.w - x), piece.min(cell.h - y));
                             pass.draw(0..6, index as u32..index as u32 + 1);
                         }
-                        queue.submit([encoder.finish()]);
+                        self.submit(encoder);
                         fresh = false;
                     }
                 }
             }
         }
         for (texture, format) in [(&color, COLOR), (&facing, FACING)] {
-            self.halve(device, queue, texture, format, levels);
+            self.halve(texture, format, levels);
         }
-        Self::group(device, &self.layout, &color, &facing)
+        Ok(self.group(&color, &facing))
     }
 
     /// Fills in a texture's smaller sizes, each from the one before.
-    fn halve(&self, device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, format: wgpu::TextureFormat, levels: u32) {
+    fn halve(&self, texture: &wgpu::Texture, format: wgpu::TextureFormat, levels: u32) {
+        let device = &self.device;
         let pipeline = pipeline(device, None, &self.halver, "halve", &[format]);
         let mut encoder = device.create_command_encoder(&Default::default());
         for to in 1..levels {
@@ -308,6 +415,58 @@ impl Sheets {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
-        queue.submit([encoder.finish()]);
+        self.submit(encoder);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::render::Renderer;
+    use arcade_sdk::art::{Art, Cell};
+    use arcade_sdk::{Shapes, rgb};
+    use std::time::{Duration, Instant};
+
+    static SQUARE: Art = Art::new(
+        "square",
+        "fn map(cell: i32, p: vec3f) -> vec2f { return vec2f(block(p, vec3f(0.8), 0.0), 1.0); }
+         fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint { return plain(vec3f(1.0), 0.0); }
+         fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+        (64, 32),
+        &[Cell::model(0, 0, 32, 32), Cell::picture(32, 0, 32, 32)],
+    );
+    static BROKEN: Art = Art::new("broken", "fn map(", (32, 32), &[Cell::model(0, 0, 32, 32)]);
+
+    fn middle(renderer: &mut Renderer, art: &'static Art, cell: usize) -> [u8; 4] {
+        let mut g = Shapes::new(64.0, 64.0);
+        g.rect(0.0, 0.0, 64.0, 64.0, rgb(0x0000FF, 1.0));
+        g.sprite(art, cell, 32.0, 32.0, 20.0, 20.0, 0.0, [1.0; 4]);
+        let pixels = renderer.draw_offscreen(&g).unwrap();
+        pixels[(32 * 64 + 32) * 4..][..4].try_into().unwrap()
+    }
+
+    #[test]
+    fn a_sheet_made_behind_the_drawing_shows_once_it_is_ready() {
+        let mut renderer = Renderer::offscreen(64, 64).unwrap();
+        // On the spot, for a picture of the screen.
+        assert_eq!(middle(&mut renderer, &SQUARE, 1), [255, 0, 0, 255]);
+        // On a thread, as in the app: left out at first, and then there.
+        let mut renderer = Renderer::offscreen(64, 64).unwrap();
+        renderer.make_sheets_behind();
+        assert_eq!(middle(&mut renderer, &SQUARE, 1), [0, 0, 255, 255]);
+        let start = Instant::now();
+        while middle(&mut renderer, &SQUARE, 1) != [255, 0, 0, 255] {
+            assert!(start.elapsed() < Duration::from_secs(20), "the sheet was never ready");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let lit = middle(&mut renderer, &SQUARE, 0);
+        assert!(lit[0] > 60, "{lit:?}");
+    }
+
+    #[test]
+    fn a_sheet_with_a_mistake_in_it_is_reported_and_left_out() {
+        let mut renderer = Renderer::offscreen(64, 64).unwrap();
+        assert_eq!(middle(&mut renderer, &BROKEN, 0), [0, 0, 255, 255]);
+        assert!(renderer.wrong_sheet().is_some_and(|wrong| wrong.contains("broken")));
+        assert_eq!(middle(&mut renderer, &BROKEN, 0), [0, 0, 255, 255]);
     }
 }

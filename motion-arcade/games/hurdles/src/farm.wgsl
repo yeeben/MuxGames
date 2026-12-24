@@ -386,7 +386,12 @@ fn barn(p: vec3f) -> vec2f {
 }
 
 fn land(p: vec3f) -> vec2f {
-    var hit = vec2f((p.y - hills(p.xz)) * 0.55, SOIL);
+    let above = p.y - hills(p.xz);
+    var hit = vec2f(above * 0.55, SOIL);
+    // Nothing on the hills is taller than this but the barn, which is near.
+    if above > 14.0 || (above > 7.0 && p.z < -75.0) {
+        return vec2f(max(above * 0.55, above - 9.0) * 0.8, SOIL);
+    }
     let b = turn_y(p - vec3f(HOME.x, hills(HOME) + 0.3, HOME.y), 0.5);
     if length(b) < 16.0 {
         hit = nearer(hit, barn(b));
