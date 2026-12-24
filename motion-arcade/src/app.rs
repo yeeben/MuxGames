@@ -151,6 +151,8 @@ struct App {
     /// From the running game's manifest: it tracks whole bodies, and faces.
     manifest_body: bool,
     manifest_face: bool,
+    /// False for a game that says it is not played with hands.
+    manifest_hands: bool,
     bodies: Bodies,
     faces: Faces,
     /// Who is playing: one player, or two once a game's start screen asks.
@@ -194,6 +196,7 @@ impl App {
             self.manifest_no_camera = manifest.is_some_and(|m| m.camera_layer == "off");
             self.manifest_body = manifest.is_some_and(|m| m.body);
             self.manifest_face = manifest.is_some_and(|m| m.face);
+            self.manifest_hands = manifest.is_none_or(|m| m.hands);
             self.two_can_play = manifest.is_some_and(|m| m.players.1 == 2);
             self.headcount = Headcount::new();
             self.playing = Some((id.to_string(), package.generation));
@@ -253,7 +256,12 @@ impl App {
         // faces in view say how many are playing.
         let counting = self.two_can_play && self.game.as_ref().is_some_and(|game| !game.in_play());
         let wants_faces = game_wants_faces || counting;
-        self.shared.want_bodies.store(wants_bodies, Ordering::Relaxed);
+        // A game played with hands has arms looked for too. A fist, or a
+        // hand seen edge-on in a chop, is often more than hand tracking can
+        // read, and the forearm still says where that hand is.
+        let wants_arms = self.game.is_some() && self.manifest_hands;
+        self.tracker.arms = wants_arms;
+        self.shared.want_bodies.store(wants_bodies || wants_arms, Ordering::Relaxed);
         self.shared.want_faces.store(wants_faces, Ordering::Relaxed);
         self.shared.want_pixels.store(wants_pixels, Ordering::Relaxed);
         let pixels = self.shared.frame.lock().unwrap().take();
@@ -382,6 +390,10 @@ impl App {
                 format!("SMOOTHING  {:.0} MS   ( - AND = CHANGE IT )", self.tracker.smoothing * 1000.0),
                 format!("PREDICTION  {:.0}%   ( [ AND ] CHANGE IT )", self.tracker.lead * 100.0),
                 format!("READINGS HELD BACK AS MISREAD  {}", self.tracker.held_back),
+                format!(
+                    "CAMERA FRAMES WITH A HAND READ  {}   WITH ONE PLACED FROM ITS ARM  {}",
+                    self.tracker.frames_read, self.tracker.frames_assumed
+                ),
                 format!(
                     "POINTER FOLLOWS THE {}   ( P SWAPS IT )",
                     if self.tracker.pointer() == Pointer::Palm { "PALM" } else { "INDEX FINGERTIP" }
@@ -609,6 +621,7 @@ pub fn run() {
         manifest_motion: false,
         manifest_body: false,
         manifest_face: false,
+        manifest_hands: true,
         bodies: Bodies::new(),
         faces: Faces::new(),
         manifest_no_camera: false,
@@ -647,6 +660,13 @@ pub fn run() {
         std::process::exit(1);
     }
     println!("Sound: {:.1} s sent to the output ({}).", app.audio.seconds_played(), app.audio.status);
+    if app.tracker.frames > 0 {
+        let t = &app.tracker;
+        println!(
+            "Hands: read in {} of {} camera frames. One was placed from its arm in {}.",
+            t.frames_read, t.frames, t.frames_assumed
+        );
+    }
     if app.bodies.frames > 0 {
         let b = &app.bodies;
         println!("Bodies: seen in {} of {} camera frames, at most {} at once.", b.frames_with_bodies, b.frames, b.most);

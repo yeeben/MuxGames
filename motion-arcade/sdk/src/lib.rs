@@ -54,6 +54,13 @@ pub enum Gesture {
 /// A whole hand, for games that react to any part of it. Positions are in
 /// screen pixels. Unlike a `Cursor` they are not smoothed or predicted: they
 /// are where the camera last saw the hand.
+///
+/// The camera cannot always read a hand: a fist hides its fingertips, and a
+/// hand seen edge-on in a chop may not be read at all. The host then places
+/// the hand from its knuckles, its wrist or its forearm. Such a hand has a
+/// `center` and a `Cursor` like any other, few or no `tips`, and no gesture.
+/// A game that only needs to know where hands are should use `center` or
+/// the cursors, and treat `tips` as extra.
 #[derive(Clone, Debug)]
 pub struct HandPose {
     /// The same id as this hand's `Cursor`.
@@ -64,7 +71,8 @@ pub struct HandPose {
     pub center: (f32, f32),
     pub gesture: Gesture,
     /// From the wrist to the base of the middle finger, in pixels: bigger
-    /// means nearer the camera. 0 if the camera could not see both.
+    /// means nearer the camera. A guess from the arm if the hand itself has
+    /// never been read, and 0 if there is nothing to go by.
     pub size: f32,
     /// Whose hand it is: 0 for player 1, 1 for player 2.
     pub player: u8,

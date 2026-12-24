@@ -183,6 +183,9 @@ gone for 2 seconds before it stops counting, so a face the camera loses for a
 moment does not end a pair's game. The count does not change during a round.
 Press T to swap by hand; that then stands until you go back to the library.
 
+A hand does not have to be open, or even readable, to count: see
+[Fists, chops and assumed hands](#fists-chops-and-assumed-hands).
+
 Each player keeps the two hands on their half that are nearest the camera, and
 any others are ignored. The camera follows up to six hands so that people
 behind cannot crowd the players out.
@@ -736,6 +739,50 @@ The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
 or decoding.
 
+## Fists, chops and assumed hands
+
+The camera reads an open hand facing it well. It reads a fist badly, and a
+hand seen edge-on, as in a chop, often not at all. Children seldom hold an
+open palm up to a screen, and the games want to know where a hand is, not
+what shape it is in. So a hand's place is taken from whatever says most
+surely where it is:
+
+1. Its palm and fingertips, when the camera reads them.
+2. Its knuckles or its wrist, which stay in view when the fingers fold into
+   a fist. The cursor stays on the palm: where the palm sits from the wrist
+   was learned while both were in view.
+3. Its forearm, when the camera reads nothing of the hand itself. A game
+   played with hands has every body in view tracked as well. A wrist with no
+   hand read near it gets an assumed hand: a fifth of the forearm's length
+   past the wrist, along the line from the elbow, or at the wrist when the
+   elbow is out of view.
+
+A hand keeps the same cursor as it passes from one to another, so a chop that
+blurs out halfway down is one stroke, not a hand lost and another found.
+While the camera reads a hand, the app learns where its palm sits from the
+end of the arm, and uses that when the hand has to be assumed, so the cursor
+does not jump as the reading comes and goes.
+
+- An arm gets one hand. A hand read within reach of a wrist (0.6 forearm
+  lengths, or half the width of the shoulders) is that arm's hand, and no
+  second one is assumed there.
+- A hand that has only ever been assumed appears once its arm has been in
+  view for 3 camera frames, a tenth of a second, so an arm misread for one
+  frame does not flash a hand on screen.
+- An assumed hand has a place and no fingers. It makes no gesture, so it
+  pops nothing in Bubble Pop's Color match, and in Bubble Pop it pops with
+  its middle only. Its size, which says how near the camera it is, is a
+  guess from the forearm and the shoulders.
+- Open Wide is not played with hands, says so in its manifest, and gets none
+  of this.
+
+The app's closing log says how often each happened: `Hands: read in 180 of
+240 camera frames. One was placed from its arm in 35.` Press `` ` `` in a
+game to see the same counts as they grow.
+
+Hippo Chomp, Pose Match and the other body games read wrists straight from
+body tracking, and always have.
+
 ## How it deals with camera delay
 
 The [M0 spike](../m0-latency-spike) measured the built-in camera at 30 frames a
@@ -798,9 +845,12 @@ face = false
 camera_layer = "dim"
 ```
 
-`body = true` asks the app to track whole bodies as well as hands, which costs
-a little more of each camera frame. The game then gets every body in view in
-`Input::bodies`: 14 joints each (nose, neck, shoulders, elbows, wrists, hips,
+`hands = false` says the game is not played with hands. Hands are tracked all
+the same, but the app does not track bodies to place the hands it cannot
+read (see [Fists, chops and assumed hands](#fists-chops-and-assumed-hands)).
+
+`body = true` asks the app to track whole bodies as well as hands and pass
+them on. The game then gets every body in view in `Input::bodies`: 14 joints each (nose, neck, shoulders, elbows, wrists, hips,
 knees and ankles) in screen pixels, mirrored like the camera picture, with an
 id that stays the same while that person stays in view. A game can also ask
 for bodies from its code, with `Game::wants_bodies`.
@@ -955,7 +1005,8 @@ faces in view, seats for up to four people, reading a jump from the
 shoulders, counting steps run on the spot, reading a downward stroke of a
 hand, reading a mouth from its lips, the motion
 grid, the
-manifest reader, the library screen, gestures read from hand shapes, the sound
+manifest reader, the library screen, gestures read from hand shapes, following
+a fist by its knuckles and a chopping hand by its forearm, the sound
 synthesiser, and the simulated noisy hand.
 
 ## What is here
@@ -972,7 +1023,7 @@ synthesiser, and the simulated noisy hand.
 | `src/motion.rs` | The motion grid |
 | `src/bodies.rs` | Gives each body in view an id that stays the same from frame to frame |
 | `src/capture.rs` | Camera and Apple Vision hand, body and face tracking (hands from the M0 spike) |
-| `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; reads gestures |
+| `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; places a hand from its knuckles, wrist or forearm when the fingers cannot be read; reads gestures |
 | `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
@@ -1004,6 +1055,15 @@ been played by a person yet. In particular:
   anyone striking them. C and M ask for bent arms that a flat picture may
   read badly, K and Flamingo are balances, and A's arms are only 27 degrees
   from Arms up, so it is told apart by the feet.
+- Placing a hand from its knuckles, wrist or forearm has only been tried
+  with made-up camera frames. Nobody has made a fist or chopped in front of
+  it. Not known: how much of a fist the camera really reads; how far body
+  tracking's wrist is from hand tracking's; whether a fifth of the forearm
+  is the right place; whether an arm hanging at someone's side, or the arms
+  of whoever is at the Mac, put hands on screen that get in the way; and
+  whether one real hand ever shows as two. In the real app, with nobody in
+  view, a hand game with body tracking added still tracked 240 of 240
+  camera frames with a delay of 54 ms, against 56 ms without.
 - How much movement pops a bubble is a guess.
 - With no check before a round, nothing tells a player they are too near,
   too far or in the dark; the start screens only say how many hands or
@@ -1090,7 +1150,8 @@ been played by a person yet. In particular:
   `run.sh` does that for the built-in ones.
 - A game's code decides how bright the camera picture is behind it from moment
   to moment. Of the manifest's `camera_layer` values only `"off"` changes
-  anything. `hands` is read and not used: every game gets hand tracking.
+  anything. `hands = false` only stops the app tracking bodies to place hands; every
+  game gets hand tracking.
 - Menus are worked with the mouse and the keyboard. The design document has
   a fingertip held on a target for 0.8 seconds select it, and an open palm
   held still mean "back". Both were built and then taken out: hands that are
@@ -1103,6 +1164,9 @@ been played by a person yet. In particular:
   to four, who are not enrolled: everyone in view plays.
 - Faces are tracked as well as hands and bodies, which the design document
   does not ask for.
+- The design document tracks hands by their fingertips alone. Here a hand
+  the camera cannot read is placed from its knuckles, its wrist or its
+  forearm, and bodies are tracked in every hand game for that.
 - When a game is hot-reloaded, the old build stays in memory until the app
   quits.
 - A crash inside a game ends the app.

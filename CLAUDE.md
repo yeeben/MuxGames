@@ -97,6 +97,10 @@ round (in `check/src/main.rs`).
 - Pose Match, Dodge, Jump Rope, Hurdles, Balloon Pump and Hippo Chomp track
   whole bodies as well as hands. A run of any of them also prints a line such
   as `Bodies: seen in 2757 of 2759 camera frames, at most 2 at once.`
+- Every run prints a line such as `Hands: read in 180 of 240 camera frames.
+  One was placed from its arm in 35.` A hand the camera cannot read (a fist,
+  a chop) is placed from its forearm, so games played with hands track
+  bodies too. Both numbers are 0 with nobody in view.
 - Menus are worked with the mouse and the keyboard only. No hand presses a
   button or pauses a round, so a run with `--game ID` sits on that game's
   start screen until Return is pressed or START is clicked.
@@ -155,6 +159,10 @@ Things that are easy to get wrong:
 - **A new built-in game** is started with `target/release/arcade new NAME`.
   It also needs a line in `check/Cargo.toml`, an entry in `built_in_entries()`
   and a scripted round in `check/src/main.rs`, and a section in the README.
+- **Hand tracking is in `src/tracker.rs`.** It has no camera in its tests:
+  they feed it made-up camera frames. Whether a real fist or chop is
+  followed can only be seen by a person playing; the `Hands:` line in the
+  log says how often a hand was read and how often it was placed.
 - **Scores are files** in `~/Library/Application Support/MotionArcade/`. Tests
   and `arcade-check` never write there.
 - **There are three difficulty levels** (Kids, Normal, Advanced), chosen in

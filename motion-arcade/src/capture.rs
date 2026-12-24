@@ -42,7 +42,9 @@ use objc2_vision::{
     VNHumanBodyPoseObservationJointNameRightHip, VNHumanBodyPoseObservationJointNameRightKnee,
     VNHumanBodyPoseObservationJointNameRightShoulder, VNHumanBodyPoseObservationJointNameRightWrist,
     VNDetectHumanHandPoseRequest, VNHumanHandPoseObservationJointName,
-    VNHumanHandPoseObservationJointNameIndexTip, VNHumanHandPoseObservationJointNameLittleTip,
+    VNHumanHandPoseObservationJointNameIndexMCP, VNHumanHandPoseObservationJointNameIndexTip,
+    VNHumanHandPoseObservationJointNameLittleMCP, VNHumanHandPoseObservationJointNameLittleTip,
+    VNHumanHandPoseObservationJointNameRingMCP,
     VNHumanHandPoseObservationJointNameMiddleMCP, VNHumanHandPoseObservationJointNameMiddleTip,
     VNHumanHandPoseObservationJointNameRingTip, VNHumanHandPoseObservationJointNameWrist,
     VNComputeStageMain, VNHumanHandPoseObservationJointNameThumbTip, VNRequest,
@@ -81,6 +83,10 @@ pub struct Hand {
     /// The knuckle at the base of the middle finger. With the wrist it gives
     /// the hand's size, which gestures are measured against.
     pub middle_base: Option<Tip>,
+    /// The knuckles at the base of the index, ring and little fingers. In a
+    /// fist or a hand seen edge-on the fingertips are hidden, and these with
+    /// the wrist are what is left to say where the hand is.
+    pub other_bases: [Option<Tip>; 3],
 }
 
 /// One face in camera coordinates: the box round it, and the points Vision
@@ -105,7 +111,9 @@ pub struct Snapshot {
     /// When Vision returned.
     pub t_vision_done: f64,
     pub hands: Vec<Hand>,
-    /// Empty unless `Shared::want_bodies` was set for this frame.
+    /// Empty unless `Shared::want_bodies` was set for this frame. The app
+    /// sets it for a game that tracks bodies, and for any game played with
+    /// hands, whose arms say where a hand is when the hand cannot be read.
     pub bodies: Vec<BodyJoints>,
     /// Empty unless `Shared::want_faces` was set for this frame.
     pub faces: Vec<FaceMarks>,
@@ -246,8 +254,8 @@ impl FrameDelegate {
         let mut faces = Vec::new();
         let want_bodies = iv.shared.want_bodies.load(Ordering::Relaxed);
         let want_faces = iv.shared.want_faces.load(Ordering::Relaxed);
-        // Hand pose on every frame; body pose and faces only while a game
-        // wants them.
+        // Hand pose on every frame; body pose and faces only while they are
+        // wanted.
         let extra = (want_bodies || want_faces).then(|| {
             let mut all: Vec<&VNRequest> = vec![&iv.request];
             if want_bodies {
@@ -266,7 +274,7 @@ impl FrameDelegate {
         match performed {
             Ok(()) => {
                 if let Some(results) = unsafe { iv.request.results() } {
-                    let joints: [&VNHumanHandPoseObservationJointName; 7] = unsafe {
+                    let joints: [&VNHumanHandPoseObservationJointName; 10] = unsafe {
                         [
                             VNHumanHandPoseObservationJointNameThumbTip,
                             VNHumanHandPoseObservationJointNameIndexTip,
@@ -275,10 +283,13 @@ impl FrameDelegate {
                             VNHumanHandPoseObservationJointNameLittleTip,
                             VNHumanHandPoseObservationJointNameWrist,
                             VNHumanHandPoseObservationJointNameMiddleMCP,
+                            VNHumanHandPoseObservationJointNameIndexMCP,
+                            VNHumanHandPoseObservationJointNameRingMCP,
+                            VNHumanHandPoseObservationJointNameLittleMCP,
                         ]
                     };
                     for observation in results.iter() {
-                        let mut found: [Option<Tip>; 7] = [None; 7];
+                        let mut found: [Option<Tip>; 10] = [None; 10];
                         for (slot, joint) in found.iter_mut().zip(joints) {
                             let Ok(point) =
                                 (unsafe { observation.recognizedPointForJointName_error(joint) })
@@ -296,6 +307,7 @@ impl FrameDelegate {
                             tips: [found[0], found[1], found[2], found[3], found[4]],
                             wrist: found[5],
                             middle_base: found[6],
+                            other_bases: [found[7], found[8], found[9]],
                         });
                     }
                 }
