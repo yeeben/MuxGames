@@ -11,6 +11,7 @@
 //! within `TOLERANCE` degrees of the pose's. Poses with legs are only used
 //! when the camera can see everyone's feet.
 
+use arcade_sdk::party::{self, Roster, Seat};
 use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
@@ -30,10 +31,11 @@ pub const MOST_POINTS: u32 = 100;
 pub const LEAST_POINTS: u32 = 10;
 /// For the first to match a pose, when more than one is playing.
 pub const FIRST_BONUS: u32 = 20;
-pub const MOST_PLAYERS: usize = 4;
-const COLORS: [u32; MOST_PLAYERS] = [0x4D8DFF, 0xFF6FB5, 0xB18CFF, 0xFFB020];
 /// A player not seen for this long is not waited for.
 const AWAY: f32 = 1.0;
+/// Someone lost from view gets their place back if they appear again within
+/// this share of the screen's width of where they were.
+const SAME_PLACE: f32 = 0.12;
 /// A whole pose as eight directions in degrees on screen, 0 pointing right
 /// and 90 up: the upper arm and forearm on the screen's left, the upper arm
 /// and forearm on the screen's right, then the thigh and shin on the
@@ -217,35 +219,19 @@ pub fn body_in_pose(id: u32, x: f32, y: f32, size: f32, limbs: Limbs) -> Body {
     body
 }
 
+/// What the game keeps for each player.
+#[derive(Default)]
 struct Player {
-    /// The host's id for this player's body, while it is in view.
-    body: Option<u32>,
-    /// Where they were last seen, across the screen.
-    x: f32,
-    /// Their number, from 1, and colour.
-    number: usize,
     score: u32,
     /// Seconds into the current pose at which they matched it.
     matched: Option<f32>,
     /// How long they have held the current pose so far.
     hold: f32,
-    /// Seconds since they were last seen.
-    unseen: f32,
     /// How close they are to the pose, 0 to 1, for the meter.
     close: f32,
     /// How long each matched pose took them.
     times: Vec<f32>,
     firsts: u32,
-}
-
-impl Player {
-    fn color(&self) -> u32 {
-        COLORS[(self.number - 1) % COLORS.len()]
-    }
-
-    fn label(&self) -> String {
-        format!("PLAYER {}", self.number)
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -273,7 +259,7 @@ pub struct PoseMatch {
     feet_frames: u32,
     /// Whether this round has poses that use the legs.
     legs: bool,
-    players: Vec<Player>,
+    players: Roster<Player>,
     popups: Popups,
     /// 1 just after a pose appears, fading to 0.
     flash: f32,
@@ -292,7 +278,7 @@ impl PoseMatch {
             frames: 0,
             feet_frames: 0,
             legs: false,
-            players: Vec::new(),
+            players: Roster::reseating_within(SAME_PLACE),
             popups: Popups::default(),
             flash: 0.0,
         }
@@ -347,7 +333,7 @@ impl PoseMatch {
 
     /// For the test bot: each player's (score, poses matched, firsts), by number.
     pub fn standings(&self) -> Vec<(u32, u32, u32)> {
-        self.players.iter().map(|p| (p.score, p.times.len() as u32, p.firsts)).collect()
+        self.players.seats.iter().map(|s| (s.data.score, s.data.times.len() as u32, s.data.firsts)).collect()
     }
 
     /// For the test bot: which pose of the round is up, from 0.
@@ -355,67 +341,11 @@ impl PoseMatch {
         self.index
     }
 
-    /// Matches the bodies in view to the players: by the host's id first,
-    /// then a lost player to the nearest new body where they were. Anyone
-    /// else in view joins, up to `MOST_PLAYERS`.
-    fn find_players<'a>(&mut self, bodies: &'a [Body], dt: f32, w: f32) -> Vec<Option<&'a Body>> {
-        let mut free: Vec<&Body> = bodies.iter().filter(|b| b.center().is_some()).collect();
-        let mut seen: Vec<Option<&Body>> = vec![None; self.players.len()];
-        for (player, slot) in self.players.iter().zip(seen.iter_mut()) {
-            if let Some(i) = free.iter().position(|b| Some(b.id) == player.body) {
-                *slot = Some(free.remove(i));
-            }
-        }
-        for (player, slot) in self.players.iter().zip(seen.iter_mut()).filter(|(_, slot)| slot.is_none()) {
-            let nearest = free
-                .iter()
-                .enumerate()
-                .map(|(i, b)| (i, (b.center().unwrap().0 - player.x).abs()))
-                .filter(|&(_, d)| d < 0.12 * w)
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((i, _)) = nearest {
-                *slot = Some(free.remove(i));
-            }
-        }
-        for body in free {
-            if self.players.len() >= MOST_PLAYERS {
-                break;
-            }
-            self.players.push(Player {
-                body: Some(body.id),
-                x: body.center().unwrap().0,
-                number: self.players.len() + 1,
-                score: 0,
-                matched: None,
-                hold: 0.0,
-                unseen: 0.0,
-                close: 0.0,
-                times: Vec::new(),
-                firsts: 0,
-            });
-            seen.push(Some(body));
-        }
-        for (player, body) in self.players.iter_mut().zip(&seen) {
-            match body {
-                Some(body) => {
-                    player.body = Some(body.id);
-                    player.x = body.center().unwrap().0;
-                    player.unseen = 0.0;
-                }
-                None => {
-                    player.unseen += dt;
-                    player.body = None;
-                }
-            }
-        }
-        seen
-    }
-
     fn next_pose(&mut self, out: &mut Out) {
         self.stage = Stage::Posing(0.0);
         self.flash = 1.0;
-        for player in &mut self.players {
-            (player.matched, player.hold, player.close) = (None, 0.0, 0.0);
+        for seat in &mut self.players.seats {
+            (seat.data.matched, seat.data.hold, seat.data.close) = (None, 0.0, 0.0);
         }
         for (i, step) in [0.0, 4.0, 7.0].into_iter().enumerate() {
             out.play(Sfx::new(Wave::Triangle, note(step), note(step), 0.18, 0.2).after(0.07 * i as f32));
@@ -426,7 +356,7 @@ impl PoseMatch {
         if self.players.len() >= 2 {
             self.shell.finish_versus(out);
         } else {
-            let score = self.players.first().map_or(0, |p| p.score);
+            let score = self.players.seats.first().map_or(0, |seat| seat.data.score);
             self.shell.finish(score, out);
         }
     }
@@ -444,24 +374,19 @@ impl Game for PoseMatch {
             return;
         }
         let dt = input.dt.min(0.05);
-        let seen = self.find_players(&input.bodies, dt, w);
+        // Anyone who comes into view joins, even in the middle of a round.
+        let seen = self.players.seat_bodies(&input.bodies, true, dt, w, Player::default);
 
         match self.stage {
-            Stage::Countdown(left) => {
+            Stage::Countdown(mut left) => {
                 let in_view: Vec<&Body> = seen.iter().flatten().copied().collect();
                 self.frames += 1;
                 self.feet_frames += (!in_view.is_empty() && in_view.iter().all(|b| legs_of(b).is_some())) as u32;
-                let left_now = left - dt;
-                if left_now.ceil() < left.ceil() && left_now > 0.0 {
-                    out.play(ui::sfx_tick());
-                }
-                if left_now > 0.0 {
-                    self.stage = Stage::Countdown(left_now);
+                if !ui::count_down(&mut left, dt, out) {
+                    self.stage = Stage::Countdown(left);
                     return;
                 }
-                // Number the players from the left, as they stand now.
-                self.players.sort_by(|a, b| a.x.total_cmp(&b.x));
-                self.players.iter_mut().enumerate().for_each(|(i, p)| p.number = i + 1);
+                self.players.number_from_left();
                 // Leg poses if everyone's feet were in view for most of the count.
                 self.legs = self.feet_frames * 2 > self.frames;
                 self.pick_poses();
@@ -472,8 +397,8 @@ impl Game for PoseMatch {
                 let pose = self.pose().expect("a pose is up");
                 let several = self.players.len() >= 2;
                 let t = tuning(self.level);
-                let mut anyone_matched = self.players.iter().any(|p| p.matched.is_some());
-                for (player, body) in self.players.iter_mut().zip(&seen) {
+                let mut anyone_matched = self.players.seats.iter().any(|seat| seat.data.matched.is_some());
+                for (Seat { x, data: player, .. }, body) in self.players.seats.iter_mut().zip(seen) {
                     if player.matched.is_some() {
                         continue;
                     }
@@ -495,14 +420,14 @@ impl Game for PoseMatch {
                     player.score += points;
                     player.firsts += first as u32;
                     anyone_matched = true;
-                    let head = body.and_then(|b| b.joint(Joint::Nose).or(b.center())).unwrap_or((player.x, h * 0.3));
+                    let head = body.and_then(|b| b.joint(Joint::Nose).or(b.center())).unwrap_or((*x, h * 0.3));
                     let text = if first { format!("FIRST! +{points}") } else { format!("+{points}") };
                     self.popups.add(head.0, head.1 + 40.0 * h / 900.0, text, if first { AMBER } else { GREEN });
                     for (i, step) in [7.0, 12.0, 16.0, 19.0].into_iter().enumerate() {
                         out.play_at(Sfx::new(Wave::Sine, note(step), note(step), 0.16, 0.25).after(0.05 * i as f32), head.0, w);
                     }
                 }
-                let waiting = self.players.iter().any(|p| p.matched.is_none() && p.unseen < AWAY);
+                let waiting = self.players.seats.iter().any(|seat| seat.data.matched.is_none() && seat.unseen < AWAY);
                 let everyone = anyone_matched && !waiting;
                 if elapsed >= t.seconds || everyone {
                     self.stage = Stage::Reveal(REVEAL, everyone);
@@ -538,15 +463,10 @@ impl Game for PoseMatch {
                 let front = Front { title: "POSE MATCH", tagline: "COPY THE POSE BEFORE ANYONE ELSE.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 cover(g, w / 2.0, 150.0 * u, u * 1.25);
-                let people = match input.bodies.len() {
-                    0 => ("NOBODY IN VIEW YET. STAND BACK SO THE CAMERA SEES YOUR HEAD, ARMS AND HANDS.".to_string(), AMBER),
-                    1 => ("1 PERSON IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4.".to_string(), GREEN),
-                    n => (format!("{n} PEOPLE IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4."), GREEN),
-                };
-                g.text_centered(w / 2.0, 506.0 * u + 46.0 * u, 2.4 * u, &people.0, rgb(people.1, 1.0));
+                party::people_line(g, input.bodies.len(), "PLAYS", "STAND BACK SO THE CAMERA SEES YOUR HEAD, ARMS AND HANDS.");
                 if !input.bodies.is_empty() {
                     let (text, color) = feet_line(&input.bodies);
-                    g.text_centered(w / 2.0, 506.0 * u + 78.0 * u, 2.0 * u, text, rgb(color, 1.0));
+                    g.text_centered(w / 2.0, 584.0 * u, 2.0 * u, text, rgb(color, 1.0));
                 }
             }
             Phase::Playing => self.render_round(g, input),
@@ -554,17 +474,18 @@ impl Game for PoseMatch {
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
                         .players
+                        .seats
                         .iter()
-                        .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p), portrait: None })
+                        .map(|seat| Standing { label: seat.label(), color: seat.color(), score: seat.data.score, detail: summary(&seat.data), portrait: None })
                         .collect();
                     self.shell.draw_standings(g, "POSE MATCH   ROUND OVER", &standings);
                     return;
                 }
                 let empty = Vec::new();
-                let times = self.players.first().map_or(&empty, |p| &p.times);
+                let times = self.players.seats.first().map_or(&empty, |seat| &seat.data.times);
                 let fastest = times.iter().copied().reduce(f32::min).map_or("-".to_string(), |t| format!("{t:.1} S"));
                 let average = if times.is_empty() { "-".to_string() } else { format!("{:.1} S", times.iter().sum::<f32>() / times.len() as f32) };
-                let score = self.players.first().map_or(0, |p| p.score);
+                let score = self.players.seats.first().map_or(0, |seat| seat.data.score);
                 let stats = [
                     ("POSES MATCHED", format!("{} OF {ROUND_POSES}", times.len()), PAPER),
                     ("FASTEST", fastest, AMBER),
@@ -602,21 +523,22 @@ impl PoseMatch {
         // Everyone's skeleton, over the camera picture: green once they have
         // matched this pose. People beyond the fourth are grey.
         for body in &input.bodies {
-            let player = self.players.iter().find(|p| p.body == Some(body.id));
-            let color = match player {
-                Some(p) if p.matched.is_some() => GREEN,
-                Some(p) => p.color(),
+            let seat = self.players.seats.iter().find(|seat| seat.id == Some(body.id));
+            let color = match seat {
+                Some(seat) if seat.data.matched.is_some() => GREEN,
+                Some(seat) => seat.color(),
                 None => DIM,
             };
             ui::draw_body(g, body, color, 1.0);
-            let Some(player) = player else { continue };
+            let Some(seat) = seat else { continue };
+            let player = &seat.data;
             // Their number just above their head, with a tick once they
             // have the pose, or a ring filling round their head while they hold it.
             let head = body.joint(Joint::Nose).or(body.center()).unwrap();
             let ring = ui::shoulder_width(body).map_or(40.0 * u, |w| w * 0.3);
             let label_y = head.1 - ring - 44.0 * u;
-            let label = format!("P{}", player.number);
-            g.text_centered(head.0, label_y, 2.8 * u, &label, rgb(player.color(), 1.0));
+            let label = seat.tag();
+            g.text_centered(head.0, label_y, 2.8 * u, &label, rgb(seat.color(), 1.0));
             if player.matched.is_some() {
                 let x = head.0 + Shapes::text_width(2.8 * u, &label) / 2.0 + 30.0 * u;
                 draw_tick(g, x, label_y + 9.0 * u, 20.0 * u);
@@ -676,21 +598,22 @@ impl PoseMatch {
 
         // Scores, top left.
         if self.players.len() <= 1 {
-            self.shell.draw_score(g, self.players.first().map_or(0, |p| p.score));
+            self.shell.draw_score(g, self.players.seats.first().map_or(0, |seat| seat.data.score));
         } else {
-            for (i, player) in self.players.iter().enumerate() {
+            for (i, seat) in self.players.seats.iter().enumerate() {
+                let player = &seat.data;
                 let y = 24.0 * u + i as f32 * 74.0 * u;
-                let alpha = if player.unseen >= AWAY { 0.45 } else { 1.0 };
+                let alpha = if seat.unseen >= AWAY { 0.45 } else { 1.0 };
                 g.rrect(28.0 * u, y, 300.0 * u, 64.0 * u, 16.0 * u, rgb(PANEL, 0.78));
-                g.rect(28.0 * u, y + 12.0 * u, 7.0 * u, 40.0 * u, rgb(player.color(), alpha));
-                g.text(52.0 * u, y + 22.0 * u, 2.4 * u, &format!("P{}", player.number), rgb(player.color(), alpha));
+                g.rect(28.0 * u, y + 12.0 * u, 7.0 * u, 40.0 * u, rgb(seat.color(), alpha));
+                g.text(52.0 * u, y + 22.0 * u, 2.4 * u, &seat.tag(), rgb(seat.color(), alpha));
                 g.text_right(250.0 * u, y + 14.0 * u, 5.0 * u, &player.score.to_string(), rgb(PAPER, alpha));
                 if player.matched.is_some() {
                     draw_tick(g, 290.0 * u, y + 32.0 * u, 16.0 * u);
                 } else if posing {
                     // How close they are.
                     g.rrect(268.0 * u, y + 46.0 * u, 44.0 * u, 6.0 * u, 3.0 * u, rgb(0xFFFFFF, 0.12));
-                    g.rrect(268.0 * u, y + 46.0 * u, 44.0 * u * player.close, 6.0 * u, 3.0 * u, rgb(player.color(), alpha));
+                    g.rrect(268.0 * u, y + 46.0 * u, 44.0 * u * player.close, 6.0 * u, 3.0 * u, rgb(seat.color(), alpha));
                 }
             }
         }
@@ -701,7 +624,7 @@ impl PoseMatch {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD, ARMS AND HANDS", AMBER))
         } else if posing && feet_hidden {
             Some(("THIS POSE USES YOUR LEGS: STAND BACK SO YOUR FEET ARE IN VIEW", AMBER))
-        } else if self.index == 0 && posing && self.players.iter().all(|p| p.matched.is_none()) {
+        } else if self.index == 0 && posing && self.players.seats.iter().all(|seat| seat.data.matched.is_none()) {
             Some(("COPY THE FIGURE LIKE A MIRROR, AND HOLD IT", MUTED))
         } else {
             None
@@ -797,7 +720,7 @@ fn draw_tick(g: &mut Shapes, x: f32, y: f32, size: f32) {
 
 /// The picture on this game's library card: three figures in three poses.
 pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let figures = [(-105.0, "ARMS UP", COLORS[0]), (0.0, "STAR", COLORS[1]), (105.0, "TREE", COLORS[2])];
+    let figures = [(-105.0, "ARMS UP", party::COLORS[0]), (0.0, "STAR", party::COLORS[1]), (105.0, "TREE", party::COLORS[2])];
     for (dx, name, color) in figures {
         draw_figure(g, cx + dx * u, cy - 22.0 * u, 26.0 * u, pose_named(name), rgb(color, 1.0), 5.0 * u);
     }
@@ -989,16 +912,16 @@ mod tests {
     #[test]
     fn players_are_numbered_from_the_left_and_keep_their_score_through_a_lost_id() {
         let mut game = round_with(&[1100.0, 300.0]);
-        assert_eq!(game.players.iter().map(|p| (p.number, p.x.round())).collect::<Vec<_>>(), [(1, 300.0), (2, 1100.0)]);
+        assert_eq!(game.players.seats.iter().map(|seat| (seat.number, seat.x.round())).collect::<Vec<_>>(), [(1, 300.0), (2, 1100.0)]);
         play(&mut game, 2.0, &[(1100.0, Some(0.5)), (300.0, None)]);
-        let score = game.players[1].score;
+        let score = game.players.seats[1].data.score;
         assert!(score > 0);
         // The host loses the right-hand person and finds them again under a new id.
         let pose = game.target().unwrap_or(AT_REST);
         let bodies = vec![body_in_pose(2, 300.0, 400.0, 160.0, AT_REST), body_in_pose(77, 1110.0, 400.0, 160.0, pose)];
         game.update(&frame(bodies, false), W, H, &mut Out::default());
         assert_eq!(game.players.len(), 2);
-        assert_eq!((game.players[1].body, game.players[1].score), (Some(77), score));
+        assert_eq!((game.players.seats[1].id, game.players.seats[1].data.score), (Some(77), score));
     }
 
     #[test]
@@ -1023,7 +946,7 @@ mod tests {
     #[test]
     fn everyone_in_view_plays_up_to_four() {
         let game = round_with(&[200.0, 500.0, 800.0, 1100.0, 1300.0]);
-        assert_eq!(game.players.len(), MOST_PLAYERS);
+        assert_eq!(game.players.len(), party::MOST);
     }
 
     #[test]

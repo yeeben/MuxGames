@@ -135,13 +135,8 @@ impl ChopChop {
         self.flying.retain(|slice| slice.age < 0.45);
 
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
-                out.play(Sfx::new(Wave::Square, 990.0, 990.0, 0.25, 0.2));
+            if ui::count_down(&mut self.countdown, dt, out) {
+                out.play(ui::sfx_go());
             }
             return;
         }

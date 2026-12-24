@@ -124,13 +124,8 @@ impl DrumRoll {
         self.struck.iter_mut().flatten().for_each(|s| *s = (*s - dt * 6.0).max(0.0));
         self.crashed.iter_mut().for_each(|c| *c = (*c - dt * 1.6).max(0.0));
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
-                out.play(Sfx::new(Wave::Square, 990.0, 990.0, 0.25, 0.2));
+            if ui::count_down(&mut self.countdown, dt, out) {
+                out.play(ui::sfx_go());
             }
             return;
         }

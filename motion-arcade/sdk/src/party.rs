@@ -6,7 +6,7 @@
 //! person has gone is taken up again by whoever appears nearest to where
 //! they were. A seat keeps the player's number, colour and score.
 
-use crate::ui::{self, DIM, PANEL, PAPER};
+use crate::ui::{self, AMBER, DIM, GREEN, PANEL, PAPER};
 use crate::{Body, Joint, Shapes, rgb};
 
 /// The most players in a round.
@@ -14,7 +14,8 @@ pub const MOST: usize = 4;
 /// Each player's colour, by number.
 pub const COLORS: [u32; MOST] = [0x4D8DFF, 0xFF6FB5, 0xB18CFF, 0xFFB020];
 /// A seat is taken up again by someone who appears within this share of the
-/// screen's width of where its player was last seen.
+/// screen's width of where its player was last seen, unless the game asks
+/// for less with `Roster::reseating_within`.
 const SAME_SEAT: f32 = 0.22;
 
 /// A place on the full-screen camera picture: a centre and a radius, in
@@ -58,17 +59,25 @@ impl<T> Seat<T> {
 /// The players of a round.
 pub struct Roster<T> {
     pub seats: Vec<Seat<T>>,
+    same_seat: f32,
 }
 
 impl<T> Default for Roster<T> {
     fn default() -> Self {
-        Self { seats: Vec::new() }
+        Self::reseating_within(SAME_SEAT)
     }
 }
 
 impl<T> Roster<T> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A roster whose empty seats are taken up again only by someone who
+    /// appears within `share` of the screen's width of where the player was,
+    /// for a game whose players stand still. `new` allows 0.22.
+    pub fn reseating_within(share: f32) -> Self {
+        Self { seats: Vec::new(), same_seat: share }
     }
 
     pub fn clear(&mut self) {
@@ -102,7 +111,7 @@ impl<T> Roster<T> {
                 .iter()
                 .enumerate()
                 .map(|(at, &i)| (at, (people[i].1 - seat.x).abs()))
-                .filter(|&(_, gap)| gap < SAME_SEAT * w)
+                .filter(|&(_, gap)| gap < self.same_seat * w)
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((at, _)) = nearest {
                 *slot = Some(free.remove(at));
@@ -125,11 +134,33 @@ impl<T> Roster<T> {
         sitting
     }
 
+    /// `seat` for a game that tracks bodies. Returns, seat by seat, the body
+    /// that sits there now. A body with nothing in view to say where it is
+    /// gets no seat.
+    pub fn seat_bodies<'a>(&mut self, bodies: &'a [Body], joining: bool, dt: f32, w: f32, new: impl FnMut() -> T) -> Vec<Option<&'a Body>> {
+        let (seen, people): (Vec<&Body>, Vec<_>) = bodies.iter().filter_map(|body| body.center().map(|(x, y)| (body, (body.id, x, y)))).unzip();
+        self.seat(&people, joining, dt, w, new).into_iter().map(|person| person.map(|i| seen[i])).collect()
+    }
+
     /// Numbers the players from the left, as they stand now.
     pub fn number_from_left(&mut self) {
         self.seats.sort_by(|a, b| a.x.total_cmp(&b.x));
         self.seats.iter_mut().enumerate().for_each(|(i, seat)| seat.number = i + 1);
     }
+}
+
+/// The line on the start screen of a game that everyone in view plays: how
+/// many people the camera sees, and that each of them `gets` something, such
+/// as "PLAYS" or "GETS A BALLOON". While it sees nobody, `come` says where
+/// to stand.
+pub fn people_line(g: &mut Shapes, people: usize, gets: &str, come: &str) {
+    let (text, color) = match people {
+        0 => (format!("NOBODY IN VIEW YET. {come}"), AMBER),
+        1 => (format!("1 PERSON IN VIEW. EVERYONE IN VIEW {gets}, UP TO {MOST}."), GREEN),
+        n => (format!("{n} PEOPLE IN VIEW. EVERYONE IN VIEW {gets}, UP TO {MOST}."), GREEN),
+    };
+    let u = g.unit();
+    g.text_centered(g.w / 2.0, 552.0 * u, 2.4 * u, &text, rgb(color, 1.0));
 }
 
 /// Where a body's head is in the camera picture, if its shoulders can be
@@ -248,6 +279,30 @@ mod tests {
         roster.seat(&[(1, 300.0, 300.0)], true, 0.01, W, || 0);
         roster.seat(&[], false, 0.01, W, || 0);
         assert_eq!(roster.seat(&[(2, 1300.0, 300.0)], false, 0.01, W, || 0), [None]);
+    }
+
+    #[test]
+    fn a_roster_can_be_stricter_about_who_takes_an_empty_seat() {
+        // The same person, found again a sixth of the screen to the right.
+        let found = |mut roster: Roster<u32>| {
+            roster.seat(&[(1, 400.0, 300.0)], true, 0.01, W, || 0);
+            roster.seat(&[], false, 0.01, W, || 0);
+            roster.seat(&[(2, 400.0 + W / 6.0, 300.0)], false, 0.01, W, || 0)
+        };
+        assert_eq!(found(Roster::new()), [Some(0)]);
+        assert_eq!(found(Roster::reseating_within(0.12)), [None]);
+    }
+
+    #[test]
+    fn bodies_are_seated_by_their_middles() {
+        let mut roster: Roster<u32> = Roster::new();
+        // The first has no joint in view, so nothing says where it is.
+        let nowhere = Body { id: 5, joints: [None; Joint::COUNT] };
+        let bodies = [nowhere, crate::jump::stand_in(7, 1200.0, 400.0, 150.0, 0.0), crate::jump::stand_in(8, 300.0, 400.0, 150.0, 0.0)];
+        let ids = |seated: Vec<Option<&Body>>| seated.iter().map(|body| body.map(|b| b.id)).collect::<Vec<_>>();
+        assert_eq!(ids(roster.seat_bodies(&bodies, true, 0.01, W, || 0)), [Some(7), Some(8)]);
+        assert_eq!((roster.seats[0].x, roster.seats[0].y), bodies[1].center().unwrap());
+        assert_eq!(ids(roster.seat_bodies(&bodies[2..], false, 0.01, W, || 0)), [None, Some(8)]);
     }
 
     #[test]

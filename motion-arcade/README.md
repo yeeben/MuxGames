@@ -953,6 +953,9 @@ A few more pieces the built-in games use:
 - `arcade_sdk::party` keeps a seat for each of up to four people (bodies or
   faces), numbered from the left, that outlasts the tracker losing someone
   for a moment, and draws their pictures, tags and score rows.
+  `Roster::seat_bodies` seats the bodies in view, and `people_line` tells the
+  start screen how many people the camera sees.
+- `ui::count_down` runs the count of three before a round, ticks included.
 - `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
   `arcade_sdk::steps::Stepper` counts steps run on the spot, from the knees
   or the bounce of the shoulders.

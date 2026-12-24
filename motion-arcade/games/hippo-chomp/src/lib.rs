@@ -257,12 +257,9 @@ impl HippoChomp {
     fn update_round(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         let dt = input.dt.min(0.05);
         let t = tuning(self.level);
-        let people: Vec<(u32, f32, f32)> = input.bodies.iter().filter_map(|b| b.center().map(|c| (b.id, c.0, c.1))).collect();
-        let seen: Vec<usize> = (0..input.bodies.len()).filter(|&i| input.bodies[i].center().is_some()).collect();
         // Newcomers join before the round starts, not in the middle of it.
-        let sitting = self.players.seat(&people, self.countdown > 0.0, dt, w, Hippo::default);
-        for (seat, person) in self.players.seats.iter_mut().zip(&sitting) {
-            let body = person.map(|i| &input.bodies[seen[i]]);
+        let seated = self.players.seat_bodies(&input.bodies, self.countdown > 0.0, dt, w, Hippo::default);
+        for (seat, body) in self.players.seats.iter_mut().zip(seated) {
             let hippo = &mut seat.data;
             hippo.jaws.update(body, dt, t.wide, t.shut);
             hippo.head = body.and_then(party::head_of);
@@ -270,14 +267,9 @@ impl HippoChomp {
         }
         self.popups.update(dt, h);
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
+            if ui::count_down(&mut self.countdown, dt, out) {
                 self.players.number_from_left();
-                out.play(Sfx::new(Wave::Square, 990.0, 990.0, 0.25, 0.2));
+                out.play(ui::sfx_go());
             }
             return;
         }
@@ -354,12 +346,7 @@ impl Game for HippoChomp {
                 let front = Front { title: "HIPPO CHOMP", tagline: "YOUR ARMS ARE THE JAWS OF A HIPPO. CHOMP THE MOST FRUIT.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 cover(g, w / 2.0, 150.0 * u, u * 1.25);
-                let people = match input.bodies.len() {
-                    0 => ("NOBODY IN VIEW YET. STAND BACK SO THE CAMERA SEES YOUR ARMS.".to_string(), AMBER),
-                    1 => ("1 PERSON IN VIEW. EVERYONE IN VIEW GETS A HIPPO, UP TO 4.".to_string(), GREEN),
-                    n => (format!("{n} PEOPLE IN VIEW. EVERYONE IN VIEW GETS A HIPPO, UP TO 4."), GREEN),
-                };
-                g.text_centered(w / 2.0, 552.0 * u, 2.4 * u, &people.0, rgb(people.1, 1.0));
+                party::people_line(g, input.bodies.len(), "GETS A HIPPO", "STAND BACK SO THE CAMERA SEES YOUR ARMS.");
             }
             Phase::Playing => self.render_round(g, input),
             Phase::Over { .. } => {

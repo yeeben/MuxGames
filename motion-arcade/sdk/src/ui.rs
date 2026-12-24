@@ -278,6 +278,22 @@ pub fn sfx_tick() -> Sfx {
     Sfx::new(Wave::Sine, 880.0, 880.0, 0.06, 0.28)
 }
 
+/// A round begins, as the count down to it ends.
+pub fn sfx_go() -> Sfx {
+    Sfx::new(Wave::Square, 990.0, 990.0, 0.25, 0.2)
+}
+
+/// Runs the count down to a round for one frame: takes `dt` off the seconds
+/// `left`, with a tick as each whole second goes. True on the frame it ends.
+pub fn count_down(left: &mut f32, dt: f32, out: &mut Out) -> bool {
+    let before = *left;
+    *left -= dt;
+    if left.ceil() < before.ceil() && *left > 0.0 {
+        out.play(sfx_tick());
+    }
+    *left <= 0.0
+}
+
 /// Where a game is in its round.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -678,6 +694,17 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_of_three_ticks_twice_and_then_ends() {
+        let (mut left, mut out, mut frames) = (3.0, Out::default(), 0);
+        while !count_down(&mut left, 0.01, &mut out) {
+            frames += 1;
+        }
+        assert!((298..=301).contains(&frames), "{frames} frames");
+        assert_eq!(out.sounds.len(), 2);
+        assert!(left <= 0.0);
+    }
 
     #[test]
     fn each_level_keeps_its_own_scores() {

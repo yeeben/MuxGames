@@ -223,12 +223,7 @@ impl OpenWide {
             eater.sick = (eater.sick - dt * 1.2).max(0.0);
         }
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
+            if ui::count_down(&mut self.countdown, dt, out) {
                 self.players.number_from_left();
             }
             return;
