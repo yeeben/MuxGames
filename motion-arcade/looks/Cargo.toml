@@ -1,0 +1,15 @@
+# Draws the pictures in this folder with the app's own renderer. It is a
+# workspace of its own, so building the app does not build it.
+[workspace]
+
+[package]
+name = "looks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+
+[dependencies]
+arcade-sdk = { path = "../sdk" }
+motion-arcade = { path = ".." }
+hurdles = { path = "../games/hurdles" }

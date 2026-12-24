@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Arcade: how the games could look</title>
+<style>
+:root { color-scheme: dark; --ink: #f4ead9; --soft: #b9ab97; --line: #4a3a2c; --back: #17120e; --warm: #ffb45c; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--back); color: var(--ink); font: 17px/1.5 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+main, .top { max-width: 1560px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 44px); }
+.top { padding-top: 44px; }
+h1 { font-size: clamp(30px, 4vw, 48px); line-height: 1.1; margin: 0 0 14px; text-wrap: balance; }
+.top p { max-width: 68ch; margin: 0 0 12px; color: var(--soft); }
+nav { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 16px 0 22px; border-bottom: 1px solid var(--line); }
+a { color: var(--warm); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 3px solid var(--warm); outline-offset: 3px; border-radius: 6px; }
+section { padding: 44px 0 40px; border-bottom: 1px solid var(--line); }
+section:last-child { border: 0; }
+h2 { font-size: 30px; line-height: 1.2; margin: 0; }
+h3 { font-size: 20px; margin: 34px 0 0; }
+header p { max-width: 72ch; margin: 6px 0 0; color: var(--soft); }
+header .theme { color: var(--ink); font-size: 20px; }
+.built { display: inline-block; vertical-align: 5px; margin-left: 8px; padding: 2px 11px; border-radius: 99px; background: #4fbf63; color: #08210e; font-size: 14px; font-weight: 700; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr); gap: 22px; align-items: start; margin-top: 20px; }
+.others { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.others p { margin: 10px 0; color: var(--soft); }
+.others b { color: var(--ink); }
+figure { margin: 0; }
+img { display: block; width: 100%; height: auto; border-radius: 10px; }
+figcaption { margin-top: 7px; font-size: 15px; color: var(--soft); }
+@media (max-width: 800px) { .pair, .others { grid-template-columns: 1fr; } .pair .new { order: -1; } }
+</style>
+</head>
+<body>
+<div class="top">
+<h1>How the games could look</h1>
+<p>One theme for each game, with today's picture beside it. Click a picture to see it full size.</p>
+<p>Hurdles and the library's cabinet are already in the app. The rest are mockups, drawn by the app's own renderer from shapes made in code, so nothing in them needs a photograph or a downloaded picture. The living room and the children stand in for the live camera picture, as the grey stick people do in some of today's.</p>
+<nav aria-label="Games"><a href="#library">The library</a> <a href="#hurdles">Hurdles</a> <a href="#blade-rush">Blade Rush</a> <a href="#bubble-pop">Bubble Pop</a> <a href="#volleyball">Volleyball</a> <a href="#catch">Catch</a> <a href="#goalie">Goalie</a> <a href="#whack-a-mole">Whack-a-Mole</a> <a href="#chop-chop">Chop Chop</a> <a href="#drum-roll">Drum Roll</a> <a href="#pose-match">Pose Match</a> <a href="#dodge">Dodge</a> <a href="#open-wide">Open Wide</a> <a href="#jump-rope">Jump Rope</a> <a href="#balloon-pump">Balloon Pump</a> <a href="#hippo-chomp">Hippo Chomp</a> <a href="#red-light">Red Light Green Light</a> <a href="#dance-routine">Dance Routine</a></nav>
+</div>
+<main>
+<section id="library">
+<header><h2>The library <span class="built">Cabinet built</span></h2><p class="theme">A walnut cabinet of shadow boxes on shelves</p><p>The boxes and shelves are in the app now. The scenes inside these six boxes come from the mockups below, and each game would get its own.</p></header>
+<div class="pair"><figure class="today"><a href="today/library.png"><img src="today/library.png" width="1440" height="900" loading="lazy" alt="The library as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/library.png"><img src="new/library.png" width="1600" height="1000" loading="lazy" alt="The library: a walnut cabinet of shadow boxes on shelves"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="hurdles">
+<header><h2>Hurdles <span class="built">Built</span></h2><p class="theme">A farm derby at golden hour</p><p>Runners in animal suits, with your own face in the hood, race down a dirt track and jump barn gates while the cows look on.</p></header>
+<div class="pair"><figure class="today"><a href="today/hurdles.png"><img src="today/hurdles.png" width="1440" height="900" loading="lazy" alt="Hurdles as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/hurdles.png"><img src="new/hurdles.png" width="1600" height="1000" loading="lazy" alt="Hurdles: a farm derby at golden hour"></a><figcaption>New, as the app draws it now</figcaption></figure></div>
+<h3>The two other themes for Hurdles</h3>
+<div class="others">
+<div><p><b>The stadium at night.</b> Floodlights, a wet red track, a full house and confetti.</p><figure class="new"><a href="new/hurdles-stadium.png"><img src="new/hurdles-stadium.png" width="1600" height="1000" loading="lazy" alt="Hurdles in a stadium at night"></a><figcaption>Mockup, not built</figcaption></figure></div>
+<div><p><b>Cat burglars over the rooftops.</b> Runners in cat hoods leap chimneys at dusk, under the washing.</p><figure class="new"><a href="new/hurdles-rooftops.png"><img src="new/hurdles-rooftops.png" width="1600" height="1000" loading="lazy" alt="Hurdles over rooftops at dusk"></a><figcaption>Mockup, not built</figcaption></figure></div>
+</div>
+</section>
+<section id="blade-rush">
+<header><h2>Blade Rush</h2><p class="theme">A night market fruit stall</p><p>Lit fruit flies up over the crates under an awning and paper lanterns, and the cut leaves wet halves, juice and pips.</p></header>
+<div class="pair"><figure class="today"><a href="today/blade-rush.png"><img src="today/blade-rush.png" width="1440" height="900" loading="lazy" alt="Blade Rush as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/blade-rush.png"><img src="new/blade-rush.png" width="1600" height="1000" loading="lazy" alt="Blade Rush: a night market fruit stall"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="bubble-pop">
+<header><h2>Bubble Pop</h2><p class="theme">An overfull bath</p><p>Your room is ankle-deep in foam. Thin, shiny bubbles rise past a rubber duck who believes he is the captain.</p></header>
+<div class="pair"><figure class="today"><a href="today/bubble-pop.png"><img src="today/bubble-pop.png" width="1440" height="900" loading="lazy" alt="Bubble Pop as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/bubble-pop.png"><img src="new/bubble-pop.png" width="1600" height="1000" loading="lazy" alt="Bubble Pop: an overfull bath"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="volleyball">
+<header><h2>Volleyball</h2><p class="theme">A beach afternoon with a crab for a referee</p><p>Warm haze, sand along the front, a palm and a parasol. The crab keeps score and blows the whistle.</p></header>
+<div class="pair"><figure class="today"><a href="today/volleyball.png"><img src="today/volleyball.png" width="1440" height="900" loading="lazy" alt="Volleyball as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/volleyball.png"><img src="new/volleyball.png" width="1600" height="1000" loading="lazy" alt="Volleyball: a beach afternoon with a crab for a referee"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="catch">
+<header><h2>Catch</h2><p class="theme">The jam kitchen</p><p>Your hand carries a copper pan. Ripe fruit drops from the shelf of jars and plops into the jam. Keep the spiky ball out of it.</p></header>
+<div class="pair"><figure class="today"><a href="today/catch.png"><img src="today/catch.png" width="1440" height="900" loading="lazy" alt="Catch as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/catch.png"><img src="new/catch.png" width="1600" height="1000" loading="lazy" alt="Catch: the jam kitchen"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="goalie">
+<header><h2>Goalie</h2><p class="theme">The Penguin Cup, on a frozen lake</p><p>Penguins in bobble hats take the shots under the northern lights. Your hands are two enormous knitted mittens.</p></header>
+<div class="pair"><figure class="today"><a href="today/goalie.png"><img src="today/goalie.png" width="1440" height="900" loading="lazy" alt="Goalie as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/goalie.png"><img src="new/goalie.png" width="1600" height="1000" loading="lazy" alt="Goalie: the penguin cup, on a frozen lake"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="whack-a-mole">
+<header><h2>Whack-a-Mole</h2><p class="theme">The eighteenth green</p><p>Moles in golf gear have dug up the course, and you have a croquet mallet. The one in glasses and a crown is worth more.</p></header>
+<div class="pair"><figure class="today"><a href="today/whack-a-mole.png"><img src="today/whack-a-mole.png" width="1440" height="900" loading="lazy" alt="Whack-a-Mole as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/whack-a-mole.png"><img src="new/whack-a-mole.png" width="1600" height="1000" loading="lazy" alt="Whack-a-Mole: the eighteenth green"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="chop-chop">
+<header><h2>Chop Chop</h2><p class="theme">A restaurant for hungry rabbits</p><p>Three rabbits in bibs watch every slice. The menu is carrots today and carrots tomorrow.</p></header>
+<div class="pair"><figure class="today"><a href="today/chop-chop.png"><img src="today/chop-chop.png" width="1440" height="900" loading="lazy" alt="Chop Chop as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/chop-chop.png"><img src="new/chop-chop.png" width="1600" height="1000" loading="lazy" alt="Chop Chop: a restaurant for hungry rabbits"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="drum-roll">
+<header><h2>Drum Roll</h2><p class="theme">Thunder drums on top of the clouds</p><p>Each beat throws lightning, and your face is the man in the moon, in his nightcap, who was trying to sleep.</p></header>
+<div class="pair"><figure class="today"><a href="today/drum-roll.png"><img src="today/drum-roll.png" width="1440" height="900" loading="lazy" alt="Drum Roll as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/drum-roll.png"><img src="new/drum-roll.png" width="1600" height="1000" loading="lazy" alt="Drum Roll: thunder drums on top of the clouds"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="pose-match">
+<header><h2>Pose Match</h2><p class="theme">A sculpture gallery</p><p>A marble statue holds the pose to copy, and the camera picture hangs beside it in a gilded frame, so you are the painting.</p></header>
+<div class="pair"><figure class="today"><a href="today/pose-match.png"><img src="today/pose-match.png" width="1440" height="900" loading="lazy" alt="Pose Match as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/pose-match.png"><img src="new/pose-match.png" width="1600" height="1000" loading="lazy" alt="Pose Match: a sculpture gallery"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="dodge">
+<header><h2>Dodge</h2><p class="theme">A temple full of traps</p><p>Logs swing at head height and grumpy stone heads drop from the ceiling. A frog who has seen it all before looks on.</p></header>
+<div class="pair"><figure class="today"><a href="today/dodge.png"><img src="today/dodge.png" width="1440" height="900" loading="lazy" alt="Dodge as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/dodge.png"><img src="new/dodge.png" width="1600" height="1000" loading="lazy" alt="Dodge: a temple full of traps"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="open-wide">
+<header><h2>Open Wide</h2><p class="theme">A chrome and neon diner</p><p>Burgers, fries and doughnuts rain past the counter into open mouths. Now and then it is somebody's old sock.</p></header>
+<div class="pair"><figure class="today"><a href="today/open-wide.png"><img src="today/open-wide.png" width="1440" height="900" loading="lazy" alt="Open Wide as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/open-wide.png"><img src="new/open-wide.png" width="1600" height="1000" loading="lazy" alt="Open Wide: a chrome and neon diner"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="jump-rope">
+<header><h2>Jump Rope</h2><p class="theme">The savanna, with giraffes on the rope</p><p>Two giraffes in sweatbands turn a vine, and the meerkats in front have brought popcorn.</p></header>
+<div class="pair"><figure class="today"><a href="today/jump-rope.png"><img src="today/jump-rope.png" width="1440" height="900" loading="lazy" alt="Jump Rope as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/jump-rope.png"><img src="new/jump-rope.png" width="1600" height="1000" loading="lazy" alt="Jump Rope: the savanna, with giraffes on the rope"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="balloon-pump">
+<header><h2>Balloon Pump</h2><p class="theme">Hot-air balloons at the edge of a canyon</p><p>Run on the spot to work the bellows. The balloon swells with your face on the side of it, and the first one full takes off.</p></header>
+<div class="pair"><figure class="today"><a href="today/balloon-pump.png"><img src="today/balloon-pump.png" width="1440" height="900" loading="lazy" alt="Balloon Pump as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/balloon-pump.png"><img src="new/balloon-pump.png" width="1600" height="1000" loading="lazy" alt="Balloon Pump: hot-air balloons at the edge of a canyon"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="hippo-chomp">
+<header><h2>Hippo Chomp</h2><p class="theme">The watering hole</p><p>Your arms are a hippo's jaws, big teeth and a shower cap included. Fruit drifts across the reeds, and more hippos wait in the water.</p></header>
+<div class="pair"><figure class="today"><a href="today/hippo-chomp.png"><img src="today/hippo-chomp.png" width="1440" height="900" loading="lazy" alt="Hippo Chomp as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/hippo-chomp.png"><img src="new/hippo-chomp.png" width="1600" height="1000" loading="lazy" alt="Hippo Chomp: the watering hole"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="red-light">
+<header><h2>Red Light Green Light</h2><p class="theme">A rainy crossing and one very cross traffic light</p><p>Dance while he is green. On red he holds up a white glove and glares, and if you move, he saw that.</p></header>
+<div class="pair"><figure class="today"><a href="today/red-light.png"><img src="today/red-light.png" width="1440" height="900" loading="lazy" alt="Red Light Green Light as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/red-light.png"><img src="new/red-light.png" width="1600" height="1000" loading="lazy" alt="Red Light Green Light: a rainy crossing and one very cross traffic light"></a><figcaption>New</figcaption></figure></div>
+</section>
+<section id="dance-routine">
+<header><h2>Dance Routine</h2><p class="theme">A stage the size of a record player</p><p>Glossy toy dancers ride the groove, and each one reaches the needle, in the pose to strike, right on the beat. The lights and speakers move with the song, and you are up on the big screen.</p></header>
+<div class="pair"><figure class="today"><a href="today/dance-routine.png"><img src="today/dance-routine.png" width="1440" height="900" loading="lazy" alt="Dance Routine as it looks today"></a><figcaption>Today</figcaption></figure><figure class="new"><a href="new/dance-routine.png"><img src="new/dance-routine.png" width="1600" height="1000" loading="lazy" alt="Dance Routine: a stage the size of a record player"></a><figcaption>New</figcaption></figure></div>
+</section>
+</main>
+</body>
+</html>
