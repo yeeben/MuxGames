@@ -1,4 +1,3 @@
-#![allow(dead_code)] // shared with the M0 spike; the game does not read every field
 //! Camera capture (AVFoundation) and hand pose, body pose and faces (Apple Vision).
 //!
 //! The capture delegate runs on its own dispatch queue. For each frame it runs
@@ -47,11 +46,9 @@ use objc2_vision::{
     VNHumanHandPoseObservationJointNameRingMCP,
     VNHumanHandPoseObservationJointNameMiddleMCP, VNHumanHandPoseObservationJointNameMiddleTip,
     VNHumanHandPoseObservationJointNameRingTip, VNHumanHandPoseObservationJointNameWrist,
-    VNComputeStageMain, VNHumanHandPoseObservationJointNameThumbTip, VNRequest,
+    VNHumanHandPoseObservationJointNameThumbTip, VNRequest,
     VNSequenceRequestHandler,
 };
-
-use crate::clock::host_now;
 
 /// Joints below this confidence are dropped, as the design doc's tracker does.
 pub const MIN_CONFIDENCE: f32 = 0.3;
@@ -100,16 +97,13 @@ pub struct FaceMarks {
     pub inner_lips: Vec<Tip>,
 }
 
-/// The result of one camera frame. All times are host-clock seconds.
+/// The result of one camera frame.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub seq: u64,
-    /// The frame's presentation timestamp: when the camera captured it.
+    /// The frame's presentation timestamp: when the camera captured it, in
+    /// host-clock seconds.
     pub t_capture: f64,
-    /// When the capture delegate received the frame.
-    pub t_callback: f64,
-    /// When Vision returned.
-    pub t_vision_done: f64,
     pub hands: Vec<Hand>,
     /// Empty unless `Shared::want_bodies` was set for this frame. The app
     /// sets it for a game that tracks bodies, and for any game played with
@@ -140,7 +134,6 @@ pub struct Shared {
     pub want_faces: AtomicBool,
     pub frames_delivered: AtomicU64,
     pub frames_dropped: AtomicU64,
-    pub vision_errors: AtomicU64,
 }
 
 struct Ivars {
@@ -155,7 +148,7 @@ struct Ivars {
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "M0FrameDelegate"]
+    #[name = "MotionArcadeFrameDelegate"]
     #[ivars = Ivars]
     struct FrameDelegate;
 
@@ -185,44 +178,9 @@ define_class!(
 );
 
 impl FrameDelegate {
-    /// `device` picks what Vision's model runs on: "cpu", "gpu" or "ane" (the
-    /// Neural Engine). `None` leaves the choice to Vision. Returns the delegate,
-    /// the devices Vision offers, and the one picked.
-    fn new(
-        shared: Arc<Shared>,
-        max_hands: usize,
-        device: Option<&str>,
-    ) -> Result<(Retained<Self>, Vec<String>, String), String> {
+    fn new(shared: Arc<Shared>, max_hands: usize) -> Retained<Self> {
         let request = unsafe { VNDetectHumanHandPoseRequest::new() };
         unsafe { request.setMaximumHandCount(max_hands) };
-
-        let mut offered = Vec::new();
-        let mut picked = String::from("Vision's choice");
-        if let (Some(stage), Ok(by_stage)) = (unsafe { VNComputeStageMain }, unsafe {
-            request.supportedComputeStageDevicesAndReturnError()
-        }) {
-            let devices = by_stage.objectForKey(stage);
-            for candidate in devices.iter().flat_map(|list| list.iter()) {
-                // MLCPUComputeDevice, MLGPUComputeDevice or MLNeuralEngineComputeDevice.
-                let object: &AnyObject = unsafe { &*Retained::as_ptr(&candidate).cast() };
-                let name = object.class().name().to_string_lossy().into_owned();
-                let wanted = device.is_some_and(|d| {
-                    let token = if d == "ane" { "neuralengine" } else { d };
-                    name.to_lowercase().contains(token)
-                });
-                if wanted {
-                    unsafe { request.setComputeDevice_forComputeStage(Some(&candidate), stage) };
-                    picked = name.clone();
-                }
-                offered.push(name);
-            }
-        }
-        if let Some(d) = device.filter(|_| picked == "Vision's choice") {
-            return Err(format!(
-                "Vision does not offer the {d} device for hand pose. It offers: {}",
-                offered.join(", ")
-            ));
-        }
         let as_request: &VNRequest = &request;
         let requests = NSArray::from_slice(&[as_request]);
         let body_request = unsafe { VNDetectHumanBodyPoseRequest::new() };
@@ -237,12 +195,10 @@ impl FrameDelegate {
             handler,
             seq: Cell::new(0),
         });
-        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
-        Ok((this, offered, picked))
+        unsafe { msg_send![super(this), init] }
     }
 
     fn on_frame(&self, sample_buffer: &CMSampleBuffer) {
-        let t_callback = host_now();
         let iv = self.ivars();
         let t_capture = unsafe { sample_buffer.presentation_time_stamp().seconds() };
         let Some(pixels) = (unsafe { sample_buffer.image_buffer() }) else {
@@ -271,66 +227,22 @@ impl FrameDelegate {
             iv.handler
                 .performRequests_onCVPixelBuffer_error(requests, &pixels)
         };
-        match performed {
-            Ok(()) => {
-                if let Some(results) = unsafe { iv.request.results() } {
-                    let joints: [&VNHumanHandPoseObservationJointName; 10] = unsafe {
-                        [
-                            VNHumanHandPoseObservationJointNameThumbTip,
-                            VNHumanHandPoseObservationJointNameIndexTip,
-                            VNHumanHandPoseObservationJointNameMiddleTip,
-                            VNHumanHandPoseObservationJointNameRingTip,
-                            VNHumanHandPoseObservationJointNameLittleTip,
-                            VNHumanHandPoseObservationJointNameWrist,
-                            VNHumanHandPoseObservationJointNameMiddleMCP,
-                            VNHumanHandPoseObservationJointNameIndexMCP,
-                            VNHumanHandPoseObservationJointNameRingMCP,
-                            VNHumanHandPoseObservationJointNameLittleMCP,
-                        ]
-                    };
-                    for observation in results.iter() {
-                        let mut found: [Option<Tip>; 10] = [None; 10];
-                        for (slot, joint) in found.iter_mut().zip(joints) {
-                            let Ok(point) =
-                                (unsafe { observation.recognizedPointForJointName_error(joint) })
-                            else {
-                                continue;
-                            };
-                            if unsafe { point.confidence() } >= MIN_CONFIDENCE {
-                                *slot = Some(Tip {
-                                    x: unsafe { point.x() } as f32,
-                                    y: unsafe { point.y() } as f32,
-                                });
-                            }
-                        }
-                        hands.push(Hand {
-                            tips: [found[0], found[1], found[2], found[3], found[4]],
-                            wrist: found[5],
-                            middle_base: found[6],
-                            other_bases: [found[7], found[8], found[9]],
-                        });
-                    }
-                }
-                if want_bodies {
-                    bodies = read_bodies(&iv.body_request);
-                }
-                if want_faces {
-                    faces = read_faces(&iv.face_request);
-                }
+        // A frame Vision could not read has nobody in it.
+        if performed.is_ok() {
+            hands = read_hands(&iv.request);
+            if want_bodies {
+                bodies = read_bodies(&iv.body_request);
             }
-            Err(_) => {
-                iv.shared.vision_errors.fetch_add(1, Ordering::Relaxed);
+            if want_faces {
+                faces = read_faces(&iv.face_request);
             }
         }
-        let t_vision_done = host_now();
 
         let seq = iv.seq.get() + 1;
         iv.seq.set(seq);
         *iv.shared.latest.lock().unwrap() = Some(Arc::new(Snapshot {
             seq,
             t_capture,
-            t_callback,
-            t_vision_done,
             hands,
             bodies,
             faces,
@@ -338,7 +250,6 @@ impl FrameDelegate {
         iv.shared.frames_delivered.fetch_add(1, Ordering::Relaxed);
 
         // The camera layer is published after tracking, so it never delays the dots.
-        // This is a CPU copy; the real host will share the IOSurface with the GPU instead.
         if iv.shared.want_pixels.load(Ordering::Relaxed) {
             unsafe {
                 CVPixelBufferLockBaseAddress(&pixels, CVPixelBufferLockFlags::ReadOnly);
@@ -362,6 +273,47 @@ impl FrameDelegate {
             }
         }
     }
+}
+
+/// Every hand from a hand pose request that has just been performed.
+fn read_hands(request: &VNDetectHumanHandPoseRequest) -> Vec<Hand> {
+    let Some(results) = (unsafe { request.results() }) else {
+        return Vec::new();
+    };
+    let joints: [&VNHumanHandPoseObservationJointName; 10] = unsafe {
+        [
+            VNHumanHandPoseObservationJointNameThumbTip,
+            VNHumanHandPoseObservationJointNameIndexTip,
+            VNHumanHandPoseObservationJointNameMiddleTip,
+            VNHumanHandPoseObservationJointNameRingTip,
+            VNHumanHandPoseObservationJointNameLittleTip,
+            VNHumanHandPoseObservationJointNameWrist,
+            VNHumanHandPoseObservationJointNameMiddleMCP,
+            VNHumanHandPoseObservationJointNameIndexMCP,
+            VNHumanHandPoseObservationJointNameRingMCP,
+            VNHumanHandPoseObservationJointNameLittleMCP,
+        ]
+    };
+    results
+        .iter()
+        .map(|observation| {
+            let mut found: [Option<Tip>; 10] = [None; 10];
+            for (slot, joint) in found.iter_mut().zip(joints) {
+                let Ok(point) = (unsafe { observation.recognizedPointForJointName_error(joint) }) else {
+                    continue;
+                };
+                if unsafe { point.confidence() } >= MIN_CONFIDENCE {
+                    *slot = Some(Tip { x: unsafe { point.x() } as f32, y: unsafe { point.y() } as f32 });
+                }
+            }
+            Hand {
+                tips: [found[0], found[1], found[2], found[3], found[4]],
+                wrist: found[5],
+                middle_base: found[6],
+                other_bases: [found[7], found[8], found[9]],
+            }
+        })
+        .collect()
 }
 
 /// Everyone's joints from a body pose request that has just been performed.
@@ -446,19 +398,13 @@ fn read_faces(request: &VNDetectFaceLandmarksRequest) -> Vec<FaceMarks> {
         .collect()
 }
 
-/// What the camera offered and what was picked, for the report.
-#[derive(Clone, Debug, Default)]
+/// The camera, and the picture it was set to give.
+#[derive(Clone, Debug)]
 pub struct CameraInfo {
     pub name: String,
     pub width: i32,
     pub height: i32,
     pub fps: f64,
-    /// Every format the camera offers, as "1280x720 420v up to 60 fps".
-    pub formats: Vec<String>,
-    pub center_stage_supported: bool,
-    /// What Vision can run hand pose on, and what it was told to use.
-    pub vision_devices: Vec<String>,
-    pub vision_device: String,
 }
 
 /// Keeps the capture session alive. Dropping it stops the camera.
@@ -475,19 +421,9 @@ impl Drop for Camera {
     }
 }
 
-fn fourcc(code: u32) -> String {
-    code.to_be_bytes()
-        .iter()
-        .map(|&b| if b.is_ascii_graphic() { b as char } else { '?' })
-        .collect()
-}
-
-fn format_dims(format: &AVCaptureDeviceFormat) -> (i32, i32, u32) {
-    unsafe {
-        let description = format.formatDescription();
-        let dims = CMVideoFormatDescriptionGetDimensions(&description);
-        (dims.width, dims.height, description.media_sub_type())
-    }
+fn format_dims(format: &AVCaptureDeviceFormat) -> (i32, i32) {
+    let dims = unsafe { CMVideoFormatDescriptionGetDimensions(&format.formatDescription()) };
+    (dims.width, dims.height)
 }
 
 /// The highest frame rate a format supports, and the frame duration that gives it.
@@ -526,15 +462,8 @@ fn ensure_camera_access() -> Result<(), String> {
 }
 
 /// Opens the built-in camera at 720p and the highest frame rate up to `target_fps`,
-/// and starts delivering frames to Vision. `bgra` converts frames to BGRA, which the
-/// camera layer needs; without it frames stay in the camera's own format.
-pub fn start(
-    shared: Arc<Shared>,
-    target_fps: f64,
-    max_hands: usize,
-    bgra: bool,
-    vision_device: Option<&str>,
-) -> Result<Camera, String> {
+/// and starts delivering frames to Vision.
+pub fn start(shared: Arc<Shared>, target_fps: f64, max_hands: usize) -> Result<Camera, String> {
     ensure_camera_access()?;
     let media = unsafe { AVMediaTypeVideo }.ok_or("AVMediaTypeVideo is unavailable")?;
 
@@ -557,21 +486,13 @@ pub fn start(
         AVCaptureDevice::setCenterStageEnabled(false);
     }
 
-    let mut info = CameraInfo {
-        name: unsafe { device.localizedName() }.to_string(),
-        ..Default::default()
-    };
-
     // Pick the 1280x720 format with the highest frame rate (capped at the target).
     // Without a 720p format, fall back to the closest size.
     let formats = unsafe { device.formats() };
     let mut best: Option<(i64, Retained<AVCaptureDeviceFormat>, f64, Option<CMTime>)> = None;
     for format in formats.iter() {
-        let (w, h, code) = format_dims(&format);
+        let (w, h) = format_dims(&format);
         let (max_rate, min_duration) = format_max_rate(&format);
-        info.formats
-            .push(format!("{w}x{h} {} up to {max_rate:.0} fps", fourcc(code)));
-        info.center_stage_supported |= unsafe { format.isCenterStageSupported() };
         let usable_rate = max_rate.min(target_fps);
         let size_penalty = ((w - 1280).abs() + (h - 720).abs()) as i64;
         let score = -size_penalty * 1000 + (usable_rate * 10.0) as i64;
@@ -585,33 +506,29 @@ pub fn start(
     let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }
         .map_err(|e| format!("Could not open the camera: {}", e.localizedDescription()))?;
     let output = unsafe { AVCaptureVideoDataOutput::new() };
-    let (delegate, offered, picked) = FrameDelegate::new(shared, max_hands, vision_device)?;
-    info.vision_devices = offered;
-    info.vision_device = picked;
+    let delegate = FrameDelegate::new(shared, max_hands);
     // User-interactive priority: without it the queue can land on the efficiency cores.
     let attr = DispatchQueueAttr::with_qos_class(
         DispatchQueueAttr::SERIAL,
         DispatchQoS::UserInteractive,
         0,
     );
-    let queue = DispatchQueue::new("m0.capture", Some(&attr));
+    let queue = DispatchQueue::new("motion-arcade.capture", Some(&attr));
 
-    unsafe {
+    let fps = unsafe {
         session.beginConfiguration();
         if !session.canAddInput(&input) {
             return Err("The capture session rejected the camera input.".into());
         }
         session.addInput(&input);
 
-        if bgra {
-            // BGRA so the same buffer feeds Vision and the camera layer.
-            let key: &NSString = &*(kCVPixelBufferPixelFormatTypeKey as *const CFString).cast();
-            let value = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
-            let value: &AnyObject = &value;
-            let settings: Retained<NSDictionary<NSString, AnyObject>> =
-                NSDictionary::from_slices(&[key], &[value]);
-            output.setVideoSettings(Some(&settings));
-        }
+        // BGRA so the same buffer feeds Vision and the camera layer.
+        let key: &NSString = &*(kCVPixelBufferPixelFormatTypeKey as *const CFString).cast();
+        let value = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
+        let value: &AnyObject = &value;
+        let settings: Retained<NSDictionary<NSString, AnyObject>> =
+            NSDictionary::from_slices(&[key], &[value]);
+        output.setVideoSettings(Some(&settings));
         // A frame that arrives while Vision is busy is dropped, never queued.
         output.setAlwaysDiscardsLateVideoFrames(true);
         output.setSampleBufferDelegate_queue(Some(ProtocolObject::from_ref(&*delegate)), Some(&queue));
@@ -633,19 +550,16 @@ pub fn start(
         device.setActiveVideoMaxFrameDuration(duration);
         device.unlockForConfiguration();
         session.commitConfiguration();
-
-        let (w, h, _) = format_dims(&format);
-        info.width = w;
-        info.height = h;
-        info.fps = fps;
-
         session.startRunning();
-    }
+        fps
+    };
 
+    let (width, height) = format_dims(&format);
+    let name = unsafe { device.localizedName() }.to_string();
     Ok(Camera {
         session,
         _delegate: delegate,
         _queue: queue,
-        info,
+        info: CameraInfo { name, width, height, fps },
     })
 }
