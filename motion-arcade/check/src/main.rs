@@ -30,6 +30,7 @@ use drum_roll::{DrumRoll, Drummer};
 use hippo_chomp::{Chomper, HippoChomp};
 use jump_rope::{Hopper, JumpRope};
 use open_wide::{Muncher, OpenWide};
+use red_light::{Dancer, Light, RedLight};
 use motion_arcade::app::entries;
 use motion_arcade::audio::{Mixer, write_wav};
 use motion_arcade::library::{Entry, Library};
@@ -363,7 +364,7 @@ fn built_in_entries() -> Vec<Entry> {
         title: title.into(),
         tagline: tagline.into(),
         scores: Vec::new(),
-        players: (1, if ["Pose Match", "Dodge", "Open Wide", "Jump Rope", "Hurdles", "Balloon Pump", "Hippo Chomp"].contains(&title) { 4 } else { 2 }),
+        players: (1, if ["Pose Match", "Dodge", "Open Wide", "Jump Rope", "Hurdles", "Balloon Pump", "Hippo Chomp", "Red Light Green Light"].contains(&title) { 4 } else { 2 }),
         cover: Some(Box::new(cover)),
         problem: None,
     };
@@ -383,6 +384,7 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Balloon Pump", "Run on the spot to pump up your balloon", balloon_pump::cover),
         entry("Drum Roll", "Pound the drums as fast as you can", drum_roll::cover),
         entry("Hippo Chomp", "Chomp fruit with your arms as the jaws", hippo_chomp::cover),
+        entry("Red Light Green Light", "Shake on green, freeze on red", red_light::cover),
     ]
 }
 
@@ -397,7 +399,7 @@ fn library(rec: &mut Recorder) -> Result<(), String> {
     // Hands choose nothing here. One resting on a card, on NEXT and on a
     // difficulty for five seconds each must pick no game, turn no page and
     // leave the difficulty alone.
-    let next = library.next_button().ok_or("The library has only one page for fifteen games.")?;
+    let next = library.next_button().ok_or("The library has only one page for sixteen games.")?;
     let mut now = 0.0f64;
     for (x, y) in [library.card(1), next, library.level_button(Level::Advanced)] {
         for _ in 0..(5.0 / DT) as usize {
@@ -1075,6 +1077,131 @@ fn hippo_chomp(rec: &mut Recorder) -> Result<(), String> {
     let in_order = s.len() == 3 && s[0].0 >= s[2].0 && s[2].0 > s[1].0 && (s[0].0 > s[2].0 || !strict());
     if !in_order {
         return Err(format!("Hippo Chomp: the quickest jaws should eat the most and the slowest the least; got {s:?}."));
+    }
+    Ok(())
+}
+
+/// A moment of Red Light Green Light worth a picture.
+#[derive(Clone, Copy, PartialEq)]
+enum Moment {
+    Start,
+    /// Shaking on green, a while in.
+    Green,
+    Amber,
+    /// Everyone frozen, and being watched.
+    Red,
+    /// Someone has just been caught.
+    Caught,
+    Results,
+}
+
+/// Plays a round of Red Light Green Light with stand-in dancers, saving a
+/// picture of each moment in `pictures`.
+fn red_light_round(rec: &mut Recorder, seed: u64, people: &mut [Dancer], pictures: &[(Moment, &str)]) -> Result<RedLight, String> {
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let backdrop = 0x2A313C;
+    let mut game = RedLight::new(false, seed);
+    let bodies = |people: &[Dancer]| people.iter().enumerate().map(|(i, person)| person.body(i as u32 + 1)).collect::<Vec<Body>>();
+    let mut left = pictures.to_vec();
+    let mut shoot = |rec: &mut Recorder, moment: Moment, game: &RedLight, input: &Input| match left.iter().position(|(at, _)| *at == moment) {
+        // Wait for a camera frame that has everyone's joints.
+        Some(at) if input.bodies.iter().all(|body| body.joints.iter().all(Option::is_some)) => rec.shoot(left.remove(at).1, backdrop, |g| {
+            input.bodies.iter().for_each(|body| draw_body(g, body));
+            game.render(g, input)
+        }),
+        _ => Ok(()),
+    };
+    let mut input = frame(0.0, Vec::new(), Vec::new());
+    input.bodies = bodies(people);
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    shoot(rec, Moment::Start, &game, &input)?;
+    input.confirm = true;
+    game.update(&input, w, h, &mut Out::default());
+
+    let (mut now, mut slips, mut since_slip) = (0.0f64, 0, 10.0f32);
+    while game.in_play() {
+        now += DT as f64;
+        if now > 150.0 {
+            return Err("Red Light Green Light: the round never ended.".into());
+        }
+        let (light, shown) = game.light();
+        people.iter_mut().for_each(|person| person.step(light, DT));
+        let mut input = frame(now, Vec::new(), Vec::new());
+        input.bodies = bodies(people);
+        let mut out = Out::default();
+        game.update(&input, w, h, &mut out);
+        rec.hear(out);
+        let caught = game.standings().iter().map(|player| player.caught).sum::<u32>();
+        since_slip = if caught > slips { 0.0 } else { since_slip + DT };
+        slips = caught;
+        if since_slip > 0.2 && since_slip < 0.8 {
+            shoot(rec, Moment::Caught, &game, &input)?;
+        } else if light == Light::Green && shown > 1.6 && game.reds() >= 1 {
+            shoot(rec, Moment::Green, &game, &input)?;
+        } else if light == Light::Amber && shown > 0.42 && game.clock() > 1.0 {
+            shoot(rec, Moment::Amber, &game, &input)?;
+        } else if game.watching() && shown > 2.2 && caught == 0 {
+            shoot(rec, Moment::Red, &game, &input)?;
+        }
+    }
+    let mut input = frame(now + DT as f64, Vec::new(), Vec::new());
+    game.update(&input, w, h, &mut Out::default());
+    settle(&mut game, &mut input, w, h);
+    shoot(rec, Moment::Results, &game, &input)?;
+    if !rec.quiet && !left.is_empty() {
+        return Err(format!("Red Light Green Light: the moment for {} never came.", left[0].1));
+    }
+    Ok(game)
+}
+
+/// Red Light Green Light: one lively dancer who freezes on red, one who
+/// never does, and then three people: a lively one and a lazy one who both
+/// freeze, and one who dances on through every red light. The camera that
+/// sees them is late, trembles, and loses joints, as a real one does.
+fn red_light(rec: &mut Recorder) -> Result<(), String> {
+    println!("red-light");
+    rec.samples.clear();
+    rec.sounds = 0;
+    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let t = red_light::tuning(level());
+    // Seconds to react to red, and to stop: slower on the easier levels.
+    let stops = Some(level().pick((0.85, 0.4), (0.5, 0.3), (0.3, 0.25)));
+    let mut solo = [Dancer::new(w * 0.5, h * 0.48, 170.0, 1.1, stops)];
+    let pictures = [(Moment::Start, "107-red-light-start"), (Moment::Green, "108-red-light-green"), (Moment::Amber, "109-red-light-amber"), (Moment::Red, "110-red-light-red"), (Moment::Results, "111-red-light-results")];
+    let game = red_light_round(rec, 20261225, &mut solo, &pictures)?;
+    let player = *game.standings().first().ok_or("Red Light Green Light: the stand-in never became a player.")?;
+    println!("  round over after {:.0} s and {} red lights: {} points, caught {} times, {} of {} hearts left", game.clock(), game.reds(), player.score(), player.caught, player.hearts, t.hearts);
+    if game.clock() < t.seconds || player.caught > 0 || player.score() < 200 || game.reds() < 4 {
+        return Err("Red Light Green Light: someone who dances and freezes should play the whole round, score, and keep every heart.".into());
+    }
+    rec.save_sound("red-light")?;
+
+    let careful = player.score();
+    println!("red-light, someone who never freezes");
+    let mut solo = [Dancer::new(w * 0.5, h * 0.48, 170.0, 1.1, None)];
+    let game = red_light_round(rec, 20261225, &mut solo, &[(Moment::Caught, "112-red-light-caught")])?;
+    let player = *game.standings().first().ok_or("Red Light Green Light: the stand-in never became a player.")?;
+    println!("  round over after {:.0} s and {} red lights: {} points, caught {} times, {} of {} hearts left", game.clock(), game.reds(), player.score(), player.caught, player.hearts, t.hearts);
+    if player.hearts > 0 || player.caught != game.reds() || (game.clock() < t.seconds) != t.knock_out {
+        return Err("Red Light Green Light: someone who never freezes should lose a heart at every red light, and go out only where players do.".into());
+    }
+    if player.score() >= careful {
+        return Err(format!("Red Light Green Light: ignoring the lights scored {} and minding them {careful}.", player.score()));
+    }
+    rec.samples.clear();
+    rec.sounds = 0;
+
+    println!("red-light, three people");
+    let mut group = [Dancer::new(w * 0.2, h * 0.5, 130.0, 1.2, stops), Dancer::new(w * 0.5, h * 0.5, 130.0, 0.6, stops), Dancer::new(w * 0.8, h * 0.5, 130.0, 1.0, None)];
+    let pictures = [(Moment::Start, "113-red-light-group-start"), (Moment::Green, "114-red-light-group"), (Moment::Caught, "115-red-light-group-caught"), (Moment::Results, "116-red-light-group-results")];
+    let game = red_light_round(rec, 20261226, &mut group, &pictures)?;
+    let s = game.standings();
+    let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} points ({} caught, {} hearts left)", i + 1, p.score(), p.caught, p.hearts)).collect();
+    println!("  round over after {:.0} s: {}", game.clock(), line.join(", "));
+    let fair = s.len() == 3 && s[0].score() > s[1].score() && s[1].score() > 0 && s[0].caught == 0 && s[1].caught == 0;
+    if !fair || s[2].hearts != 0 || s[2].out_at.is_some() != t.knock_out {
+        return Err("Red Light Green Light: the lively dancer should outscore the lazy one, both should keep every heart, and the one who never stops should lose them all.".into());
     }
     Ok(())
 }
@@ -2160,7 +2287,8 @@ fn levels(rec: &mut Recorder) -> Result<(), String> {
         chop_chop(rec)?;
         drum_roll(rec)?;
         balloon_pump(rec)?;
-        hippo_chomp(rec)
+        hippo_chomp(rec)?;
+        red_light(rec)
     });
     LEVEL.with(|at| at.set(Level::Normal));
     rec.quiet = false;
@@ -2197,6 +2325,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     drum_roll(&mut rec)?;
     balloon_pump(&mut rec)?;
     hippo_chomp(&mut rec)?;
+    red_light(&mut rec)?;
     fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
@@ -2205,7 +2334,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
     }
-    println!("{} pictures and 16 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 17 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 

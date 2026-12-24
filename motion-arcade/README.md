@@ -2,7 +2,7 @@
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
 front of the built-in camera, alone or two at a time, or with your whole body
-or your face, up to four at a time. It comes with fifteen games:
+or your face, up to four at a time. It comes with sixteen games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -28,6 +28,8 @@ or your face, up to four at a time. It comes with fifteen games:
   full wins.
 - **Hippo Chomp:** your arms are a hippo's jaws. Snap them shut on the fruit
   floating past, and eat more than anyone else.
+- **Red Light Green Light:** shake on green, and the harder you shake the
+  faster you score. Freeze on red, or lose a heart.
 
 It is set up for children. The library opens on the Kids difficulty, and
 nobody has to say how many are playing: the app counts who is in view. Hands
@@ -56,6 +58,8 @@ Normal is each game as its section below describes it. Kids slows things
 down, puts less on screen at once, makes what you hit or catch with bigger,
 and gives more lives. Advanced does the opposite. Goalie on Kids has no lives
 at all: it is a timed round, and the score is the number of shots blocked.
+Red Light Green Light on Kids has hearts but puts nobody out, and takes less
+shaking to score the same.
 Otherwise scoring is the same at every level. Each level keeps its own best
 score and top five, so a round on Kids is never measured against one on
 Advanced.
@@ -77,6 +81,7 @@ Advanced.
 | Drum Roll | A round is 20 seconds; a hit is a hand moving down 0.06 of the screen's height within 0.5 seconds | 30 seconds; 0.09 of the height within 0.35 seconds | 30 seconds; 0.12 of the height within 0.3 seconds |
 | Balloon Pump | 30 steps fill a balloon; up to 45 seconds; a bounce of 0.04 shoulder widths is a step when the knees are out of view | 50 steps; up to 60 seconds; 0.05 shoulder widths | 80 steps; up to 75 seconds; 0.07 shoulder widths |
 | Hippo Chomp | A round is 45 seconds; hands 1.2 shoulder widths apart to open and 0.9 to chomp; a bite reaches 1.1 shoulder widths; a fruit every 1.1 seconds, floating at 0.16 of the screen's height a second | 60 seconds; 1.5 and 0.7; 0.85; every 0.8 seconds at 0.24 | 60 seconds; 1.8 and 0.6; 0.65; every 0.6 seconds at 0.34 |
+| Red Light Green Light | 5 hearts, and nobody goes out: once they are gone a slip costs 50 points; green for 3.5 to 7 seconds at first and 2.5 to 6 by the end; amber for 1.5 seconds, then 1.2; 1.4 seconds to stop, then watched for 1.5 to 2 seconds, later 1.5 to 3; 0.3 seconds of moving faster than 1.3 shoulder widths a second is a slip; shaking at 3 shoulder widths a second fills the meter | 3 hearts, then out; green for 3.5 to 7 seconds, then 1.8 to 6; amber for 0.9, then 0.5; 0.9 seconds to stop, then watched for 1.5 to 2.5, later 2 to 4; 0.25 seconds faster than 1; 4 fills the meter | 3 hearts, then out; green for 2.5 to 6 seconds, then 1.2 to 5; amber for 0.5, shorter each time, and none in the last 24 seconds; 0.65 seconds to stop, then watched for 2 to 3.5, later 2.5 to 5; 0.22 seconds faster than 0.7; 5 fills the meter |
 
 ![Blade Rush on Kids, halfway through a round: five lives and little in the air](docs/64-blade-rush-kids.png)
 
@@ -191,7 +196,7 @@ any others are ignored. The camera follows up to six hands so that people
 behind cannot crowd the players out.
 
 In the body and face games (Pose Match, Dodge, Open Wide, Jump Rope, Hurdles,
-Balloon Pump and Hippo Chomp) everyone in view plays, up to four.
+Balloon Pump, Hippo Chomp and Red Light Green Light) everyone in view plays, up to four.
 
 ![A start screen with two people in view](docs/21-players-two.png)
 
@@ -215,8 +220,9 @@ The eight hand games each have a two-player round, played when two people are
 in view on the start screen (see [Starting a round](#starting-a-round)).
 The body and face games take up to four instead (see [Pose Match](#pose-match),
 [Dodge](#dodge), [Open Wide](#open-wide), [Jump Rope](#jump-rope),
-[Hurdles](#hurdles), [Balloon Pump](#balloon-pump) and
-[Hippo Chomp](#hippo-chomp)). In a two-player round each player has half of the screen
+[Hurdles](#hurdles), [Balloon Pump](#balloon-pump),
+[Hippo Chomp](#hippo-chomp) and
+[Red Light Green Light](#red-light-green-light)). In a two-player round each player has half of the screen
 and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
@@ -716,6 +722,74 @@ wins.
 ![Hippo Chomp](docs/102-hippo-chomp.png)
 ![Hippo Chomp with three players](docs/105-hippo-chomp-group.png)
 
+## Red Light Green Light
+
+The playground game, under a traffic light. While it is green, shake, dance
+and wave: the harder you move, the faster you score. When it turns red,
+freeze. Anyone seen moving loses a heart. Everyone in view plays, up to four.
+
+- **Green.** A meter under each player's head shows how hard they are
+  shaking, with the points a second it is paying. A full meter pays 40 a
+  second, half a meter half that, and standing there nothing. It fills when
+  the body moves at 4 of its own shoulder widths a second, taking the average
+  of its six fastest joints. So legs out of view cost nothing, and shaking
+  all over beats waving one hand.
+- **Amber** comes before every red light, for 0.9 seconds at first and 0.5 by
+  the end. Shaking still pays, if you dare.
+- **Red.** You have 0.9 seconds to stop: a white ring round your head runs
+  out as they do. Then you are watched, for 1.5 to 2.5 seconds at first and 2
+  to 4 by the end. Hold still and you frost over. Move, and it buzzes, says
+  who it was, and takes one heart. A red light never takes more than one from
+  the same player.
+- Each light lasts a different time, picked at random, so there is no
+  counting them. Green lasts 3.5 to 7 seconds at first and 1.8 to 6 by the
+  end. A round is 60 seconds, after a count of 3, and always ends on green.
+- Lose your third heart and you are out, but keep your points. The round ends
+  early if everyone is out. On Kids there are 5 hearts and nobody goes out:
+  after the fifth, each slip costs 50 points instead.
+- Every heart you still have at the end pays 50 points. Without that, on
+  Kids, taking no notice of the lights would score best.
+- **Out of view on red:** it costs no heart, since nobody saw you move. But
+  if you were gone for more than half a second of the time you should have
+  been watched, the next green light pays you nothing until you have been
+  back for as long as you were gone. Come back while it is still red and you
+  get the usual time to stop before you are watched again. So does everyone
+  after a pause.
+- With one player the score joins the top five. With more, the results rank
+  everyone by points, each with their face.
+- Esc pauses it, and so does everyone leaving the camera's view.
+
+![Shaking on green](docs/108-red-light-green.png)
+![Frozen on red](docs/110-red-light-red.png)
+![Red Light Green Light with three players](docs/114-red-light-group.png)
+![A player caught moving](docs/115-red-light-group-caught.png)
+
+### Telling moving from standing still
+
+The camera never says that a body is still. Its joints tremble by a pixel or
+two on someone standing like a statue, they drop out and come back, and now
+and then one is read in the wrong place.
+[games/red-light/src/movement.rs](games/red-light/src/movement.rs) allows for
+that:
+
+- Only a new camera frame is a reading, though the game runs up to four times
+  as fast as the camera.
+- A joint's place is the middle one of three readings in a row, so a single
+  misread frame is never seen.
+- Its speed is how far it is from where it was 0.15 seconds before, less 0.05
+  shoulder widths for the tremble.
+- A joint out of view for more than 0.12 seconds, or one that leaps further
+  than an arm can move, starts afresh. Coming back is not a movement.
+- Four joints or more, all faster than 1 shoulder width a second, are someone
+  moving, and 0.25 seconds of that costs a heart. One leap looks like
+  movement for 0.15 seconds, which is too short. Fewer joints, as in a wave
+  of one arm, have to go half as fast again and keep it up for twice as long.
+- Shoulders look narrow on someone who turns, which would make every tremble
+  look large. So the width that everything is measured in goes by the length
+  of the back as well, shrinks slowly, and stays as it is during a red light.
+- The camera and the measuring run about 0.3 seconds late. That is added to
+  the time to stop, so the 0.9 seconds are the player's own.
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
@@ -733,7 +807,9 @@ In Chop Chop each chop knocks on the board and a finished carrot rings, and in
 Balloon Pump each step puffs, on a note that climbs as the balloon fills. In
 Drum Roll the left drum thuds, the right one cracks, and the cymbal crashes
 every 25 beats. In Hippo Chomp the jaws clack shut, and each fruit eaten
-plays a rising note.
+plays a rising note. Red Light Green Light plays a dance tune on green, louder
+the harder anyone shakes. On red it stops with a screech of brakes and leaves
+only a heartbeat, and a buzzer sounds from the side of whoever moved.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -867,7 +943,7 @@ the app decides whether to pause.
 The app looks for packages in three places, in this order:
 
 1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the
-   fifteen built-in games;
+   sixteen built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
 3. any folder given with `--games DIR`.
@@ -981,6 +1057,13 @@ round, a second face in view does not make it a two-player round, the quicker of
 players does not win, or a spike ball ever appears in Blade Rush's Just fruit
 mode.
 
+Red Light Green Light's stand-ins are filmed by a stand-in camera with a real
+one's faults: 30 pictures a second, 0.11 seconds late, joints that tremble,
+drop out and are misread. On every level it fails if a lively dancer does not
+outscore a lazy one, if either loses a heart though they freeze on red, if
+someone who never freezes keeps one, or if ignoring the lights pays better
+than minding them.
+
 It then plays every one-player round again on Kids and on Advanced with the
 same stand-ins, without saving pictures or sound. The stand-ins were written
 for Normal, so there each only has to score and its round has to end. The
@@ -1002,7 +1085,8 @@ cargo test --release --workspace
 This runs the unit tests: each game's rules for one and two players, the pause
 rules, which hands belong to which player, counting the players from the
 faces in view, seats for up to four people, reading a jump from the
-shoulders, counting steps run on the spot, reading a downward stroke of a
+shoulders, counting steps run on the spot, telling moving from standing still
+with a trembling camera, reading a downward stroke of a
 hand, reading a mouth from its lips, the motion
 grid, the
 manifest reader, the library screen, gestures read from hand shapes, following
@@ -1027,7 +1111,7 @@ synthesiser, and the simulated noisy hand.
 | `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
-| `games/` | The fifteen built-in games, one crate each, with their manifests |
+| `games/` | The sixteen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
@@ -1102,6 +1186,18 @@ been played by a person yet. In particular:
   how near is "shut", the reach of a bite and the fruit's speed are set by
   reasoning. Fruit floats level with one player's arms in turn, so a small
   child beside an adult may find some of it out of reach.
+- Red Light Green Light has only been played by stand-in bodies. How much a
+  real body's joints tremble on this camera has not been measured. The
+  stand-ins' tremble by a fiftieth of a shoulder width, a guess, and keep
+  every heart at twice that. If a real camera is much worse, people who stand
+  still will be caught; if it loses fast hands, wild shaking will score less
+  than it should. How fast is "moving", the 0.9 seconds to stop and how hard
+  one must shake to fill the meter are set by reasoning, and so is all of
+  Kids, where it matters most: a small child may take longer than 1.4 seconds
+  to stop, or fidget faster than 1.3 shoulder widths a second. On Kids one
+  small hop gets away, and hopping does not. Shaking only the head may get
+  away on any level. Two people who cross or stand in front of each other may
+  be read as one of them moving.
 - Nobody has listened to the sounds.
 - Volleyball's slow fall and points, and Whack-a-Mole's timings (how long a mole stays up,
   how close the mallet must be, how far it must lift before it can hit the

@@ -120,6 +120,7 @@ dependencies = [
  "motion-arcade",
  "open-wide",
  "pose-match",
+ "red-light",
  "volleyball",
  "whack-a-mole",
 ]
@@ -1770,6 +1771,13 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
+]
+
+[[package]]
+name = "red-light"
+version = "1.0.0"
+dependencies = [
+ "arcade-sdk",
 ]
 
 [[package]]

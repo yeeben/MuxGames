@@ -24,3 +24,4 @@ chop-chop = { path = "../games/chop-chop" }
 balloon-pump = { path = "../games/balloon-pump" }
 drum-roll = { path = "../games/drum-roll" }
 hippo-chomp = { path = "../games/hippo-chomp" }
+red-light = { path = "../games/red-light" }
