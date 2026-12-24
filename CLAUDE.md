@@ -34,7 +34,7 @@ and the build folder (`motion-arcade/target`) grows to about 600 MB.
 | Network access to crates.io, for the first build only | | |
 | A built-in camera and a display, only to run the app itself | | |
 
-Nothing else: no Homebrew packages, no Node or Python, no audio or image files.
+Nothing else: no Homebrew packages, no Node or Python, no audio, image or font files.
 The exact library versions are fixed by `motion-arcade/Cargo.lock`, so build
 with `--locked`.
 
@@ -179,6 +179,9 @@ Things that are easy to get wrong:
 
 - `Design Document` at the top of the repository is the specification. Read it,
   but do not change it. Where the app differs from it, the README says so.
+- `motion-arcade/looks/` holds mockups of how each game could look, for the
+  owner to choose from. It is a workspace of its own, which building the app
+  does not build. `looks/make.sh` draws them again.
 - `m0-latency-spike/` is a finished experiment and `mockups/` are the first
   screen designs. Neither is part of the app; leave them as they are.
 - Keep everything inside this repository: code, pictures and notes.

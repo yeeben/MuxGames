@@ -18,8 +18,8 @@ or your face, up to four at a time. It comes with seventeen games:
 - **Open Wide:** catch falling food in your mouth, and keep it shut for
   anything gross. Each player's own face is beside their score.
 - **Jump Rope:** jump every time the rope sweeps the floor.
-- **Hurdles:** jump on the spot to send your runner over the hurdles coming
-  down the track towards you.
+- **Hurdles:** jump on the spot to send your runner, in an animal suit with
+  your face in the hood, over the barn gates coming down a farm track.
 - **Chop Chop:** chop carrots with your hands, as many slices as you can in
   30 seconds.
 - **Drum Roll:** pound two drums with your hands, as many beats as you can
@@ -267,8 +267,9 @@ Fruit arcs up from the bottom of the screen. Sweep a hand through it to slice
 it. Both hands work.
 
 There are eleven kinds of fruit: apple, orange, pear, lemon, watermelon,
-banana, strawberry, peach, kiwi, plum and pineapple. Each sounds a little
-different when cut, smaller fruit higher. Fruit goes up 3 to 5 at a time at
+banana, strawberry, peach, kiwi, plum and pineapple. Each is whole until it is
+cut, and then shows its inside. Each sounds a little different when cut,
+smaller fruit higher. Fruit goes up 3 to 5 at a time at
 first, up to 10 by the end, and every sixth time a burst of 10 to 15 goes up
 one after another. Catch drops the same eleven.
 
@@ -607,8 +608,12 @@ players.
 ## Hurdles
 
 Everyone in view gets a lane with a runner in it, and jumps on the spot to
-send the runner over each hurdle. The runner's head is the player's own face,
-cut live from the camera picture. As in Jump Rope, the app tracks every body
+send the runner over each hurdle. It is a race on a farm, late on a summer
+afternoon: the first player runs as a cow, the second as a pig, the third as a
+sheep and the fourth as a hen, and the face in the hood of each suit is the
+player's own, cut live from the camera picture. The hurdles are barn gates.
+The whole camera picture hangs in a small wooden frame in the top right corner,
+with everyone's number on it. As in Jump Rope, the app tracks every body
 it can see, everyone in view during the 3-second count plays, up to four, and
 a jump is read from the shoulders in the same way.
 
@@ -627,7 +632,7 @@ a jump is read from the shoulders in the same way.
 - If you were in the air within 0.15 seconds of a hurdle reaching your
   runner, the runner clears it. That scores 10 points, and 2 more for each
   hurdle cleared before it in a row, up to 20.
-- If not, the runner knocks it over and stumbles. It scores nothing, and your
+- If not, the runner knocks the gate over and stumbles. It scores nothing, and your
   run starts again.
 - Clearing all 20 earns 50 more, so a clean run is 420 points.
 - Someone out of view for a second when a hurdle passes is not judged on it.
@@ -883,6 +888,10 @@ song, delete its folder.
 
 If YouTube refuses to give a song that plays in a browser, yt-dlp has most
 likely fallen behind a change at YouTube: `brew upgrade yt-dlp` is the cure.
+
+Titles are shown in capitals, in most alphabets: accented letters, Greek,
+Cyrillic, Japanese, Chinese and Korean are all there. Emoji are left out, and
+so are scripts such as Arabic and Thai, whose letters join up or stack.
 
 ### The round
 
@@ -1202,6 +1211,17 @@ share.
 
 A few more pieces the built-in games use:
 
+- Besides flat shapes, `Shapes` draws light and material: `glow` and `shine`
+  for soft shadow and light, `ball` and `rod` for lit solids, `surface` for
+  wood, dirt and grass, also on ground seen at an angle, and `title` for big
+  letters. `ui` has the pieces the app's own screens are made of: `panel`,
+  `candy` (a glossy slab), `meter`, `figures`, `veil` and `game_name`.
+- `arcade_sdk::art` is for anything richer. A sheet of pictures is a shader
+  that describes solid shapes and what they are made of. The app turns it into
+  a texture once, and from then on `g.sprite(&SHEET, cell, ..)` draws a picture
+  from it for the cost of one rectangle. `games/hurdles/src/farm.wgsl` is an
+  example. `arcade-check` fails if a sheet has a mistake in it and says on
+  which line; in the app the pictures are left out and the log says so.
 - A game that two can play says so in its manifest, with
   `players = { min = 1, max = 2 }`. The app then counts the faces in view on
   its start and results screens and hands the number of players in
@@ -1236,6 +1256,38 @@ A few more pieces the built-in games use:
   Place it, call `update` every frame, and it returns true on the frame it is
   clicked. `ui::Shell` already has START, PLAY AGAIN and LIBRARY. Give a
   button a key as well; no button is pressed by hand.
+
+## The look
+
+There are no picture files and no font file in the app. Everything is drawn by
+code, lit from the upper left:
+
+- Text is the system's rounded font. When the app starts it draws each letter
+  once into a texture that keeps how far every point is from the letter's
+  edge, so letters stay sharp at any size and can have outlines and shadows.
+- Fruit, wood, animals and scenery are sheets of pictures: solid shapes
+  described in a shader, which the graphics chip turns into a texture the first
+  time they are needed. That takes up to half a second. It is done a little at
+  a time on a thread of its own, and until it is done those pictures are
+  missing.
+- The library is a cabinet of shadow boxes on shelves, with each game's own
+  picture inside its box.
+
+Hurdles is the first game with a theme of its own. The others have the new
+letters, buttons, panels and fruit, and their own older drawings.
+
+What each of them could become is in [looks/](looks): open
+[looks/index.html](looks/index.html) for a theme for every game beside how it
+looks today, with two more for Hurdles that were not built. The mockups are
+drawn by the app's own renderer, so a game can look like that. Most of them
+are a single still scene, though: whatever moves in a game would have to be
+drawn as a picture of its own. `looks/make.sh` draws them again. It needs
+ffmpeg, to write the PNGs.
+
+A frame on a 2880 by 1800 screen takes the graphics chip of an Apple Silicon
+Mac 1.5 milliseconds at the middle of the range and 2.4 at most, of the 8.3
+there are at 120 frames a second. That was measured on one Mac, without the
+camera picture.
 
 ## Checking it without a camera
 
@@ -1329,13 +1381,16 @@ cargo test --release -p pose-match -- --ignored --nocapture
 | `src/bodies.rs` | Gives each body in view an id that stays the same from frame to frame |
 | `src/capture.rs` | Camera and Apple Vision hand, body and face tracking (hands from the M0 spike) |
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; places a hand from its knuckles, wrist or forearm when the fingers cannot be read; reads gestures |
-| `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
+| `src/render.rs`, `src/shapes.wgsl` | Draws the camera picture, a game's shapes, and cut-outs of the camera picture on the GPU |
+| `src/lettering.rs` | Makes the texture of letters from the system's font |
+| `src/art.rs`, `src/noise.rs` | Makes games' sheets of pictures, and the roughness of wood, dirt and grass |
 | `src/audio.rs` | Synthesises and plays sound, and mixes it with the music |
 | `src/music/` | The music for Dance Routine: fetching a song (`fetch.rs`), keeping it (`songs.rs`), finding its beat (`beats.rs`), playing it (`player.rs`), the app's own tune (`tune.rs`), and doing what a game asks (`jukebox.rs`) |
 | `src/clipboard.rs` | Reads the clipboard when something is pasted |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, the poses and how they are judged, jump, step and stroke reading, songs and their beats, the fruit drawings, the manifest reader and the export line |
 | `games/` | The seventeen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
+| `looks/` | Mockups of how every game could look, and what draws them. Not part of the app |
 | `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/dance.rs` Dance Routine and its music, `src/host.rs` the library, pausing and packages, and `src/stage.rs` what they all use |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
 | `run.sh` | Builds the app with its games inside, and starts it |
@@ -1498,7 +1553,11 @@ of it has been played by a person yet. In particular:
 - The motion grid is worked out on the CPU from the camera picture, not in a
   GPU pass.
 - A game's library card picture is drawn by the game's own code. There is no
-  `cover.png`.
+  `cover.png`. Nor are there texture atlases to load: a game's pictures are
+  made on the GPU from shaders in its own code.
+- The design document asks for bright flat shapes. The menus, the fruit and
+  Hurdles have light, texture and depth, and the other games are flat until
+  they get a theme of their own.
 - The manifest is read by a small reader of its own that understands only the
   parts of TOML shown above.
 - The fingerprint includes a hash of the SDK's source as well as its version
