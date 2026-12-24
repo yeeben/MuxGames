@@ -13,9 +13,10 @@
 //!
 //! Here are the lists of what is run, and the rounds of the games played with
 //! the whole body or the face. `hands.rs` has the games played with the hands,
-//! `host.rs` the library, pausing and packages, and `stage.rs` what every
-//! round uses.
+//! `dance.rs` Dance Routine and its music, `host.rs` the library, pausing and
+//! packages, and `stage.rs` what every round uses.
 
+mod dance;
 mod hands;
 mod host;
 mod stage;
@@ -39,6 +40,7 @@ use motion_arcade::audio::Mixer;
 use motion_arcade::library::Entry;
 use motion_arcade::render::Renderer;
 
+use dance::dance_routine;
 use hands::{blade_rush, bubble_pop, catch, chop_chop, drum_roll, goalie, just_fruit, two_players, volleyball, whack_a_mole};
 use host::{host_screens, library, packages};
 use stage::{DT, HEIGHT, LEVEL, Recorder, SAMPLE_RATE, WIDTH, draw_body, draw_face, frame, level, settle, strict};
@@ -49,7 +51,7 @@ fn built_in_entries() -> Vec<Entry> {
         title: title.into(),
         tagline: tagline.into(),
         scores: Vec::new(),
-        players: (1, if ["Pose Match", "Dodge", "Open Wide", "Jump Rope", "Hurdles", "Balloon Pump", "Hippo Chomp", "Red Light Green Light"].contains(&title) { 4 } else { 2 }),
+        players: (1, if ["Pose Match", "Dodge", "Open Wide", "Jump Rope", "Hurdles", "Balloon Pump", "Hippo Chomp", "Red Light Green Light", "Dance Routine"].contains(&title) { 4 } else { 2 }),
         cover: Some(Box::new(cover)),
         problem: None,
     };
@@ -70,6 +72,7 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Drum Roll", "Pound the drums as fast as you can", drum_roll::cover),
         entry("Hippo Chomp", "Chomp fruit with your arms as the jaws", hippo_chomp::cover),
         entry("Red Light Green Light", "Shake on green, freeze on red", red_light::cover),
+        entry("Dance Routine", "Hit each pose on the beat of a song", dance_routine::cover),
     ]
 }
 
@@ -913,7 +916,8 @@ fn levels(rec: &mut Recorder) -> Result<(), String> {
         drum_roll(rec)?;
         balloon_pump(rec)?;
         hippo_chomp(rec)?;
-        red_light(rec)
+        red_light(rec)?;
+        dance_routine(rec)
     });
     LEVEL.with(|at| at.set(Level::Normal));
     rec.quiet = false;
@@ -951,6 +955,7 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     balloon_pump(&mut rec)?;
     hippo_chomp(&mut rec)?;
     red_light(&mut rec)?;
+    dance_routine(&mut rec)?;
     fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
@@ -958,8 +963,9 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
     levels(&mut rec)?;
     if let Some(folder) = packed {
         packages(&mut rec, folder)?;
+        dance::packed(&mut rec, folder)?;
     }
-    println!("{} pictures and 17 sound files in {}", rec.pictures, dir.display());
+    println!("{} pictures and 19 sound files in {}", rec.pictures, dir.display());
     Ok(())
 }
 

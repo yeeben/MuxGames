@@ -11,6 +11,7 @@ pub mod abi;
 pub mod fruit;
 pub mod jump;
 pub mod manifest;
+pub mod music;
 pub mod party;
 pub mod poses;
 pub mod steps;
@@ -289,6 +290,11 @@ pub struct Input {
     pub bodies: Vec<Body>,
     /// Every face the camera can see. Empty unless the game asked for faces.
     pub faces: Vec<Face>,
+    /// The songs the host can play, the one loaded, and where it has got to.
+    pub music: music::Music,
+    /// Text the player pasted this frame with Cmd+V, or that the game asked
+    /// for with `Out::paste`.
+    pub pasted: Option<String>,
 }
 
 impl Default for Input {
@@ -309,6 +315,8 @@ impl Default for Input {
             motion: Motion::default(),
             bodies: Vec::new(),
             faces: Vec::new(),
+            music: music::Music::default(),
+            pasted: None,
         }
     }
 }
@@ -373,6 +381,13 @@ pub struct Out {
     pub sounds: Vec<Sfx>,
     /// Leave the game and go back to the library.
     pub leave: bool,
+    /// What the game wants of the host's music, in order.
+    pub asks: Vec<music::Ask>,
+    /// Sounds that start when the song playing reaches a time, in seconds.
+    pub cues: Vec<(f64, Sfx)>,
+    /// Hand the game the text on the clipboard, in the next frame's
+    /// `Input::pasted`. For a button that pastes: Cmd+V does it by itself.
+    pub paste: bool,
 }
 
 impl Out {
@@ -383,6 +398,18 @@ impl Out {
     /// Plays a sound placed left to right by where it happened on screen.
     pub fn play_at(&mut self, sfx: Sfx, x: f32, screen_width: f32) {
         self.sounds.push(sfx.pan((x / screen_width.max(1.0) * 2.0 - 1.0) * 0.7));
+    }
+
+    /// Asks something of the host's music: to fetch, load or play a song.
+    pub fn ask(&mut self, ask: music::Ask) {
+        self.asks.push(ask);
+    }
+
+    /// Plays a sound at the very sample at which the song reaches `at`
+    /// seconds, so that it is exactly in time. Ask a little ahead: a cue for
+    /// a time that has gone by is dropped, as all are when the song stops.
+    pub fn cue(&mut self, at: f64, sfx: Sfx) {
+        self.cues.push((at, sfx));
     }
 }
 

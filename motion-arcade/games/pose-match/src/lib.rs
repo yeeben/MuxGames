@@ -12,7 +12,7 @@
 //! everyone's feet.
 
 use arcade_sdk::party::{self, Roster, Seat};
-use arcade_sdk::poses::{Grade, Leniency, Limbs, POSES, Pose, draw_figure, judge, legs_in_view, limbs_of, named};
+use arcade_sdk::poses::{Grade, Leniency, Limbs, POSES, Pose, Steadiness, draw_figure, judge, legs_in_view, named};
 use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
@@ -27,10 +27,9 @@ pub const HOLD: f32 = 0.25;
 /// How fast a hold drains while the pose has slipped, against how fast it fills.
 const SLIP: f32 = 0.5;
 /// A hold only fills while the limbs are, on average, within this many
-/// degrees of where they have been pointing over the last `LATELY` seconds
-/// or so. That lets a limb turn by about 100 degrees a second.
+/// degrees of where they have been pointing lately. That lets a limb turn by
+/// about 100 degrees a second.
 const STEADY: f32 = 15.0;
-const LATELY: f32 = 0.15;
 /// Points for a pose matched at once, and when the clock is about to run out.
 pub const MOST_POINTS: u32 = 100;
 pub const LEAST_POINTS: u32 = 10;
@@ -102,26 +101,9 @@ struct Player {
     /// How long each matched pose took them.
     times: Vec<f32>,
     firsts: u32,
-    /// Where each limb has been pointing lately.
-    lately: [Option<f32>; 8],
-}
-
-impl Player {
-    /// Whether they are holding still, near enough: swaying and wobbling is
-    /// fine, sweeping through the pose on the way to another is not.
-    fn steady(&mut self, body: &Body, pose: &Pose, dt: f32) -> bool {
-        let used = if pose.legs.is_some() { 8 } else { 4 };
-        let (mut turned, mut seen) = (0.0, 0.0);
-        for (lately, now) in self.lately.iter_mut().zip(limbs_of(body)).take(used) {
-            let Some(now) = now else { continue };
-            let from = lately.unwrap_or(now);
-            let turn = (now - from + 180.0).rem_euclid(360.0) - 180.0;
-            *lately = Some(from + turn * (1.0 - (-dt / LATELY).exp()));
-            turned += turn.abs();
-            seen += 1.0;
-        }
-        turned <= STEADY * seen
-    }
+    /// Swaying and wobbling is fine, sweeping through the pose on the way to
+    /// another is not.
+    steadiness: Steadiness,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -297,7 +279,7 @@ impl Game for PoseMatch {
                     // Half way there is a match, and so a full meter.
                     player.close = (judged.closeness * 2.0).min(1.0);
                     player.unsure = if body.is_some() && !judged.seen { player.unsure + dt } else { 0.0 };
-                    let steady = body.is_some_and(|body| player.steady(body, pose, dt));
+                    let steady = body.is_some_and(|body| player.steadiness.turned(body, pose, dt) <= STEADY);
                     // A pose that slips for a moment loses only some of its
                     // hold, and one that cannot be made out loses none.
                     if judged.matches && steady {

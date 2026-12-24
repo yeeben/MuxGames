@@ -339,6 +339,36 @@ pub fn judge(body: &Body, pose: &Pose, leniency: &Leniency) -> Judged {
     Judged { closeness: (1.0 - 0.5 * used).max(0.0), matches: used <= 1.0, seen: true }
 }
 
+/// How still somebody is holding, so that sweeping through a pose on the way
+/// to another can be told from holding it.
+#[derive(Clone, Debug, Default)]
+pub struct Steadiness {
+    /// Where each limb has been pointing over the last `LATELY` seconds or so.
+    lately: [Option<f32>; 8],
+}
+
+/// In seconds.
+const LATELY: f32 = 0.15;
+
+impl Steadiness {
+    /// Call it with every frame. Returns how far the limbs that the pose uses
+    /// are from where they have been pointing lately: in degrees, on average.
+    /// A limb turning steadily is out by a seventh of what it turns in a second.
+    pub fn turned(&mut self, body: &Body, pose: &Pose, dt: f32) -> f32 {
+        let used = if pose.legs.is_some() { 8 } else { 4 };
+        let (mut turned, mut seen) = (0.0, 0.0f32);
+        for (lately, now) in self.lately.iter_mut().zip(limbs_of(body)).take(used) {
+            let Some(now) = now else { continue };
+            let from = lately.unwrap_or(now);
+            let turn = (now - from + 180.0).rem_euclid(360.0) - 180.0;
+            *lately = Some(from + turn * (1.0 - (-dt / LATELY).exp()));
+            turned += turn.abs();
+            seen += 1.0;
+        }
+        turned / seen.max(1.0)
+    }
+}
+
 /// Each arm by itself may be this many times as far from the pose as from
 /// standing at rest: it must have gone a quarter of the way. Without this,
 /// one arm in place can make up for the other never having moved: a hand

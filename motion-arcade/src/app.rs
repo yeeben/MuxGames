@@ -11,7 +11,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 use arcade_sdk::manifest::Manifest;
@@ -19,9 +19,12 @@ use arcade_sdk::{Game, Input, Level, Motion, Out, Pointer, Shapes, rgb};
 
 use crate::audio::Audio;
 use crate::capture::{self, Camera, Shared};
+use crate::clipboard;
 use crate::clock::host_now;
 use crate::library::{Entry, Library};
 use crate::motion::MotionGrid;
+use crate::music::jukebox::Jukebox;
+use crate::music::songs;
 use crate::bodies::Bodies;
 use crate::faces::Faces;
 use crate::packages::{self, Package, Packages, State};
@@ -53,6 +56,7 @@ Keys
   D                 in the library, the next difficulty: kids, normal, advanced
   Return or Space   press the main button on screen
   The mouse         click any button, game card or difficulty
+  Cmd+V             paste a link, on Dance Routine's set-up screen
   T                 on a start screen: swap one player and two (the app counts
                     the faces in view by itself)
   M                 sound on or off
@@ -158,7 +162,11 @@ struct App {
     /// Esc was pressed this frame.
     back: bool,
     audio: Audio,
+    jukebox: Jukebox,
     typed: Option<char>,
+    /// Text on its way to the game, from Cmd+V or a button that pastes.
+    pasted: Option<String>,
+    modifiers: ModifiersState,
     /// Follow the other part of the hand from the one the screen asks for.
     swap_pointer: bool,
     t_start: f64,
@@ -326,12 +334,17 @@ impl App {
             motion: if wants_motion { self.motion.snapshot(w, h) } else { Motion::default() },
             bodies: if wants_bodies { self.bodies.current() } else { Vec::new() },
             faces: if game_wants_faces { self.faces.current() } else { Vec::new() },
+            music: self.jukebox.music(self.audio.heard(), now),
+            pasted: self.pasted.take(),
         };
         let back = std::mem::take(&mut self.back);
         let mut out = Out::default();
         let mut shapes = Shapes::new(w, h);
         let brightness = if let Some(game) = self.game.as_mut() {
-            match self.pauser.update(&input, game.in_play(), back, w, h, &mut out) {
+            let step = self.pauser.update(&input, game.in_play(), back, w, h, &mut out);
+            // The music stops with the round and carries on with it.
+            self.jukebox.hold(step == Step::Hold, |order| self.audio.send(order));
+            match step {
                 Step::Run => game.update(&input, w, h, &mut out),
                 Step::Hold => {}
                 Step::Leave => out.leave = true,
@@ -350,7 +363,12 @@ impl App {
             self.library.render(&mut shapes, &input, if self.audio.is_on() { "ON" } else { "OFF" });
             0.12
         };
+        self.jukebox.heed(&mut out, |order| self.audio.send(order));
+        if out.paste {
+            self.pasted = clipboard::text();
+        }
         if out.leave {
+            self.jukebox.leave(|order| self.audio.send(order));
             (self.game, self.manifest, self.playing) = (None, None, None);
             self.players = Players::solo();
             self.pauser.reset();
@@ -418,6 +436,13 @@ impl App {
     }
 
     fn key(&mut self, key: &Key, event_loop: &ActiveEventLoop) {
+        if self.modifiers.super_key() {
+            // Cmd with a letter is a command, and not the letter's own key.
+            if matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("v")) && self.game.is_some() {
+                self.pasted = clipboard::text();
+            }
+            return;
+        }
         match key {
             Key::Named(NamedKey::Escape) => {
                 // Back one step: pause a round, leave a game; out of the
@@ -496,6 +521,7 @@ impl ApplicationHandler for App {
                 event: KeyEvent { logical_key, state: ElementState::Pressed, repeat: false, .. },
                 ..
             } => self.key(&logical_key, event_loop),
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse = (position.x as f32, position.y as f32);
                 self.mouse_moved = host_now();
@@ -521,6 +547,12 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+    }
+
+    /// Every way of quitting comes through here, Cmd+Q too, after which the
+    /// system ends the app without going back to `run`.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.jukebox.shut_down();
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
@@ -617,7 +649,10 @@ pub fn run() {
         motion: MotionGrid::default(),
         back: false,
         audio,
+        jukebox: Jukebox::new(songs::standard_folder()),
         typed: None,
+        pasted: None,
+        modifiers: ModifiersState::empty(),
         swap_pointer: false,
         t_start: host_now(),
         t_last_frame: None,

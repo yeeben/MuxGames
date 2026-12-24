@@ -2,7 +2,7 @@
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
 front of the built-in camera, alone or two at a time, or with your whole body
-or your face, up to four at a time. It comes with sixteen games:
+or your face, up to four at a time. It comes with seventeen games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -30,6 +30,9 @@ or your face, up to four at a time. It comes with sixteen games:
   floating past, and eat more than anyone else.
 - **Red Light Green Light:** shake on green, and the harder you shake the
   faster you score. Freeze on red, or lose a heart.
+- **Dance Routine:** strike each pose on the beat of a song, up to four at a
+  time. Paste a YouTube link to dance to its music, or use the tune that comes
+  with the game.
 
 It is set up for children. The library opens on the Kids difficulty, and
 nobody has to say how many are playing: the app counts who is in view. Hands
@@ -82,6 +85,7 @@ Advanced.
 | Balloon Pump | 30 steps fill a balloon; up to 45 seconds; a bounce of 0.04 shoulder widths is a step when the knees are out of view | 50 steps; up to 60 seconds; 0.05 shoulder widths | 80 steps; up to 75 seconds; 0.07 shoulder widths |
 | Hippo Chomp | A round is 45 seconds; hands 1.2 shoulder widths apart to open and 0.9 to chomp; a bite reaches 1.1 shoulder widths; a fruit every 1.1 seconds, floating at 0.16 of the screen's height a second | 60 seconds; 1.5 and 0.7; 0.85; every 0.8 seconds at 0.24 | 60 seconds; 1.8 and 0.6; 0.65; every 0.6 seconds at 0.34 |
 | Red Light Green Light | 5 hearts, and nobody goes out: once they are gone a slip costs 50 points; green for 3.5 to 7 seconds at first and 2.5 to 6 by the end; amber for 1.5 seconds, then 1.2; 1.4 seconds to stop, then watched for 1.5 to 2 seconds, later 1.5 to 3; 0.3 seconds of moving faster than 1.3 shoulder widths a second is a slip; shaking at 3 shoulder widths a second fills the meter | 3 hearts, then out; green for 3.5 to 7 seconds, then 1.8 to 6; amber for 0.9, then 0.5; 0.9 seconds to stop, then watched for 1.5 to 2.5, later 2 to 4; 0.25 seconds faster than 1; 4 fills the meter | 3 hearts, then out; green for 2.5 to 6 seconds, then 1.2 to 5; amber for 0.5, shorter each time, and none in the last 24 seconds; 0.65 seconds to stop, then watched for 2 to 3.5, later 2.5 to 5; 0.22 seconds faster than 0.7; 5 fills the meter |
+| Dance Routine | Up to 90 seconds of the song; at least 3 seconds from pose to pose; 2 new poses at a time, of the plainest, and no pose close to standing still; in time within 0.22 seconds, and counts from 0.35 early to 0.85 late; poses judged as in Pose Match and held for 0.22 seconds | Up to 105 seconds; at least 1.8 seconds; 4 new poses at a time; within 0.14, from 0.28 early to 0.6 late; held for 0.2 seconds | Up to 120 seconds; at least 1.2 seconds; 4 at a time, balances among them; within 0.08, from 0.2 early to 0.4 late; held for 0.15 seconds |
 
 ![Blade Rush on Kids, halfway through a round: five lives and little in the air](docs/64-blade-rush-kids.png)
 
@@ -103,7 +107,9 @@ You need:
 - Rust 1.87 or newer, from [rustup](https://rustup.rs). It is built and tested
   with 1.87.0.
 
-Nothing else has to be installed, and there is nothing to configure.
+Nothing else has to be installed, and there is nothing to configure. One
+thing in one game is an exception: adding your own songs to Dance Routine
+needs yt-dlp and ffmpeg. See [Adding a song](#adding-a-song).
 
 ```bash
 ./setup.sh
@@ -158,6 +164,7 @@ The keys below do the same as the buttons.
 | Return or Space | Presses the main button on screen (start, play again, resume) |
 | T | On a hand game's start screen, swaps between one player and two, whatever the camera counted |
 | M | Sound on or off |
+| Cmd+V | On Dance Routine's start screen, adds the song at the YouTube link you copied |
 | P | Swaps what the pointer follows: palm or index fingertip |
 | `-` and `=` | Less or more smoothing of hand movement |
 | `[` and `]` | Less or more prediction of hand movement |
@@ -167,7 +174,8 @@ The keys below do the same as the buttons.
 
 Scores are kept in `~/Library/Application Support/MotionArcade/`, a file for
 each game and mode at each difficulty, with the chosen difficulty in
-`level.txt` beside them.
+`level.txt` beside them. The songs added to Dance Routine are in the `songs`
+folder there.
 
 ## Starting a round
 
@@ -196,7 +204,8 @@ any others are ignored. The camera follows up to six hands so that people
 behind cannot crowd the players out.
 
 In the body and face games (Pose Match, Dodge, Open Wide, Jump Rope, Hurdles,
-Balloon Pump, Hippo Chomp and Red Light Green Light) everyone in view plays, up to four.
+Balloon Pump, Hippo Chomp, Red Light Green Light and Dance Routine) everyone
+in view plays, up to four.
 
 ![A start screen with two people in view](docs/21-players-two.png)
 
@@ -221,8 +230,9 @@ in view on the start screen (see [Starting a round](#starting-a-round)).
 The body and face games take up to four instead (see [Pose Match](#pose-match),
 [Dodge](#dodge), [Open Wide](#open-wide), [Jump Rope](#jump-rope),
 [Hurdles](#hurdles), [Balloon Pump](#balloon-pump),
-[Hippo Chomp](#hippo-chomp) and
-[Red Light Green Light](#red-light-green-light)). In a two-player round each player has half of the screen
+[Hippo Chomp](#hippo-chomp),
+[Red Light Green Light](#red-light-green-light) and
+[Dance Routine](#dance-routine)). In a two-player round each player has half of the screen
 and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
@@ -812,6 +822,152 @@ that:
 - The camera and the measuring run about 0.3 seconds late. That is added to
   the time to stop, so the 0.9 seconds are the player's own.
 
+## Dance Routine
+
+A dance to a song of your choosing. Poses hop along a row of lights, one
+light on every beat, and land on the mark in the middle on a downbeat. Be in
+the pose when it lands. Everyone in view dances, up to four.
+
+The song is the sound of any YouTube video you paste a link to. Without one,
+there is a tune that the app makes itself, which needs nothing installed.
+
+![A dancer, two beats before the next pose lands](docs/123-dance.png)
+
+### Adding a song
+
+Adding songs needs two programs that do not come with Motion Arcade. Install
+them once, with [Homebrew](https://brew.sh):
+
+```bash
+brew install yt-dlp ffmpeg
+```
+
+Then, on the game's start screen, which is for a grown-up with a mouse and a
+keyboard:
+
+1. In a browser, copy the link to a YouTube video.
+2. Press Cmd+V, or click PASTE THE LINK. The screen shows how far it has got:
+   fetching the sound, getting it ready, listening for the beat. CANCEL gives
+   up. If something goes wrong it says what, and what to do.
+3. Click HEAR IT. The song plays with a click on every beat and a higher one
+   on the first of each bar, and lights flash with them. A click on the
+   picture of the song plays it from there. The blue part is what a round
+   uses.
+4. If the clicks do not fit, put them right. What you change is kept with the
+   song.
+   - TAP ALONG is the surest: tap Space, T or the big button on every beat,
+     beginning on the first beat of a bar. Eight taps are enough and 16 are
+     the most it takes.
+   - HALF SPEED and DOUBLE SPEED, when it clicks twice as fast or half as
+     fast as you would tap your foot.
+   - MOVE THE 1, when the high click is on the wrong beat of the bar.
+   - EARLIER and LATER move every click by 0.02 seconds.
+   - 3 IN A BAR, for a waltz.
+   - LISTEN AGAIN forgets all that and has the app find the beat afresh.
+5. Press Return, or click START.
+
+![The start screen with a song whose beat was hard to find](docs/120-dance-setup-song.png)
+
+A song is fetched once. After that it is in the list, newest first, and plays
+without a network. A video must be between 30 seconds and 10 minutes long.
+
+**This is for your own use, on your own Mac.** YouTube's terms do not allow
+downloading a video, or its sound, where YouTube offers no download button.
+Whether to do it is up to you. Nothing is fetched until you paste a link, and
+no song comes with the app.
+
+Songs are kept in `~/Library/Application Support/MotionArcade/songs/`, a
+folder for each, named by the video's id. `sound.wav` in it is the sound,
+about 11 MB a minute, and `song.txt` its title and its beats. To remove a
+song, delete its folder.
+
+If YouTube refuses to give a song that plays in a browser, yt-dlp has most
+likely fallen behind a change at YouTube: `brew upgrade yt-dlp` is the cure.
+
+### The round
+
+- **The dance** is made of phrases of four poses, as long as phrases of the
+  song. A few new poses are shown, danced AGAIN!, a few more are shown, and
+  then they come ALL TOGETHER! It ends with a BIG FINISH! The same song on
+  the same difficulty always gets the same dance, so it can be learnt.
+- **Pose to pose** is a whole number of bars: 1, 2 or 4, the fewest that
+  leave 1.8 seconds. So a fast song is not a harder one. A round is up to 105
+  seconds of the song, from where it gets going, to the last pose. Then the
+  music fades out over 3 more.
+- There are at least 6 seconds of music before the first pose, for everyone
+  to find a place. Players are numbered from the left as it lands. Anyone who
+  comes into view during the first four poses joins in.
+- **The count.** The next pose is on the mark, large, as soon as the last one
+  is over. A ring round it fills, and 3, 2, 1 are shown and ticked on the
+  beats before it lands. A clap sounds on the beat.
+- **In time** is within 0.14 seconds of the beat. A pose also counts, for
+  less, if you get to it up to 0.6 seconds late, or were in it until 0.28
+  seconds before. A green ring round your head says that you have it.
+- **How close** a pose must be is as in [Pose Match](#pose-match), and it
+  must be held for 0.2 seconds, or somebody waving their arms about would be
+  given poses as they went through them.
+- **Points.** Every pose in time and exact makes 5000, whatever the song. Any
+  pose that counts gets at least 35% of what it is worth, how close it is
+  adds up to 35% and its timing up to 30%. Each pose in a row makes the next
+  worth 5% more, up to ten. The word for it is NICE, GROOVY or, for one both
+  close and in time, DAZZLING.
+- **A miss costs nothing** but the streak, and nobody goes out. Standing
+  still scores nothing.
+- **Legs.** The first poses use the arms only. Poses that use the legs come
+  later, and only while the camera has everyone's feet in view; otherwise an
+  arm pose takes their place.
+- With one player the score joins the top five, and the results say how long
+  before or after the beat you got to the poses. With more, the results rank
+  everyone. Somebody who only walked past is not counted.
+- Esc pauses the round and the music, and so does everyone leaving the
+  camera's view. Both carry on from the same place.
+
+![A pose hit in time](docs/124-dance-hit.png)
+![Four dancers: one in time, one late, one sloppy and one who stands still](docs/126-dance-group.png)
+
+### How it stays in time
+
+- The app plays the song through its own mixer, and the game goes by the
+  sample that is being heard, not by a clock. The sound card says how long a
+  sample takes to come out, and that is allowed for.
+- The clicks, the count and the claps start on the very sample of their beat.
+  In the scripted rounds they are at most 0.1 milliseconds from it.
+- What the camera shows happened a moment ago. A pose is judged against where
+  the song was then, using the delay the app measures (see
+  [How it deals with camera delay](#how-it-deals-with-camera-delay)), up to
+  0.25 seconds.
+- The time a screen takes to show a picture is taken to be 0.025 seconds, a
+  guess. Bluetooth speakers and headphones may add a delay that they do not
+  tell the Mac about. EARLIER and LATER make up for either.
+
+### Finding the beat
+
+[src/music/beats.rs](src/music/beats.rs) listens for sounds that begin,
+low, middle and high, and looks for the steady pulse and the bar that explain
+most of them. A song of three minutes takes about a second.
+
+It is not always right. It was tried on songs made up by a program, in seven
+styles, where the true beats are known:
+
+| Songs of 75 seconds it was not tuned on | Right |
+| --- | --- |
+| Tempo, or half or double of it | 77 of 77 |
+| Tempo itself | 58 of 77 |
+| Beats (within 0.07 seconds) and the first of the bar | 56 of 77 |
+| The same, leaving out syncopated funk | 55 of 66 |
+
+- Beats it finds are within 0.01 seconds.
+- Half or double speed is the usual mistake, and it does not know when it has
+  made it. The dance still fits the music; press HALF SPEED or DOUBLE SPEED
+  if the clicks feel wrong.
+- Funk that avoids the beat fools it: 1 of 11 were right. A long quiet
+  opening can too. It gives a warning when it is unsure, but gave none for
+  half of the songs whose beats it had altogether wrong. Tapping along put
+  right all five of those it was tried on.
+- Real songs have singing, mistakes and changes of speed that these do not.
+  On three real recordings it found a steady, likely tempo, but nobody has
+  checked those beats by ear.
+
 ## Sound
 
 Every sound is synthesised by the app from a short recipe; there are no audio
@@ -831,11 +987,18 @@ Drum Roll the left drum thuds, the right one cracks, and the cymbal crashes
 every 25 beats. In Hippo Chomp the jaws clack shut, and each fruit eaten
 plays a rising note. Red Light Green Light plays a dance tune on green, louder
 the harder anyone shakes. On red it stops with a screech of brakes and leaves
-only a heartbeat, and a buzzer sounds from the side of whoever moved.
+only a heartbeat, and a buzzer sounds from the side of whoever moved. Dance
+Routine counts each pose in with three ticks and claps as it lands.
+
+The one exception is a song that you add to Dance Routine. That game's own
+tune, a little over two minutes of drums, bass, chords and melody, is
+synthesised too, from a score in [src/music/tune.rs](src/music/tune.rs). Songs
+and sounds go through the same mixer: sounds are fitted into the room that the
+song leaves, so the two together never clip, and M silences both.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
-smaller library that only opens the sound output, because nothing needs loading
-or decoding.
+smaller library that only opens the sound output. Songs are turned into plain
+samples by ffmpeg before the app reads them, so nothing needs decoding.
 
 ## Fists, chops and assumed hands
 
@@ -965,7 +1128,7 @@ the app decides whether to pause.
 The app looks for packages in three places, in this order:
 
 1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the
-   sixteen built-in games;
+   seventeen built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
 3. any folder given with `--games DIR`.
@@ -1063,6 +1226,12 @@ A few more pieces the built-in games use:
 - `arcade_sdk::strokes::Strokes` reads quick downward strokes of a hand, for
   a chop or a hit on a drum. It carries on with a hand the camera lost for a
   moment in the middle of a swing.
+- `arcade_sdk::music` has the songs the app can play. A game asks for one with
+  `out.ask(..)`: to fetch, load, play or stop it, or to use other beats for
+  it. It reads the list, the beats and the place being heard in
+  `input.music`. `out.cue(at, sfx)` starts a sound on the very sample at which
+  the song reaches a time, and `input.pasted` is what was pasted. The app
+  holds the music while a round is paused and stops it when the game is left.
 - `arcade_sdk::Button` is a menu button for a game with menus of its own.
   Place it, call `update` every frame, and it returns true on the frame it is
   clicked. `ui::Shell` already has START, PLAY AGAIN and LIBRARY. Give a
@@ -1092,6 +1261,14 @@ outscore a lazy one, if either loses a heart though they freeze on red, if
 someone who never freezes keeps one, or if ignoring the lights pays better
 than minding them.
 
+Dance Routine is played to the app's own tune, with the real music code and
+mixer, and needs no network, no yt-dlp and no ffmpeg. The same music is mixed
+with and without its clicks, and the two compared, to measure where every
+click, count and clap falls. It fails if one is more than 0.002 seconds from
+its beat, if a pose lands anywhere but on its downbeat, if the song moves on
+while a round is paused, or if four dancers, one in time, one late, one sloppy
+and one standing still, do not finish in that order with nothing for the last.
+
 It then plays every one-player round again on Kids and on Advanced with the
 same stand-ins, without saving pictures or sound. The stand-ins were written
 for Normal, so there each only has to score and its round has to end. The
@@ -1100,7 +1277,8 @@ cuts about 70 fruit on Kids, 260 on Normal and 350 on Advanced.
 
 With `--packages` it also loads every package in that folder the way the app
 does and plays a little of each through its library, turning to the second
-page and picking a game there. Then it checks that
+page and picking a game there, and has the packed Dance Routine play its
+music. Then it checks that
 packages the app must not run are turned away: one made for another SDK, one
 holding another game's library, one whose library is not a library, and one
 with an unreadable manifest. Pack the games first with
@@ -1119,7 +1297,15 @@ against each pose, a made-up child who copies every pose badly and people who
 are not copying it at all, reading a mouth from its lips, the motion grid, the
 manifest reader, the library screen, gestures read from hand shapes, following
 a fist by its knuckles and a chopping hand by its forearm, the sound
-synthesiser, and the simulated noisy hand.
+synthesiser, finding the beat of made-up songs, playing a song and holding it,
+fetching one with stand-ins for yt-dlp and ffmpeg and leaving neither running,
+what a dance is made of, and the simulated noisy hand.
+
+To see how well the beat is found, style by style:
+
+```bash
+cargo test --release -p motion-arcade beats -- --nocapture
+```
 
 To see how forgiving Pose Match is, pose by pose and level by level, after
 changing its numbers:
@@ -1144,11 +1330,13 @@ cargo test --release -p pose-match -- --ignored --nocapture
 | `src/capture.rs` | Camera and Apple Vision hand, body and face tracking (hands from the M0 spike) |
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; places a hand from its knuckles, wrist or forearm when the fingers cannot be read; reads gestures |
 | `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
-| `src/audio.rs` | Synthesises and plays sound |
-| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, the poses and how they are judged, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
-| `games/` | The sixteen built-in games, one crate each, with their manifests |
+| `src/audio.rs` | Synthesises and plays sound, and mixes it with the music |
+| `src/music/` | The music for Dance Routine: fetching a song (`fetch.rs`), keeping it (`songs.rs`), finding its beat (`beats.rs`), playing it (`player.rs`), the app's own tune (`tune.rs`), and doing what a game asks (`jukebox.rs`) |
+| `src/clipboard.rs` | Reads the clipboard when something is pasted |
+| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, the poses and how they are judged, jump, step and stroke reading, songs and their beats, the fruit drawings, the manifest reader and the export line |
+| `games/` | The seventeen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
-| `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/host.rs` the library, pausing and packages, and `src/stage.rs` what they all use |
+| `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/dance.rs` Dance Routine and its music, `src/host.rs` the library, pausing and packages, and `src/stage.rs` what they all use |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
 | `run.sh` | Builds the app with its games inside, and starts it |
 
@@ -1246,6 +1434,29 @@ of it has been played by a person yet. In particular:
   small hop gets away, and hopping does not. Shaking only the head may get
   away on any level. Two people who cross or stand in front of each other may
   be read as one of them moving.
+- Dance Routine has never fetched a real song. Fetching was tried with
+  stand-ins for yt-dlp and ffmpeg, and the real two were run once on a made-up
+  sound file on this Mac with the network shut off. So how the app asks for a
+  song and reads the answers has been tried, but YouTube has not been asked for
+  one. That is the first thing to try.
+- Nobody has danced it. The stand-in dancers know the dance. How well a child
+  reads a pose on the board while the music plays, whether a pose every 3 to 6
+  seconds on Kids is dull or a rush, whether the figures are large enough from
+  across a room, and whether 0.85 seconds late still feels in time are not
+  known. A made-up child whose arms are about 20 degrees out, who is 0.3
+  seconds late give or take 0.4, and whom the camera sees trembling and now
+  and then without a wrist, got all of 102 poses on Kids.
+- Somebody going from one real pose to another at random, taking no notice of
+  the board, was given 12 poses in 100 on Kids, 7 on Normal and 5 on Advanced.
+  Waving the arms round and round got none, and flapping them up and down 4 in
+  100 or fewer.
+- Whether the music, the clicks and the pictures agree on a real screen with
+  real speakers has not been heard or seen by anyone. Neither has the app's
+  own tune, or whether songs are loud enough beside the sounds of the game.
+- Dance Routine has only been played in the scripted rounds and the tests. It
+  has not been started in the real app, not even with nobody in view. Nor has
+  it been tried with the lights low, as at a party, which the camera may not
+  see well in.
 - Nobody has listened to the sounds.
 - Volleyball's slow fall and points, and Whack-a-Mole's timings (how long a mole stays up,
   how close the mallet must be, how far it must lift before it can hit the
@@ -1312,6 +1523,10 @@ of it has been played by a person yet. In particular:
 - The design document tracks hands by their fingertips alone. Here a hand
   the camera cannot read is placed from its knuckles, its wrist or its
   forearm, and bodies are tracked in every hand game for that.
+- Dance Routine fetches the sound of YouTube videos with two programs that the
+  owner of the Mac installs. The design document has no music from outside,
+  and no game that needs a network. Without them the game plays a tune of the
+  app's own, and no other game is affected.
 - When a game is hot-reloaded, the old build stays in memory until the app
   quits.
 - A crash inside a game ends the app.
