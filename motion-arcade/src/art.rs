@@ -463,6 +463,19 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_shows_nothing_of_the_one_beside_it_on_its_sheet() {
+        let mut renderer = Renderer::offscreen(64, 64).unwrap();
+        for half in [2.5, 6.0, 20.0, 31.0] {
+            let mut g = Shapes::new(64.0, 64.0);
+            g.sprite(&SQUARE, 0, 32.3, 32.3, half, half, 0.0, [1.0; 4]);
+            // The square is white and its neighbour is red.
+            for p in renderer.draw_offscreen(&g).unwrap().chunks_exact(4) {
+                assert!(p[0] <= p[1].saturating_add(24), "{p:?} at {half}");
+            }
+        }
+    }
+
+    #[test]
     fn a_sheet_with_a_mistake_in_it_is_reported_and_left_out() {
         let mut renderer = Renderer::offscreen(64, 64).unwrap();
         assert_eq!(middle(&mut renderer, &BROKEN, 0), [0, 0, 255, 255]);

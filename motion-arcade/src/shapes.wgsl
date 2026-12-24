@@ -195,12 +195,16 @@ fn fs(i: VOut) -> @location(0) vec4f {
             }
         }
         case SPRITE: {
-            let look = textureSampleGrad(sheet, smooth_edge, p, across.xy, down.xy);
+            // Reading stops short of the picture's edges, or it would take in
+            // some of the one beside it on the sheet.
+            let reach = 0.5 * max(max(abs(across.xy), abs(down.xy)), 1.0 / vec2f(textureDimensions(sheet)));
+            let at = clamp(p, min(i.b.xy + reach, i.b.zw - reach), max(i.b.xy + reach, i.b.zw - reach));
+            let look = textureSampleGrad(sheet, smooth_edge, at, across.xy, down.xy);
             let solid = max(look.a, 0.0001);
             var base = look.rgb / solid;
             alpha = look.a * i.color.a;
             if i.a.y > 0.5 {
-                let side = textureSampleGrad(facing, smooth_edge, p, across.xy, down.xy) / solid;
+                let side = textureSampleGrad(facing, smooth_edge, at, across.xy, down.xy) / solid;
                 // The sheet has y up; on screen it runs down.
                 var n = vec3f((side.xy * 2.0 - 1.0) * vec2f(i.a.z, -1.0), 0.0);
                 n = vec3f(turned(n.xy, i.a.x), sqrt(max(1.0 - dot(n.xy, n.xy), 0.0)));

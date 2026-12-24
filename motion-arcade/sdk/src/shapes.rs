@@ -409,10 +409,11 @@ impl Shapes {
         let c = art.cells[cell];
         let (sw, sh) = (art.size.0 as f32, art.size.1 as f32);
         let uv = UNIT.map(|(dx, dy)| [(c.x as f32 + c.w as f32 * (dx + 1.0) / 2.0) / sw, (c.y as f32 + c.h as f32 * (dy + 1.0) / 2.0) / sh, 1.0]);
+        let edges = [uv[0][0], uv[0][1], uv[3][0], uv[3][1]];
         let (sin, cos) = rot.sin_cos();
         let at = UNIT.map(|(dx, dy)| (cx + dx * hw * cos - dy * hh * sin, cy + dx * hw * sin + dy * hh * cos));
         let a = [rot, if c.model { 1.0 } else { 0.0 }, hw.signum(), 0.0];
-        self.quad_of(at, uv, [tint; 4], [light; 4], kind::SPRITE, a, CLEAR);
+        self.quad_of(at, uv, [tint; 4], [light; 4], kind::SPRITE, a, edges);
     }
 
     /// How wide `text` is, at `px`, the size `text` takes.
