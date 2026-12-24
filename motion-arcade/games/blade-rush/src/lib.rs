@@ -1,14 +1,14 @@
 //! Blade Rush: fruit arcs up from the bottom of the screen and you slice it
 //! by sweeping a hand through it. The blade follows your palm, which the
-//! camera holds on to better than a fingertip when a hand moves fast. 60 seconds, three lives, combos for three or
-//! more fruit in one swipe. Slicing a spiky ball costs a life.
-
+//! camera holds on to better than a fingertip when a hand moves fast. 60
+//! seconds, three lives, combos for three or more fruit in one swipe.
+//! Slicing a spiky ball costs a life.
 
 use std::collections::{HashMap, VecDeque};
 
 use arcade_sdk::{Shapes, rgb};
 use arcade_sdk::{Button, Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note};
-use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Scores};
+use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Phase, Scores};
 use arcade_sdk::fruit::{self as art, Kind};
 
 const ROUND_SECONDS: f32 = 60.0;
@@ -26,7 +26,7 @@ pub const GRAVITY: f32 = 1.1;
 /// strict for a 30 fps camera, and a palm moves slower than the fingertip at
 /// the end of it, so this starts much lower. Tune it in playtests.
 const SLICE_SPEED: f32 = 0.7;
-/// How long the ribbon behind a fingertip lasts.
+/// How long the ribbon behind a hand lasts.
 const RIBBON_SECONDS: f64 = 0.18;
 
 struct Flying {
@@ -79,13 +79,6 @@ struct Blade {
     chain_at: (f32, f32),
     /// Whose hand it is.
     player: usize,
-}
-
-#[derive(PartialEq)]
-enum Phase {
-    Ready,
-    Playing,
-    Over { previous_best: u32 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -105,10 +105,6 @@ impl ChopChop {
         self.shell.button()
     }
 
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
-    }
-
     /// For the test bot: seconds into the round, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -139,13 +135,8 @@ impl ChopChop {
         self.flying.retain(|slice| slice.age < 0.45);
 
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
-                out.play(Sfx::new(Wave::Square, 990.0, 990.0, 0.25, 0.2));
+            if ui::count_down(&mut self.countdown, dt, out) {
+                out.play(ui::sfx_go());
             }
             return;
         }
@@ -395,7 +386,6 @@ impl Game for ChopChop {
     fn in_play(&self) -> bool {
         self.shell.playing()
     }
-
 }
 
 /// The picture on this game's library card: a carrot on a board, half of
@@ -429,7 +419,7 @@ mod tests {
         let cursors = |game: &ChopChop| hands.iter().map(|(chopper, id, player)| chopper.hand(*id, *player, game.clock(), H)).collect::<Vec<_>>();
         game.update(&Input { dt: DT, level, players, cursors: cursors(&game), confirm: true, ..Default::default() }, W, H, &mut Out::default());
         for _ in 0..(60.0 / DT) as usize {
-            if !game.playing() {
+            if !game.in_play() {
                 break;
             }
             game.update(&Input { dt: DT, level, players, cursors: cursors(&game), ..Default::default() }, W, H, &mut Out::default());
@@ -508,7 +498,7 @@ mod tests {
         let chopper = Chopper::new(700.0, 2.0, 0.2);
         game.update(&Input { dt: DT, confirm: true, ..Default::default() }, W, H, &mut Out::default());
         let mut frame = 0u32;
-        while game.playing() && frame < 60 * 60 {
+        while game.in_play() && frame < 60 * 60 {
             // Out of sight for the fast part of every chop, and back with a new id.
             let into = (game.clock() * 2.0).fract();
             let hidden = game.countdown <= 0.0 && into > 0.05 && into < 0.25;

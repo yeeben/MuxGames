@@ -11,8 +11,8 @@ use crate::capture::CamFrame;
 use crate::render::CamRect;
 use arcade_sdk::Motion;
 
-pub const COLUMNS: usize = 64;
-pub const ROWS: usize = 36;
+const COLUMNS: usize = 64;
+const ROWS: usize = 36;
 /// A change in brightness this small is camera noise. Brightness runs 0 to 1.
 const NOISE: f32 = 0.025;
 /// A change this far above the noise counts as full movement.
@@ -25,8 +25,6 @@ pub struct MotionGrid {
     /// Each cell's brightness on the previous camera frame.
     last: Vec<f32>,
     cells: Vec<f32>,
-    /// The whole picture's average brightness, 0 to 1.
-    pub brightness: f32,
 }
 
 impl MotionGrid {
@@ -63,7 +61,6 @@ impl MotionGrid {
                 now.push(sum / 9.0);
             }
         }
-        self.brightness = now.iter().sum::<f32>() / now.len() as f32;
 
         if self.last.len() == now.len() {
             let changes: Vec<f32> = now.iter().zip(&self.last).map(|(a, b)| (a - b).abs()).collect();
@@ -124,7 +121,6 @@ mod tests {
         let motion = grid.snapshot(W, H);
         assert!(motion.is_on());
         assert!(motion.cells.iter().all(|&cell| cell == 0.0));
-        assert!((grid.brightness - 90.0 / 255.0).abs() < 0.03);
     }
 
     #[test]

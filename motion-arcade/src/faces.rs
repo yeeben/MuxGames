@@ -176,7 +176,7 @@ mod tests {
     }
 
     fn frame(seq: u64, faces: Vec<FaceMarks>) -> Arc<Snapshot> {
-        Arc::new(Snapshot { seq, t_capture: 0.0, t_callback: 0.0, t_vision_done: 0.0, hands: Vec::new(), bodies: Vec::new(), faces })
+        Arc::new(Snapshot { seq, t_capture: 0.0, hands: Vec::new(), bodies: Vec::new(), faces })
     }
 
     fn to_screen(x: f32, y: f32) -> (f32, f32) {

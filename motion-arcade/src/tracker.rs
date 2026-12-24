@@ -22,6 +22,7 @@
 //!   - the end of its forearm, from body tracking, when Vision reads nothing
 //!     of the hand at all. This is an assumed hand: the arm says where the
 //!     hand has to be.
+//!
 //! A hand keeps its track, and its cursor's id, as it passes between these.
 
 use crate::capture::{BodyJoints, INDEX_TIP, Snapshot};
@@ -29,11 +30,23 @@ use arcade_sdk::{Cursor, Gesture, HandPose, Pointer};
 
 /// How much of the measured delay to predict across. 1.0 hides it all but
 /// overshoots when a hand stops; 0 is raw tracking.
-pub const DEFAULT_LEAD: f32 = 0.5;
+const DEFAULT_LEAD: f32 = 0.5;
 
 /// How long the on-screen cursor takes to close most of the gap to where the
 /// tracker says the fingertip is, in seconds. More is smoother and later.
-pub const DEFAULT_SMOOTHING: f32 = 0.045;
+const DEFAULT_SMOOTHING: f32 = 0.045;
+
+/// One Euro settings, for positions in screen heights.
+const MIN_CUTOFF: f32 = 1.0;
+const BETA: f32 = 5.0;
+
+/// How quickly the speed estimate follows new readings, 0 to 1.
+const SPEED_GAIN: f32 = 0.4;
+
+/// The furthest a reading may land from where the hand was heading, in
+/// screen heights, before it is doubted for a frame. A real hand does not
+/// move this abruptly between two camera frames; a misread one does.
+const JUMP_LIMIT: f32 = 0.13;
 
 /// Never predict further ahead than this, in seconds.
 const MAX_LEAD_SECONDS: f64 = 0.16;
@@ -124,7 +137,7 @@ fn arms_of(bodies: &[BodyJoints], place: impl Fn(crate::capture::Tip) -> Point) 
 /// the hand's own size (wrist to the base of the middle finger), so it works
 /// near or far from the camera. `current` is the gesture the hand is already
 /// making: it takes a clearer change to leave a gesture than to keep it.
-pub fn read_gesture(tips: &[Option<Point>; 5], wrist: Option<Point>, middle_base: Option<Point>, current: Gesture) -> Gesture {
+fn read_gesture(tips: &[Option<Point>; 5], wrist: Option<Point>, middle_base: Option<Point>, current: Gesture) -> Gesture {
     let (Some(wrist), Some(base)) = (wrist, middle_base) else { return Gesture::None };
     let size = distance(wrist, base);
     if size < 0.01 {
@@ -169,14 +182,14 @@ impl OneEuro {
         1.0 / (1.0 + tau / dt)
     }
 
-    fn filter(&mut self, x: f32, dt: f32, min_cutoff: f32, beta: f32) -> f32 {
+    fn filter(&mut self, x: f32, dt: f32) -> f32 {
         let Some(previous) = self.value else {
             self.value = Some(x);
             return x;
         };
         let rate = (x - previous) / dt;
         self.rate += Self::alpha(1.0, dt) * (rate - self.rate);
-        let cutoff = min_cutoff + beta * self.rate.abs();
+        let cutoff = MIN_CUTOFF + BETA * self.rate.abs();
         let filtered = previous + Self::alpha(cutoff, dt) * (x - previous);
         self.value = Some(filtered);
         filtered
@@ -233,15 +246,6 @@ pub struct Tracker {
     pointer: Pointer,
     pub lead: f32,
     pub smoothing: f32,
-    /// One Euro settings, for positions in screen heights.
-    pub min_cutoff: f32,
-    pub beta: f32,
-    /// How quickly the speed estimate follows new readings, 0 to 1.
-    pub speed_gain: f32,
-    /// The furthest a reading may land from where the fingertip was heading, in
-    /// screen heights, before it is doubted for a frame. A real hand does not
-    /// move this abruptly between two camera frames; a misread fingertip does.
-    pub jump_limit: f32,
     /// Readings held back as doubtful so far.
     pub held_back: u64,
     /// Smoothed age of the newest camera frame when it is first used, in ms.
@@ -265,10 +269,6 @@ impl Tracker {
             pointer: Pointer::Fingertip,
             lead: DEFAULT_LEAD,
             smoothing: DEFAULT_SMOOTHING,
-            min_cutoff: 1.0,
-            beta: 5.0,
-            speed_gain: 0.4,
-            jump_limit: 0.13,
             held_back: 0,
             latency_ms: 0.0,
             arms: false,
@@ -406,7 +406,6 @@ impl Tracker {
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut hand_used = vec![false; hands.len()];
         let mut track_used = vec![false; self.tracks.len()];
-        let (min_cutoff, beta, speed_gain, jump_limit) = (self.min_cutoff, self.beta, self.speed_gain, self.jump_limit);
         let mut held_back = 0;
         for (_, h, t) in pairs {
             if hand_used[h] || track_used[t] {
@@ -471,7 +470,7 @@ impl Tracker {
             // behind a fast hand and would make every reading look off course.
             let heading = (track.raw.0 + track.vel.0 * dt, track.raw.1 + track.vel.1 * dt);
             let off_course = (point.0 - heading.0).hypot(point.1 - heading.1);
-            let limit = jump_limit + 0.5 * track.vel.0.hypot(track.vel.1) * dt;
+            let limit = JUMP_LIMIT + 0.5 * track.vel.0.hypot(track.vel.1) * dt;
             let confirmed = track
                 .doubted
                 .is_some_and(|d| (point.0 - d.0).hypot(point.1 - d.1) < off_course);
@@ -490,13 +489,13 @@ impl Tracker {
             }
             track.doubted = None;
 
-            let (x, y) = (track.fx.filter(point.0, dt, min_cutoff, beta), track.fy.filter(point.1, dt, min_cutoff, beta));
+            let (x, y) = (track.fx.filter(point.0, dt), track.fy.filter(point.1, dt));
             let raw_vel = ((x - track.pos.0) / dt, (y - track.pos.1) / dt);
             let (speed_now, speed_before) = (raw_vel.0.hypot(raw_vel.1), track.vel.0.hypot(track.vel.1));
             track.trust = if speed_before > 0.3 { (speed_now / speed_before).clamp(0.0, 1.0) } else { 1.0 };
             track.vel = (
-                track.vel.0 + (raw_vel.0 - track.vel.0) * speed_gain,
-                track.vel.1 + (raw_vel.1 - track.vel.1) * speed_gain,
+                track.vel.0 + (raw_vel.0 - track.vel.0) * SPEED_GAIN,
+                track.vel.1 + (raw_vel.1 - track.vel.1) * SPEED_GAIN,
             );
             track.pos = (x, y);
             track.raw = point;
@@ -524,8 +523,8 @@ impl Tracker {
                     read: *read,
                     frames: 1,
                 };
-                track.fx.filter(anchor.0, 0.033, min_cutoff, beta);
-                track.fy.filter(anchor.1, 0.033, min_cutoff, beta);
+                track.fx.filter(anchor.0, 0.033);
+                track.fy.filter(anchor.1, 0.033);
                 self.next_id += 1;
                 self.tracks.push(track);
             }
@@ -614,7 +613,7 @@ mod tests {
     }
 
     fn gauss(rng: &mut Rng) -> f32 {
-        (0..6).map(|_| rng.unit()).sum::<f32>() * 1.41421 - 4.24264
+        ((0..6).map(|_| rng.unit()).sum::<f32>() - 3.0) * std::f32::consts::SQRT_2
     }
 
     /// The cursor's path on a 120 Hz display, as (display time, x, y) in pixels,
@@ -652,8 +651,6 @@ mod tests {
             frames.push(Arc::new(Snapshot {
                 seq: k + 1,
                 t_capture: t,
-                t_callback: t + DELAY - 0.03,
-                t_vision_done: t + DELAY,
                 hands: vec![Hand { tips, ..Hand::default() }],
                 bodies: Vec::new(),
                 faces: Vec::new(),
@@ -771,8 +768,6 @@ mod tests {
         Snapshot {
             seq,
             t_capture: t,
-            t_callback: t,
-            t_vision_done: t,
             hands: vec![Hand {
                 tips: [tip(-0.07, -0.05), tip(-0.03, -0.15), tip(0.0, -0.16), tip(0.03, -0.15), tip(0.06, -0.11)],
                 wrist: wrist_seen.then_some(Tip { x: palm.0, y: palm.1 + 0.04 }),
@@ -833,7 +828,7 @@ mod tests {
     /// A camera frame with these hands and bodies in it.
     fn frame(seq: u64, hands: Vec<Hand>, bodies: Vec<BodyJoints>) -> Snapshot {
         let t = seq as f64 / CAMERA_FPS;
-        Snapshot { seq, t_capture: t, t_callback: t, t_vision_done: t, hands, bodies, faces: Vec::new() }
+        Snapshot { seq, t_capture: t, hands, bodies, faces: Vec::new() }
     }
 
     /// A fist whose palm is at `palm`: no fingertip in view, only the wrist

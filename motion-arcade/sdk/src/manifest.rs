@@ -36,7 +36,8 @@ pub struct Manifest {
     pub sdk: String,
     /// One line for the library card.
     pub tagline: String,
-    /// Fewest and most players. The host enrols at most two.
+    /// Fewest and most players. For a game whose most is two, the host
+    /// counts the faces in view to choose between one player and two.
     pub players: (u8, u8),
     /// The score lists the game saves, for the best score on its card.
     pub scores: Vec<String>,
@@ -45,10 +46,10 @@ pub struct Manifest {
     /// Whether the game uses the motion grid.
     pub motion_grid: bool,
     /// Whether the game tracks whole bodies. Such a game is played by
-    /// everyone in view, so the host skips the framing check for it.
+    /// everyone in view.
     pub body: bool,
     /// Whether the game tracks faces. Like a body game it is played by
-    /// everyone in view, with no framing check.
+    /// everyone in view.
     pub face: bool,
     /// How the camera picture sits behind the game: "dim", "full" or "off".
     pub camera_layer: String,

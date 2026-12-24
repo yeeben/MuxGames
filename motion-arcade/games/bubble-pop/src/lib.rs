@@ -1,6 +1,6 @@
 //! Bubble Pop: bubbles drift up the screen and pop when any part of a hand
-//! touches them. Where Blade Rush wants fast, exact fingertips, this wants
-//! nothing more than a hand somewhere near a bubble.
+//! touches them. Where Blade Rush wants a fast sweep, this wants nothing
+//! more than a hand somewhere near a bubble.
 //!
 //! Two modes, each a 60-second round:
 //!   Zen          any touch pops.
@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{Button, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, note};
-use arcade_sdk::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Scores};
+use arcade_sdk::{Button, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, distance_to_stretch, note};
+use arcade_sdk::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Phase, Scores};
 
 const ROUND_SECONDS: f32 = 60.0;
 /// Pops this close together, in seconds, build a chain.
@@ -32,7 +32,7 @@ const PINK_INK: u32 = 0x3A0A22;
 pub enum Mode {
     Zen,
     ColorMatch,
-    /// Chosen by enrolling two players at the framing check: player 1 pops
+    /// Played when two people are in view on the start screen: player 1 pops
     /// blue on the left, player 2 pops pink on the right.
     TwoPlayers,
 }
@@ -144,13 +144,6 @@ struct Popup {
     age: f32,
 }
 
-#[derive(PartialEq)]
-enum Phase {
-    Ready,
-    Playing,
-    Over { previous_best: u32 },
-}
-
 pub struct BubblePop {
     level: Level,
     phase: Phase,
@@ -163,7 +156,6 @@ pub struct BubblePop {
     again: Button,
     modes: Button,
     library: Button,
-    /// One player or two, chosen on the start screen.
     w: f32,
     h: f32,
 
@@ -641,14 +633,6 @@ impl BubblePop {
     }
 }
 
-/// Distance from point `p` to the stretch from `a` to `b`.
-fn distance_to_stretch(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let length_squared = dx * dx + dy * dy;
-    let k = if length_squared > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length_squared).clamp(0.0, 1.0) } else { 0.0 };
-    (p.0 - a.0 - dx * k).hypot(p.1 - a.1 - dy * k)
-}
-
 /// One bubble: a see-through disc with a bright rim and a glint. `wobble`
 /// from -1 to 1 squashes it, for a bubble that was touched but did not pop.
 pub fn draw_bubble(g: &mut Shapes, x: f32, y: f32, r: f32, tint: Tint, wobble: f32) {
@@ -678,8 +662,7 @@ impl Game for BubblePop {
         });
         match self.phase {
             Phase::Ready => {
-                // LIBRARY, then the two modes, in one row, with the choice
-                // of one player or two above them.
+                // LIBRARY, then the two modes, in one row.
                 let left = w / 2.0 - (300.0 + 380.0 * 2.0 + ui::BUTTON_GAP * 2.0) * u / 2.0;
                 self.library.place(left, 660.0 * u, 300.0 * u, 130.0 * u);
                 self.zen.place(left + (300.0 + ui::BUTTON_GAP) * u, 660.0 * u, 380.0 * u, 130.0 * u);

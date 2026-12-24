@@ -85,7 +85,8 @@ sips -s format png runs/check/0-library.bmp --out /tmp/0-library.png
 
 After changing how a game looks, look at its pictures. After changing a game's
 rules, update its unit tests (in the game's own `src/lib.rs`) and its scripted
-round (in `check/src/main.rs`).
+round (in `check/src/hands.rs` for a game played with the hands, in
+`check/src/main.rs` for one played with the whole body or the face).
 
 ## Running the real app
 
@@ -158,7 +159,8 @@ Things that are easy to get wrong:
   `./run.sh` and `./setup.sh` both do.
 - **A new built-in game** is started with `target/release/arcade new NAME`.
   It also needs a line in `check/Cargo.toml`, an entry in `built_in_entries()`
-  and a scripted round in `check/src/main.rs`, and a section in the README.
+  in `check/src/main.rs`, a scripted round that `run()` and `levels()` there
+  call, and a section in the README.
 - **Hand tracking is in `src/tracker.rs`.** It has no camera in its tests:
   they feed it made-up camera frames. Whether a real fist or chop is
   followed can only be seen by a person playing; the `Hands:` line in the
