@@ -424,7 +424,6 @@ impl Game for WhackAMole {
     fn in_play(&self) -> bool {
         self.shell.playing()
     }
-
 }
 
 const EARTH: u32 = 0x6B4A2F;

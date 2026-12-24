@@ -254,11 +254,6 @@ impl Dodge {
         self.popups.clear();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
     /// For the test bot: what is coming, and at whom.
     pub fn obstacles(&self) -> &[Obstacle] {
         &self.obstacles
@@ -495,7 +490,7 @@ impl Dodge {
             let rock = self.obstacles.remove(o);
             self.shatter(&rock);
             // A rock that broke on someone has done its work.
-            self.resolve(&rock, h, w, out);
+            self.resolve(&rock, w, out);
         }
 
         // Obstacles that have crossed the screen are over: a dodge for the
@@ -509,7 +504,7 @@ impl Dodge {
                 if obstacle.kind == Kind::Rock {
                     out.play_at(Sfx::new(Wave::Triangle, 110.0, 55.0, 0.2, 0.2), obstacle.x, w);
                 }
-                self.resolve(&obstacle, h, w, out);
+                self.resolve(&obstacle, w, out);
             } else {
                 i += 1;
             }
@@ -527,12 +522,10 @@ impl Dodge {
         }
     }
 
-    /// Scores an obstacle that is over, for the player it was aimed at.
     /// Scores an obstacle that is over: a dodge for the player it was aimed
     /// at, and for a bar, for anyone else standing tall enough that it would
     /// have hit them.
-    fn resolve(&mut self, obstacle: &Obstacle, h: f32, w: f32, out: &mut Out) {
-        let _ = h;
+    fn resolve(&mut self, obstacle: &Obstacle, w: f32, out: &mut Out) {
         for player in self.players.iter_mut() {
             // Nothing for one they could not have dodged, being out of view or out.
             let Some(target) = player.target else { continue };

@@ -173,11 +173,6 @@ impl OpenWide {
         self.popups.clear();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
     /// For the test bot: what is falling.
     pub fn things(&self) -> &[Thing] {
         &self.things
@@ -191,10 +186,6 @@ impl OpenWide {
     /// For the test bot: seconds into the round, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
-    }
-
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
     }
 
     fn drop_thing(&mut self, x: f32, r: f32, w: f32, h: f32) {
@@ -767,7 +758,7 @@ mod tests {
         let faces = |munchers: &[Muncher]| munchers.iter().enumerate().map(|(i, m)| m.face(i as u32 + 1)).collect::<Vec<_>>();
         game.update(&frame(level, faces(munchers), true), W, H, &mut Out::default());
         for _ in 0..((ROUND_SECONDS + COUNTDOWN + 2.0) / DT) as usize {
-            if !game.playing() {
+            if !game.in_play() {
                 break;
             }
             munchers.iter_mut().for_each(|m| m.step(game.things(), level, DT));
@@ -802,7 +793,7 @@ mod tests {
         let mut game = OpenWide::new(false, 7);
         game.update(&frame(Level::Normal, faces.to_vec(), true), W, H, &mut Out::default());
         let (mut early, mut late, mut seen) = (Vec::new(), Vec::new(), 0usize);
-        while game.playing() {
+        while game.in_play() {
             let before = game.things.len();
             game.update(&frame(Level::Normal, faces.to_vec(), false), W, H, &mut Out::default());
             if game.things.len() > before {

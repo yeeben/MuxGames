@@ -123,15 +123,6 @@ impl JumpRope {
         self.popups.clear();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
-    }
-
     /// For the test bot: seconds into the round, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -562,7 +553,7 @@ mod tests {
         let first = bodies(&game, hoppers);
         game.update(&Input { dt: DT, level, bodies: first, confirm: true, ..Default::default() }, W, H, &mut Out::default());
         for _ in 0..((seconds + COUNTDOWN) / DT) as usize {
-            if !game.playing() {
+            if !game.in_play() {
                 break;
             }
             let now = bodies(&game, hoppers);
@@ -635,7 +626,7 @@ mod tests {
         assert_eq!(s.len(), 2);
         assert!(s[0].0 >= 15 && s[0].1 == 0, "the jumper on the left: {s:?}");
         assert_eq!((s[1].0, s[1].2), (0, 0), "the one who stood still is out: {s:?}");
-        assert!(game.playing(), "the round goes on while anyone is still in");
+        assert!(game.in_play(), "the round goes on while anyone is still in");
         assert!(game.players.seats[1].data.out_at.is_some());
     }
 

@@ -372,7 +372,6 @@ impl Game for Catch {
     fn in_play(&self) -> bool {
         self.shell.playing()
     }
-
 }
 
 /// A woven basket whose rim is centred on (`x`, `y`). `half` is half the

@@ -213,15 +213,6 @@ impl HippoChomp {
         self.popups.clear();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
-    }
-
     /// For the test bot: seconds into the round, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -785,7 +776,7 @@ mod tests {
         let bodies = |chompers: &[Chomper]| chompers.iter().enumerate().map(|(i, c)| c.body(i as u32 + 1)).collect::<Vec<_>>();
         game.update(&Input { dt: DT, level, bodies: bodies(chompers), confirm: true, ..Default::default() }, W, H, &mut Out::default());
         for _ in 0..(120.0 / DT) as usize {
-            if !game.playing() {
+            if !game.in_play() {
                 break;
             }
             if game.countdown <= 0.0 {

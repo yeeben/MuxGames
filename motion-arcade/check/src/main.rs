@@ -2022,11 +2022,8 @@ fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
     }
 
     let mut library = Library::new(entries(&found), false);
-    // Long enough for the cards to be past their dimmed delay.
     let input = frame(0.0, Vec::new(), Vec::new());
-    for _ in 0..(1.2 / DT) as usize {
-        library.update(&input, w, h, &mut Out::default());
-    }
+    library.update(&input, w, h, &mut Out::default());
     rec.shoot("39-library-from-packages", 0x15181D, |g| library.render(g, &input, "ON"))?;
 
     // Three packages that must be turned away, made from the first good one.
@@ -2086,9 +2083,7 @@ fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
         return Err("A package that needs rebuilding could be started.".into());
     }
     let input = frame(0.0, Vec::new(), Vec::new());
-    for _ in 0..(1.2 / DT) as usize {
-        library.update(&input, w, h, &mut Out::default());
-    }
+    library.update(&input, w, h, &mut Out::default());
     rec.shoot("40-library-rebuild-needed", 0x15181D, |g| library.render(g, &input, "ON"))?;
     motion_arcade::packages::clean_up();
     Ok(())

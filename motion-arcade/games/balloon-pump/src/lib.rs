@@ -82,15 +82,6 @@ impl BalloonPump {
         self.players.clear();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
-    }
-
     /// For the test bot: seconds into the race, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -421,7 +412,7 @@ mod tests {
         let bodies = |game: &BalloonPump| rates.iter().enumerate().map(|(i, &(x, rate))| runner(i as u32 + 1, x, 330.0, 150.0, game.clock(), rate)).collect::<Vec<_>>();
         game.update(&Input { dt: DT, level, bodies: bodies(&game), confirm: true, ..Default::default() }, W, H, &mut Out::default());
         for _ in 0..(120.0 / DT) as usize {
-            if !game.playing() {
+            if !game.in_play() {
                 break;
             }
             game.update(&Input { dt: DT, level, bodies: bodies(&game), ..Default::default() }, W, H, &mut Out::default());

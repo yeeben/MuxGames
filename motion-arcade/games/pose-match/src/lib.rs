@@ -157,11 +157,6 @@ pub fn body_miss(body: &Body, pose: &Pose) -> Option<f32> {
     }
 }
 
-/// Points for matching a pose `elapsed` seconds after it appeared, on Normal.
-pub fn points_at(elapsed: f32) -> u32 {
-    points_in(elapsed, POSE_SECONDS)
-}
-
 /// Points for matching a pose `elapsed` seconds into the `seconds` it is up for.
 fn points_in(elapsed: f32, seconds: f32) -> u32 {
     let left = (1.0 - elapsed / seconds).clamp(0.0, 1.0);
@@ -348,11 +343,6 @@ impl PoseMatch {
     /// For the test bot: whether this round has poses that use the legs.
     pub fn uses_legs(&self) -> bool {
         self.legs
-    }
-
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
     }
 
     /// For the test bot: each player's (score, poses matched, firsts), by number.
@@ -917,6 +907,11 @@ mod tests {
         body.joints.swap(Joint::LeftKnee as usize, Joint::RightKnee as usize);
         body.joints.swap(Joint::LeftAnkle as usize, Joint::RightAnkle as usize);
         assert!(body_miss(&body, pose).unwrap() < 0.5);
+    }
+
+    /// Points for matching a pose `elapsed` seconds after it appeared, on Normal.
+    fn points_at(elapsed: f32) -> u32 {
+        points_in(elapsed, POSE_SECONDS)
     }
 
     #[test]
