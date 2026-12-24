@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Shapes, rgb};
+use crate::{Shapes, mix, rgb, shade};
 use crate::{Button, Input, Level, Out, Sfx, Wave, note};
 
 pub const CYAN: u32 = 0x3DD9FF;
@@ -95,13 +95,85 @@ pub fn level_color(level: Level) -> u32 {
     level.pick(GREEN, CYAN, 0xFF6B81)
 }
 
+/// The colours of a game's name: from the top of a letter to its foot, and
+/// its thick edge.
+pub const TITLE: [u32; 3] = [0xFFFFFF, 0xFFD267, 0x35204A];
+
+/// A panel of dark glass, for words and numbers to stand on: a soft shadow,
+/// lighter at the top, with a thin bright edge. `alpha` fades all of it.
+#[allow(clippy::too_many_arguments)]
+pub fn panel(g: &mut Shapes, x: f32, y: f32, w: f32, h: f32, r: f32, alpha: f32) {
+    let u = g.unit();
+    g.soft_rrect(x, y + 5.0 * u, w, h, r, 14.0 * u, rgb(0x000000, 0.42 * alpha));
+    g.fade_rrect(x, y, w, h, r, rgb(0x2C3547, 0.9 * alpha), rgb(0x10141D, 0.93 * alpha));
+    g.outline(x, y, w, h, r, 1.6 * u, rgb(0xC9DBFF, 0.13 * alpha));
+}
+
+/// A glossy raised button face of colour `fill`, lit from above. It stays
+/// inside the box it is given.
+#[allow(clippy::too_many_arguments)]
+pub fn candy(g: &mut Shapes, x: f32, y: f32, w: f32, h: f32, r: f32, fill: [f32; 4]) {
+    let u = g.unit();
+    let lip = (h * 0.075).min(9.0 * u);
+    let (face, r) = (h - lip, r.min(h / 2.0));
+    let white = |alpha: f32| [1.0, 1.0, 1.0, alpha * fill[3]];
+    g.soft_rrect(x, y + 6.0 * u, w, h, r, 14.0 * u, rgb(0x000000, 0.45 * fill[3]));
+    g.rrect(x, y + lip, w, face, r, shade(fill, 0.34));
+    g.fade_rrect(x, y, w, face, r, mix(fill, white(1.0), 0.16), shade(fill, 0.72));
+    // The light caught along the top, and a sheen over the upper half.
+    g.outline(x, y, w, face, r, 2.0 * u, white(0.18));
+    let inset = 5.0 * u;
+    // A dark button shows less of it, or it would look grey.
+    let sheen = 0.05 + 0.2 * fill[0].max(fill[1]).max(fill[2]);
+    g.fade_rrect(x + inset, y + inset * 0.7, w - 2.0 * inset, face * 0.46, (r - inset).max(2.0 * u), white(sheen), white(sheen * 0.25));
+}
+
+/// A bar that fills from the left, `k` of the way, like liquid in a tube.
+#[allow(clippy::too_many_arguments)]
+pub fn meter(g: &mut Shapes, x: f32, y: f32, w: f32, h: f32, k: f32, color: u32) {
+    let u = g.unit();
+    let r = h / 2.0;
+    g.fade_rrect(x, y, w, h, r, rgb(0x000000, 0.6), rgb(0x39455C, 0.6));
+    let full = (w * k.clamp(0.0, 1.0)).max(h);
+    g.soft_rrect(x, y, full, h, r, 9.0 * u, rgb(color, 0.35));
+    g.fade_rrect(x, y, full, h, r, mix(rgb(color, 1.0), [1.0; 4], 0.18), shade(rgb(color, 1.0), 0.55));
+    g.fade_rrect(x + r * 0.5, y + h * 0.13, full - r, h * 0.34, h * 0.17, rgb(0xFFFFFF, 0.65), rgb(0xFFFFFF, 0.1));
+}
+
+/// A number in the heavy face, with its left edge at `x`.
+pub fn figures(g: &mut Shapes, x: f32, y: f32, px: f32, text: &str, color: [f32; 4]) {
+    let middle = x + Shapes::title_width(px, text) / 2.0;
+    g.title(middle, y, px, text, mix(color, [1.0, 1.0, 1.0, color[3]], 0.5), shade(color, 0.82), rgb(0x0A0E17, color[3]));
+}
+
+/// Darkens the camera picture behind a menu, with a glow of warm light from
+/// above. The room still shows through, so players can see where they stand.
+pub fn veil(g: &mut Shapes, alpha: f32) {
+    let (w, h) = (g.w, g.h);
+    g.fade_rect(0.0, 0.0, w, h * 0.5, rgb(0x141B31, 0.78 * alpha), rgb(0x0B0F1D, 0.62 * alpha));
+    g.fade_rect(0.0, h * 0.5, w, h * 0.5, rgb(0x0B0F1D, 0.62 * alpha), rgb(0x05070D, 0.92 * alpha));
+    g.shine(w * 0.5, -0.12 * h, 0.72 * w, 0.75 * h, rgb(0xFFB35C, 0.13 * alpha));
+    g.shine(w * 0.08, h * 0.9, 0.42 * w, 0.5 * h, rgb(0x3C6BFF, 0.05 * alpha));
+    g.shine(w * 0.94, h * 0.85, 0.42 * w, 0.5 * h, rgb(0xB04CFF, 0.04 * alpha));
+}
+
+/// A game's name across its start screen, 250 design units from the top.
+pub fn game_name(g: &mut Shapes, name: &str) {
+    let (w, u) = (g.w, g.unit());
+    let px = (16.0f32).min(1300.0 / Shapes::title_width(1.0, name).max(1.0)) * u;
+    g.shine(w / 2.0, 306.0 * u, 620.0 * u, 150.0 * u, rgb(0xFFB35C, 0.12));
+    g.title(w / 2.0, 250.0 * u, px, name, rgb(TITLE[0], 1.0), rgb(TITLE[1], 1.0), rgb(TITLE[2], 1.0));
+}
+
 /// A line naming the level, centred at `y`, for a start screen.
 pub fn level_line(g: &mut Shapes, y: f32, level: Level) {
     let u = g.unit();
     let text = format!("DIFFICULTY: {}", level.name());
     let px = 2.2 * u;
     let width = Shapes::text_width(px, &text) + 36.0 * u;
-    g.rrect(g.w / 2.0 - width / 2.0, y - 10.0 * u, width, 20.0 * u + 7.0 * px, (10.0 * u + 3.5 * px).min(22.0 * u), rgb(level_color(level), 0.14));
+    let (x, tall) = (g.w / 2.0 - width / 2.0, 20.0 * u + 7.0 * px);
+    g.fade_rrect(x, y - 10.0 * u, width, tall, tall / 2.0, rgb(0x0A0E17, 0.75), rgb(level_color(level), 0.22));
+    g.outline(x, y - 10.0 * u, width, tall, tall / 2.0, 1.5 * u, rgb(level_color(level), 0.5));
     g.text_centered(g.w / 2.0, y, px, &text, rgb(level_color(level), 1.0));
 }
 
@@ -119,10 +191,12 @@ pub fn chip(g: &mut Shapes, right: bool, text: &str, dot: Option<u32>) {
     let width = Shapes::text_width(px, text) + pad * 2.0 + if dot.is_some() { 20.0 * u } else { 0.0 };
     let x = if right { w - 48.0 * u - width } else { 48.0 * u };
     let y = h - 36.0 * u - 34.0 * u;
-    g.rrect(x, y, width, 34.0 * u, 17.0 * u, rgb(PANEL, 0.82));
+    g.fade_rrect(x, y, width, 34.0 * u, 17.0 * u, rgb(0x252D3D, 0.82), rgb(PANEL, 0.86));
+    g.outline(x, y, width, 34.0 * u, 17.0 * u, 1.2 * u, rgb(0xC9DBFF, 0.12));
     let mut text_x = x + pad;
     if let Some(color) = dot {
-        g.circle(x + pad + 5.0 * u, y + 17.0 * u, 5.0 * u, rgb(color, 1.0));
+        g.shine(x + pad + 5.0 * u, y + 17.0 * u, 15.0 * u, 15.0 * u, rgb(color, 0.5));
+        g.ball(x + pad + 5.0 * u, y + 17.0 * u, 5.5 * u, 5.5 * u, 0.0, rgb(color, 1.0), 0.6);
         text_x += 20.0 * u;
     }
     g.text(text_x, y + 17.0 * u - 3.5 * px, px, text, rgb(MUTED, 1.0));
@@ -157,7 +231,7 @@ pub fn place_back_and_main(back: &mut Button, main: &mut Button, cx: f32, y: f32
 /// Draws the back button with an arrow before its label, such as "LIBRARY".
 pub fn draw_back(g: &mut Shapes, back: &Button, label: &str) {
     let u = g.unit();
-    g.rrect(back.x, back.y, back.w, back.h, 22.0 * u, rgb(0x232A35, 1.0));
+    candy(g, back.x, back.y, back.w, back.h, 22.0 * u, rgb(crate::QUIET, 1.0));
     let (x, y, size) = (back.x + 34.0 * u, back.y + back.h / 2.0, 13.0 * u);
     g.line(x + size * 0.5, y - size, x - size * 0.5, y, 4.0 * u, rgb(PAPER, 1.0));
     g.line(x - size * 0.5, y, x + size * 0.5, y + size, 4.0 * u, rgb(PAPER, 1.0));
@@ -205,11 +279,13 @@ pub struct Results<'a> {
 /// and the top five rounds. The caller draws its buttons on top.
 pub fn draw_results(g: &mut Shapes, r: &Results) {
     let (w, h, u) = (g.w, g.h, g.unit());
-    g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
+    veil(g, 1.0);
     let x0 = left_edge(w, h);
 
     g.text(x0, 90.0 * u, 2.5 * u, r.heading, rgb(0x9BEBFF, 1.0));
-    g.text(x0, 130.0 * u, 22.0 * u, &r.score.to_string(), rgb(PAPER, 1.0));
+    g.shine(x0 + 220.0 * u, 215.0 * u, 460.0 * u, 200.0 * u, rgb(0xFFB35C, 0.16));
+    let score = r.score.to_string();
+    g.title(x0 + Shapes::title_width(21.0 * u, &score) / 2.0, 134.0 * u, 21.0 * u, &score, rgb(TITLE[0], 1.0), rgb(TITLE[1], 1.0), rgb(TITLE[2], 1.0));
 
     let new_best = r.score > r.previous_best && r.score > 0;
     let (badge, fill, ink) = if new_best && r.previous_best > 0 {
@@ -220,20 +296,24 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
         (format!("BEST {}", r.previous_best), 0xFFFFFF, MUTED)
     };
     let badge_w = Shapes::text_width(3.0 * u, &badge) + 40.0 * u;
-    g.rrect(x0, 310.0 * u, badge_w, 48.0 * u, 24.0 * u, rgb(fill, 0.16));
+    g.fade_rrect(x0, 310.0 * u, badge_w, 48.0 * u, 24.0 * u, rgb(fill, 0.12), rgb(fill, 0.3));
+    g.outline(x0, 310.0 * u, badge_w, 48.0 * u, 24.0 * u, 1.6 * u, rgb(fill, 0.45));
     g.text(x0 + 20.0 * u, 310.0 * u + 24.0 * u - 10.5 * u, 3.0 * u, &badge, rgb(ink, 1.0));
 
     for (i, (label, value, color)) in r.stats.iter().enumerate() {
         let x = x0 + i as f32 * 236.0 * u;
-        g.rrect(x, 400.0 * u, 220.0 * u, 124.0 * u, 20.0 * u, rgb(CARD, 0.92));
-        g.text(x + 22.0 * u, 422.0 * u, 2.0 * u, label, rgb(MUTED, 1.0));
-        g.text(x + 22.0 * u, 456.0 * u, 6.0 * u, value, rgb(*color, 1.0));
+        panel(g, x, 400.0 * u, 220.0 * u, 124.0 * u, 20.0 * u, 1.0);
+        let fit = |most: f32, text: &str| most.min(182.0 / Shapes::text_width(1.0, text).max(1.0)) * u;
+        g.text(x + 22.0 * u, 422.0 * u, fit(2.0, label), label, rgb(MUTED, 1.0));
+        // A long value is drawn smaller, to stay in its box.
+        let px = fit(6.0, value);
+        g.text(x + 22.0 * u, 456.0 * u + 3.5 * (6.0 * u - px), px, value, rgb(*color, 1.0));
     }
 
     // Top five. This round's row is highlighted if it made the list.
     let panel_w = 440.0 * u;
     let px0 = (x0 + 760.0 * u).min(w - panel_w - 40.0 * u);
-    g.rrect(px0, 90.0 * u, panel_w, 434.0 * u, 24.0 * u, rgb(PANEL, 0.88));
+    panel(g, px0, 90.0 * u, panel_w, 434.0 * u, 24.0 * u, 1.0);
     g.text(px0 + 28.0 * u, 118.0 * u, 3.0 * u, "TOP 5 ROUNDS", rgb(PAPER, 1.0));
     g.text_right(px0 + panel_w - 28.0 * u, 121.5 * u, 2.0 * u, r.level.name(), rgb(level_color(r.level), 1.0));
     let this_row = r.top.iter().position(|&s| s == r.score);
@@ -241,7 +321,7 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
         let y = 170.0 * u + i as f32 * 66.0 * u;
         let mine = this_row == Some(i);
         if mine {
-            g.rrect(px0 + 16.0 * u, y, panel_w - 32.0 * u, 56.0 * u, 14.0 * u, rgb(CYAN, 1.0));
+            candy(g, px0 + 16.0 * u, y, panel_w - 32.0 * u, 56.0 * u, 14.0 * u, rgb(CYAN, 1.0));
         }
         let text_y = y + 28.0 * u - 10.5 * u;
         g.text(px0 + 34.0 * u, text_y, 3.0 * u, &format!("{}", i + 1), rgb(if mine { INK } else { DIM }, 1.0));
@@ -379,10 +459,9 @@ impl Shell {
     /// The start screen. The game draws its own picture above the title
     /// afterwards, around 150 design units from the top.
     pub fn draw_ready(&self, g: &mut Shapes, input: &Input, front: &Front) {
-        let (w, h, u) = (g.w, g.h, g.unit());
-        g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.45));
-        let title_px = (16.0f32).min(1300.0 / (front.title.len() as f32 * 6.0)) * u;
-        g.text_centered(w / 2.0, 250.0 * u, title_px, front.title, rgb(PAPER, 1.0));
+        let (w, u) = (g.w, g.unit());
+        veil(g, 0.85);
+        game_name(g, front.title);
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, front.tagline, rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, front.rules, rgb(MUTED, 1.0));
         if let Some(best) = self.scores.best().filter(|_| input.players != 2) {
@@ -412,8 +491,8 @@ impl Shell {
         let u = g.unit();
         let text = score.to_string();
         let width = Shapes::text_width(10.0 * u, &text).max(150.0 * u);
-        g.rrect(28.0 * u, 24.0 * u, width + 40.0 * u, 134.0 * u, 20.0 * u, rgb(PANEL, 0.72));
-        g.text(48.0 * u, 40.0 * u, 10.0 * u, &text, rgb(PAPER, 1.0));
+        panel(g, 28.0 * u, 24.0 * u, width + 40.0 * u, 134.0 * u, 20.0 * u, 0.86);
+        figures(g, 48.0 * u, 42.0 * u, 9.4 * u, &text, rgb(0xFFE9B8, 1.0));
         let best = self.scores.best().map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
         g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
     }
@@ -424,11 +503,9 @@ pub fn timer_bar(g: &mut Shapes, time_left: f32, total: f32) {
     let (w, u) = (g.w, g.unit());
     let (bar_w, bar_h) = (500.0 * u, 14.0 * u);
     let bar_x = w / 2.0 - bar_w / 2.0;
-    g.rrect(bar_x - 20.0 * u, 34.0 * u, bar_w + 40.0 * u, 78.0 * u, 20.0 * u, rgb(PANEL, 0.6));
-    g.rrect(bar_x, 52.0 * u, bar_w, bar_h, bar_h / 2.0, rgb(0xFFFFFF, 0.1));
+    panel(g, bar_x - 20.0 * u, 34.0 * u, bar_w + 40.0 * u, 78.0 * u, 20.0 * u, 0.8);
     let color = if time_left < 10.0 { 0xFF6B81 } else { CYAN };
-    let left = (time_left / total).clamp(0.0, 1.0);
-    g.rrect(bar_x, 52.0 * u, (bar_w * left).max(bar_h), bar_h, bar_h / 2.0, rgb(color, 1.0));
+    meter(g, bar_x, 52.0 * u, bar_w, bar_h, time_left / total, color);
     let seconds = time_left.ceil().max(0.0) as u32;
     g.text_centered(w / 2.0, 80.0 * u, 3.0 * u, &format!("{}:{:02}", seconds / 60, seconds % 60), rgb(PAPER, 1.0));
 }
@@ -436,7 +513,7 @@ pub fn timer_bar(g: &mut Shapes, time_left: f32, total: f32) {
 /// Lives as hearts, top right. Lost ones are greyed out.
 pub fn hearts(g: &mut Shapes, lives: u32, of: u32) {
     let (w, u) = (g.w, g.unit());
-    g.rrect(w - 70.0 * u - (of - 1) as f32 * 58.0 * u - 36.0 * u, 26.0 * u, of as f32 * 58.0 * u + 14.0 * u, 74.0 * u, 20.0 * u, rgb(PANEL, 0.6));
+    panel(g, w - 70.0 * u - (of - 1) as f32 * 58.0 * u - 36.0 * u, 26.0 * u, of as f32 * 58.0 * u + 14.0 * u, 74.0 * u, 20.0 * u, 0.8);
     for i in 0..of {
         let x = w - 70.0 * u - (of - 1 - i) as f32 * 58.0 * u;
         let color = if i < lives { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
@@ -516,7 +593,7 @@ impl Popups {
             let alpha = (0.9 - age).clamp(0.0, 0.3) / 0.3;
             let px = 4.0 * u;
             let width = Shapes::text_width(px, text) + 20.0 * u;
-            g.rrect(x - width / 2.0, y - 8.0 * u, width, 7.0 * px + 16.0 * u, 10.0 * u, rgb(PANEL, 0.7 * alpha));
+            panel(g, x - width / 2.0, y - 8.0 * u, width, 7.0 * px + 16.0 * u, 12.0 * u, 0.75 * alpha);
             g.text_centered(*x, *y, px, text, rgb(*color, alpha));
         }
     }
@@ -525,7 +602,14 @@ impl Popups {
 /// A red flash over the whole screen, for losing a life. `amount` fades from 1.
 pub fn hurt_flash(g: &mut Shapes, amount: f32) {
     if amount > 0.0 {
-        g.rect(0.0, 0.0, g.w, g.h, rgb(0xFF3B3B, 0.14 * amount));
+        // Reddest at the edges, so that the middle can still be played.
+        let (w, h, deep) = (g.w, g.h, 0.24 * g.h);
+        let (red, clear) = (rgb(0xFF2B2B, 0.5 * amount), rgb(0xFF2B2B, 0.0));
+        g.rect(0.0, 0.0, w, h, rgb(0xFF3B3B, 0.08 * amount));
+        g.quad([(0.0, 0.0), (w, 0.0), (0.0, deep), (w, deep)], [red, red, clear, clear]);
+        g.quad([(0.0, h - deep), (w, h - deep), (0.0, h), (w, h)], [clear, clear, red, red]);
+        g.quad([(0.0, 0.0), (deep, 0.0), (0.0, h), (deep, h)], [red, clear, red, clear]);
+        g.quad([(w - deep, 0.0), (w, 0.0), (w - deep, h), (w, h)], [clear, red, clear, red]);
     }
 }
 
@@ -534,7 +618,7 @@ pub fn divider(g: &mut Shapes) {
     let (w, h, u) = (g.w, g.h, g.unit());
     let mut y = 180.0 * u;
     while y < h - 90.0 * u {
-        g.rect(w / 2.0 - 2.0 * u, y, 4.0 * u, 22.0 * u, rgb(PAPER, 0.35));
+        g.rrect(w / 2.0 - 2.5 * u, y, 5.0 * u, 24.0 * u, 2.5 * u, rgb(PAPER, 0.4));
         y += 40.0 * u;
     }
 }
@@ -550,10 +634,10 @@ pub fn versus_scores(g: &mut Shapes, scores: [u32; 2], lives: Option<([u32; 2], 
         let (size, tall) = if lives.is_some() { (8.0, 146.0) } else { (10.0, 134.0) };
         let width = Shapes::text_width(size * u, &text).max(210.0 * u) + 40.0 * u;
         let x = if player == 0 { 28.0 * u } else { w - 28.0 * u - width };
-        g.rrect(x, 24.0 * u, width, tall * u, 20.0 * u, rgb(PANEL, 0.72));
-        g.rect(x, 44.0 * u, 8.0 * u, (tall - 40.0) * u, rgb(PLAYER_COLORS[player], 1.0));
+        panel(g, x, 24.0 * u, width, tall * u, 20.0 * u, 0.86);
+        g.rrect(x + 6.0 * u, 44.0 * u, 7.0 * u, (tall - 40.0) * u, 3.5 * u, rgb(PLAYER_COLORS[player], 1.0));
         g.text(x + 24.0 * u, 36.0 * u, 2.5 * u, &format!("PLAYER {}", player + 1), rgb(PLAYER_COLORS[player], 1.0));
-        g.text(x + 24.0 * u, 64.0 * u, size * u, &text, rgb(PAPER, 1.0));
+        figures(g, x + 24.0 * u, 64.0 * u, size * 0.96 * u, &text, rgb(0xFFE9B8, 1.0));
         if let Some((left, of)) = lives {
             for i in 0..of {
                 let color = if i < left[player] { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
@@ -567,26 +651,36 @@ pub fn versus_scores(g: &mut Shapes, scores: [u32; 2], lives: Option<([u32; 2], 
 /// few rows comparing the players. The caller draws its buttons on top.
 pub fn draw_versus(g: &mut Shapes, heading: &str, scores: [u32; 2], rows: &[(&str, [String; 2])]) {
     let (w, h, u) = (g.w, g.h, g.unit());
-    g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
+    veil(g, 1.0);
     g.text_centered(w / 2.0, 56.0 * u, 3.0 * u, heading, rgb(0x8BE9FF, 1.0));
     let (line, color) = match scores[0].cmp(&scores[1]) {
         std::cmp::Ordering::Greater => ("PLAYER 1 WINS", PLAYER_COLORS[0]),
         std::cmp::Ordering::Less => ("PLAYER 2 WINS", PLAYER_COLORS[1]),
         std::cmp::Ordering::Equal => ("A DRAW", PAPER),
     };
-    g.text_centered(w / 2.0, 110.0 * u, 12.0 * u, line, rgb(color, 1.0));
+    winner(g, w / 2.0, 110.0 * u, 12.0 * u, line, color);
     for player in 0..2 {
         let x = w / 2.0 + (player as f32 - 0.5) * 620.0 * u;
-        g.rrect(x - 270.0 * u, 232.0 * u, 540.0 * u, 200.0 * u + rows.len() as f32 * 50.0 * u, 26.0 * u, rgb(CARD, 1.0));
+        panel(g, x - 270.0 * u, 232.0 * u, 540.0 * u, 200.0 * u + rows.len() as f32 * 50.0 * u, 26.0 * u, 1.0);
         g.text_centered(x, 252.0 * u, 3.0 * u, &format!("PLAYER {}", player + 1), rgb(PLAYER_COLORS[player], 1.0));
-        g.text_centered(x, 296.0 * u, 14.0 * u, &scores[player].to_string(), rgb(PAPER, 1.0));
+        let score = scores[player].to_string();
+        figures(g, x - Shapes::title_width(13.5 * u, &score) / 2.0, 298.0 * u, 13.5 * u, &score, rgb(0xFFE9B8, 1.0));
         for (i, (label, values)) in rows.iter().enumerate() {
             let y = (424.0 + 50.0 * i as f32) * u;
-            g.text(x - 230.0 * u, y + 4.0 * u, 2.5 * u, label, rgb(MUTED, 1.0));
+            let value = Shapes::text_width(3.5 * u, &values[player]);
+            let px = (2.5 * u).min((444.0 * u - value) / Shapes::text_width(1.0, label).max(1.0));
+            g.text(x - 230.0 * u, y + 4.0 * u + 3.5 * (2.5 * u - px), px, label, rgb(MUTED, 1.0));
             g.text_right(x + 230.0 * u, y, 3.5 * u, &values[player], rgb(PAPER, 1.0));
         }
     }
     g.text(left_edge(w, h), 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+}
+
+/// Who won, in the winner's colour with a glow behind it.
+fn winner(g: &mut Shapes, cx: f32, y: f32, px: f32, line: &str, color: u32) {
+    let wide = Shapes::title_width(px, line);
+    g.shine(cx, y + 3.5 * px, wide * 0.75, 15.0 * px, rgb(color, 0.2));
+    g.title(cx, y, px, line, mix(rgb(color, 1.0), [1.0; 4], 0.75), rgb(color, 1.0), rgb(0x0A0E1C, 1.0));
 }
 
 /// One player's line on the results of a round with several players.
@@ -607,7 +701,7 @@ pub struct Standing {
 /// everyone's score, best first. The caller draws its buttons on top.
 pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
     let (w, h, u) = (g.w, g.h, g.unit());
-    g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
+    veil(g, 1.0);
     let x0 = left_edge(w, h);
     g.text(x0, 60.0 * u, 2.5 * u, heading, rgb(0x9BEBFF, 1.0));
     let mut order: Vec<&Standing> = standings.iter().collect();
@@ -617,16 +711,16 @@ pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
         [first, second, ..] if first.score == second.score => ("A DRAW AT THE TOP".to_string(), PAPER),
         [first, ..] => (format!("{} WINS", first.label), first.color),
     };
-    let size = (12.0 * u).min((w - 2.0 * x0) / Shapes::text_width(1.0, &line).max(1.0));
-    g.text(x0, 96.0 * u, size, &line, rgb(color, 1.0));
+    let size = (12.0 * u).min((w - 2.0 * x0) / Shapes::title_width(1.0, &line).max(1.0));
+    winner(g, x0 + Shapes::title_width(size, &line) / 2.0, 96.0 * u, size, &line, color);
     let row_w = (w - 2.0 * x0).min(1100.0 * u);
     // Up to four rows fit above the buttons; past that each row is thinner.
     let row_h = (92.0 * u).min(380.0 * u / order.len().max(1) as f32);
     for (rank, standing) in order.iter().enumerate() {
         let y = 216.0 * u + rank as f32 * row_h;
         let inner = row_h - 12.0 * u;
-        g.rrect(x0, y, row_w, inner, 18.0 * u, rgb(CARD, 0.95));
-        g.rect(x0, y + 12.0 * u, 8.0 * u, inner - 24.0 * u, rgb(standing.color, 1.0));
+        panel(g, x0, y, row_w, inner, 18.0 * u, 1.0);
+        g.rrect(x0 + 7.0 * u, y + 12.0 * u, 7.0 * u, inner - 24.0 * u, 3.5 * u, rgb(standing.color, 1.0));
         let middle = y + inner / 2.0;
         g.text(x0 + 30.0 * u, middle - 14.0 * u, 4.0 * u, &format!("{}", rank + 1), rgb(DIM, 1.0));
         let mut text_x = x0 + 90.0 * u;
@@ -637,7 +731,8 @@ pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
         }
         g.text(text_x, middle - 24.0 * u, 3.0 * u, &standing.label, rgb(standing.color, 1.0));
         g.text(text_x, middle + 8.0 * u, 2.0 * u, &standing.detail, rgb(MUTED, 1.0));
-        g.text_right(x0 + row_w - 30.0 * u, middle - 24.0 * u, 7.0 * u, &standing.score.to_string(), rgb(PAPER, 1.0));
+        let score = standing.score.to_string();
+        figures(g, x0 + row_w - 30.0 * u - Shapes::title_width(6.8 * u, &score), middle - 24.0 * u, 6.8 * u, &score, rgb(0xFFE9B8, 1.0));
     }
     g.text(x0, 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }

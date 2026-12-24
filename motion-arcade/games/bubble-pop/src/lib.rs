@@ -569,8 +569,8 @@ impl BubblePop {
     }
 
     fn draw_ready(&self, g: &mut Shapes, input: &Input) {
-        let (w, h, u) = (self.w, self.h, g.unit());
-        g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.5));
+        let (w, u) = (self.w, g.unit());
+        ui::veil(g, 0.85);
 
         for (i, (dx, dy, r, tint)) in [
             (-330.0, 150.0, 46.0, Tint::Pink),
@@ -585,7 +585,7 @@ impl BubblePop {
             let bob = (input.now as f32 * 1.3 + i as f32 * 1.7).sin() * 8.0;
             draw_bubble(g, w / 2.0 + dx * u, (dy + bob) * u, r * u, tint, 0.0);
         }
-        g.text_centered(w / 2.0, 250.0 * u, 16.0 * u, "BUBBLE POP", rgb(PAPER, 1.0));
+        ui::game_name(g, "BUBBLE POP");
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "POP BUBBLES WITH ANY PART OF YOUR HAND.", rgb(PAPER, 1.0));
         g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, "60 SECONDS   QUICK POPS BUILD A CHAIN   SMALL BUBBLES SCORE MORE", rgb(MUTED, 1.0));
 

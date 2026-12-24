@@ -1,8 +1,10 @@
-//! wgpu renderer: a mirrored camera layer, flat shapes and a built-in bitmap font.
+//! wgpu renderer: a mirrored camera layer, with a game's shapes over it.
 //!
-//! Everything a game draws is a rectangle or an ellipse, optionally rotated and
-//! optionally cut by up to two straight lines. That is enough for flat fruit,
-//! sliced halves, ribbons and the HUD, with no textures to load.
+//! Everything a game draws is a rectangle; `shapes.wgsl` decides what each one
+//! looks like, from a flat box to a lit ball or a letter. Three textures are
+//! made when the app starts or a game first needs them, and none is loaded
+//! from a file: the letters (`lettering`), a pattern of roughness (`noise`)
+//! and each game's sheets of pictures (`art`).
 
 use std::sync::Arc;
 
@@ -10,69 +12,12 @@ use winit::window::Window;
 
 use arcade_sdk::{Shapes, Vertex};
 
+use crate::art::Sheets;
 use crate::capture::CamFrame;
+use crate::{lettering, noise};
 
 const MAX_VERTS: usize = 160_000;
 const CAM_VERTS: u32 = 6;
-
-const SHADER: &str = r#"
-struct VIn {
-    @location(0) pos: vec2f,
-    @location(1) uv: vec2f,
-    @location(2) color: vec4f,
-    @location(3) clip_a: vec3f,
-    @location(4) clip_b: vec3f,
-}
-struct VOut {
-    @builtin(position) clip: vec4f,
-    @location(0) uv: vec2f,
-    @location(1) color: vec4f,
-    @location(2) @interpolate(flat) clip_a: vec3f,
-    @location(3) @interpolate(flat) clip_b: vec3f,
-}
-
-@vertex
-fn vs(v: VIn) -> VOut {
-    var o: VOut;
-    o.clip = vec4f(v.pos, 0.0, 1.0);
-    o.uv = v.uv;
-    o.color = v.color;
-    o.clip_a = v.clip_a;
-    o.clip_b = v.clip_b;
-    return o;
-}
-
-// Rectangles pass uv = 0. Ellipses pass uv in -1..1 and are cut to a disc.
-@fragment
-fn fs_shape(i: VOut) -> @location(0) vec4f {
-    let d = length(i.uv);
-    let aa = max(fwidth(d), 0.0001);
-    var a = 1.0 - smoothstep(1.0 - aa, 1.0, d);
-    let p = i.clip.xy;
-    a *= clamp(dot(i.clip_a.xy, p) + i.clip_a.z + 0.5, 0.0, 1.0);
-    a *= clamp(dot(i.clip_b.xy, p) + i.clip_b.z + 0.5, 0.0, 1.0);
-    return vec4f(i.color.rgb, i.color.a * a);
-}
-
-@group(0) @binding(0) var cam_tex: texture_2d<f32>;
-@group(0) @binding(1) var cam_smp: sampler;
-
-@fragment
-fn fs_cam(i: VOut) -> @location(0) vec4f {
-    let c = textureSample(cam_tex, cam_smp, i.uv);
-    return vec4f(c.rgb * i.color.rgb, 1.0);
-}
-
-// A round piece of the camera picture: clip_a is its centre and radius on
-// screen, in pixels.
-@fragment
-fn fs_patch(i: VOut) -> @location(0) vec4f {
-    let c = textureSample(cam_tex, cam_smp, i.uv);
-    let d = distance(i.clip.xy, i.clip_a.xy);
-    let a = 1.0 - smoothstep(i.clip_a.z - 1.5, i.clip_a.z, d);
-    return vec4f(c.rgb * i.color.rgb, a);
-}
-"#;
 
 /// Where the mirrored camera image sits on screen, in pixels. The image fills
 /// the screen and is cropped where the aspect ratios differ.
@@ -111,6 +56,9 @@ pub struct Renderer {
     patch_pipeline: wgpu::RenderPipeline,
     cam_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    /// The letters and the noise, which every shape can use.
+    patterns: wgpu::BindGroup,
+    sheets: Sheets,
     vertex_buffer: wgpu::Buffer,
     cam: Option<(wgpu::Texture, wgpu::BindGroup)>,
 }
@@ -171,54 +119,80 @@ impl Renderer {
     }
 
     fn build(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, width: u32, height: u32) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("arcade"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
+        let module = |label, source: &'static str| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(source.into()) })
+        };
+        let shape_shader = module("shapes", include_str!("shapes.wgsl"));
+        let cam_shader = module("camera", include_str!("camera.wgsl"));
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![
-                0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x3, 4 => Float32x3
+                0 => Float32x2, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4, 4 => Float32x3, 5 => Float32x3,
+                6 => Float32, 7 => Float32x4, 8 => Float32x4
             ],
         };
-        let cam_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("camera"),
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let sampler_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
+        let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries });
+        let cam_layout = layout("camera", &[texture_entry(0), sampler_entry(1)]);
+        let pattern_layout = layout("patterns", &[texture_entry(0), texture_entry(1), sampler_entry(2), sampler_entry(3)]);
+
+        let linear = wgpu::SamplerDescriptor {
+            label: Some("smooth"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        };
+        let sampler = device.create_sampler(&linear);
+        // For ground that runs away from you, which is squashed one way only.
+        let repeating = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("repeating"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            anisotropy_clamp: 8,
+            ..linear
+        });
+        let letters = Self::texture(&device, &queue, "letters", wgpu::TextureFormat::R8Unorm, (lettering::WIDTH, lettering::HEIGHT), vec![lettering::texture()]);
+        let roughness = Self::texture(&device, &queue, "noise", wgpu::TextureFormat::Rgba8Unorm, (noise::SIZE, noise::SIZE), noise::levels());
+        let patterns = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("patterns"),
+            layout: &pattern_layout,
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&letters.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&roughness.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&repeating) },
             ],
         });
-        let cam_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("camera"),
-            bind_group_layouts: &[Some(&cam_layout)],
-            immediate_size: 0,
-        });
-        let shape_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shapes"),
-            bind_group_layouts: &[],
-            immediate_size: 0,
-        });
-        let pipeline = |label, layout, fragment, blend| {
+        let sheets = Sheets::new(&device, &sampler);
+
+        let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
+        };
+        let cam_pipeline_layout = pipeline_layout("camera", &[Some(&cam_layout)]);
+        let shape_pipeline_layout = pipeline_layout("shapes", &[Some(&pattern_layout), Some(sheets.layout())]);
+        let pipeline = |label, layout, module, fragment, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
-                    module: &shader,
+                    module,
                     entry_point: Some("vs"),
                     compilation_options: Default::default(),
                     buffers: &[Some(vertex_layout.clone())],
@@ -227,7 +201,7 @@ impl Renderer {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
-                    module: &shader,
+                    module,
                     entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
@@ -240,17 +214,12 @@ impl Renderer {
                 cache: None,
             })
         };
-        let cam_pipeline = pipeline("camera", &cam_pipeline_layout, "fs_cam", wgpu::BlendState::REPLACE);
-        let patch_pipeline = pipeline("camera pieces", &cam_pipeline_layout, "fs_patch", wgpu::BlendState::ALPHA_BLENDING);
-        let shape_pipeline =
-            pipeline("shapes", &shape_pipeline_layout, "fs_shape", wgpu::BlendState::ALPHA_BLENDING);
+        // The shaders multiply colours by how solid they are themselves.
+        let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+        let cam_pipeline = pipeline("camera", &cam_pipeline_layout, &cam_shader, "fs_whole", wgpu::BlendState::REPLACE);
+        let patch_pipeline = pipeline("camera pieces", &cam_pipeline_layout, &cam_shader, "fs_piece", over);
+        let shape_pipeline = pipeline("shapes", &shape_pipeline_layout, &shape_shader, "fs", over);
 
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("camera"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vertices"),
             size: (MAX_VERTS * size_of::<Vertex>()) as u64,
@@ -270,9 +239,49 @@ impl Renderer {
             patch_pipeline,
             cam_layout,
             sampler,
+            patterns,
+            sheets,
             vertex_buffer,
             cam: None,
         }
+    }
+
+    /// A texture to draw from, with its smaller sizes if `levels` has them.
+    fn texture(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, format: wgpu::TextureFormat, (width, height): (usize, usize), levels: Vec<Vec<u8>>) -> wgpu::Texture {
+        let size = |level: usize| wgpu::Extent3d { width: (width >> level) as u32, height: (height >> level) as u32, depth_or_array_layers: 1 };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: size(0),
+            mip_level_count: levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        for (level, pixels) in levels.iter().enumerate() {
+            let size = size(level);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                pixels,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(pixels.len() as u32 / size.height), rows_per_image: Some(size.height) },
+                size,
+            );
+        }
+        texture
+    }
+
+    /// Follows this many rays each way for a texel of the sheets of pictures
+    /// made from now on: more is smoother and slower.
+    pub fn set_sheet_samples(&mut self, samples: u32) {
+        self.sheets.set_samples(samples);
+    }
+
+    /// Why a game's sheet of pictures could not be made, if one could not. Its
+    /// pictures are left out, and the app carries on.
+    pub fn wrong_sheet(&self) -> Option<&str> {
+        self.sheets.wrong()
     }
 
     pub fn size(&self) -> (f32, f32) {
@@ -342,7 +351,7 @@ impl Renderer {
         );
     }
 
-    fn encode(&self, view: &wgpu::TextureView, camera: Option<(CamRect, Option<f32>)>, shapes: &Shapes) -> wgpu::CommandEncoder {
+    fn encode(&mut self, view: &wgpu::TextureView, camera: Option<(CamRect, Option<f32>)>, shapes: &Shapes) -> wgpu::CommandEncoder {
         let (w, h) = self.size();
         // With no camera picture there is no layer, and no pieces of it.
         let camera = camera.filter(|_| self.cam.is_some());
@@ -355,6 +364,8 @@ impl Renderer {
         all.append(shapes, MAX_VERTS);
         all.place_patches(rect.x, rect.y, rect.w, rect.h);
         self.queue.write_buffer(&self.vertex_buffer, 0, all.bytes());
+        let (sheets, turns) = all.sheets();
+        self.sheets.ready(&self.device, &self.queue, sheets);
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
@@ -381,14 +392,32 @@ impl Renderer {
                 pass.draw(0..CAM_VERTS, 0..1);
             }
             // The shapes in order, stopping at each piece of camera picture
-            // to draw it from the camera's texture. With no camera picture
-            // the pieces are left out, and whatever was drawn under them shows.
+            // to draw it from the camera's texture, and wherever the sheet of
+            // pictures in use changes. With no camera picture the pieces are
+            // left out, and whatever was drawn under them shows.
+            let shapes = |pass: &mut wgpu::RenderPass, from: u32, to: u32| {
+                pass.set_pipeline(&self.shape_pipeline);
+                pass.set_bind_group(0, &self.patterns, &[]);
+                let next = turns.partition_point(|turn| turn.0 as u32 <= from);
+                let mut sheet = next.checked_sub(1).map(|turn| turns[turn].1);
+                let mut at = from;
+                for &(start, following) in turns[next..].iter().chain([&(to as usize, 0)]) {
+                    let end = (start as u32).min(to);
+                    if end > at {
+                        pass.set_bind_group(1, sheet.map_or(self.sheets.blank(), |sheet| self.sheets.get(sheets[sheet])), &[]);
+                        pass.draw(at..end, 0..1);
+                    }
+                    (at, sheet) = (end, Some(following));
+                    if at >= to {
+                        break;
+                    }
+                }
+            };
             let mut at = CAM_VERTS;
             for &patch in all.patches() {
                 let patch = patch as u32;
                 if patch > at {
-                    pass.set_pipeline(&self.shape_pipeline);
-                    pass.draw(at..patch, 0..1);
+                    shapes(&mut pass, at, patch);
                 }
                 if camera.is_some() {
                     pass.set_pipeline(&self.patch_pipeline);
@@ -398,8 +427,7 @@ impl Renderer {
                 at = patch + 6;
             }
             if (all.len() as u32) > at {
-                pass.set_pipeline(&self.shape_pipeline);
-                pass.draw(at..all.len() as u32, 0..1);
+                shapes(&mut pass, at, all.len() as u32);
             }
         }
         encoder
@@ -418,9 +446,14 @@ impl Renderer {
     /// Draws the shapes to the offscreen texture and returns its pixels as
     /// RGBA rows, top row first.
     pub fn draw_offscreen(&mut self, shapes: &Shapes) -> Result<Vec<u8>, String> {
-        let texture = self.offscreen.as_ref().ok_or("This renderer draws to a window.")?;
+        self.draw_offscreen_over(None, shapes)
+    }
+
+    /// The same, over a camera picture given to `upload_camera`, as `draw` does.
+    pub fn draw_offscreen_over(&mut self, camera: Option<(CamRect, Option<f32>)>, shapes: &Shapes) -> Result<Vec<u8>, String> {
+        let texture = self.offscreen.clone().ok_or("This renderer draws to a window.")?;
         let view = texture.create_view(&Default::default());
-        let mut encoder = self.encode(&view, None, shapes);
+        let mut encoder = self.encode(&view, camera, shapes);
 
         // Rows in the copy must be padded to a multiple of 256 bytes.
         let row = self.width as usize * 4;

@@ -777,7 +777,7 @@ impl BladeRush {
 
     fn draw_ready(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (self.w, self.h, g.unit());
-        g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.45));
+        ui::veil(g, 0.85);
 
         let row = [Kind::Apple, Kind::Orange, Kind::Watermelon, Kind::Lemon, Kind::Pear];
         for (i, kind) in row.iter().enumerate() {
@@ -785,7 +785,7 @@ impl BladeRush {
             let tilt = (i as f32 - 2.0) * 0.18;
             art::draw(g, *kind, x, 150.0 * u, kind.radius() * h * 0.95, tilt, false);
         }
-        g.text_centered(w / 2.0, 250.0 * u, 16.0 * u, "BLADE RUSH", rgb(PAPER, 1.0));
+        ui::game_name(g, "BLADE RUSH");
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "SWEEP A HAND THROUGH THE FRUIT.", rgb(PAPER, 1.0));
         let rules = if input.players == 2 {
             "60 SECONDS   2 PLAYERS: LEFT HALF AGAINST RIGHT HALF   3 FRUIT IN ONE SWIPE IS A COMBO"

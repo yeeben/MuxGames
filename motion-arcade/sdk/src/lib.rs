@@ -8,8 +8,10 @@
 //! and `fruit` their fruit drawings.
 
 pub mod abi;
+pub mod art;
 pub mod fruit;
 pub mod jump;
+pub mod lettering;
 pub mod manifest;
 pub mod party;
 pub mod steps;
@@ -17,7 +19,7 @@ pub mod strokes;
 mod shapes;
 pub mod ui;
 
-pub use shapes::{Shapes, Vertex, rgb};
+pub use shapes::{Grain, Shapes, Vertex, mix, rgb, shade};
 
 /// One hand's pointer, in screen pixels: its index fingertip or palm (the game
 /// chooses with `Game::pointer`), smoothed and predicted.
@@ -453,6 +455,9 @@ impl Rng {
     }
 }
 
+/// The colour of a button that is not the screen's main one.
+pub const QUIET: u32 = 0x3A465C;
+
 /// A large button on a menu. Sizes are in pixels.
 ///
 /// It is pressed with the mouse: a click on it presses it at once. The
@@ -498,29 +503,32 @@ impl Button {
     /// its corner radius.
     pub fn draw_glow(&self, g: &mut Shapes, radius: f32) {
         if self.hot {
-            g.rrect(self.x, self.y, self.w, self.h, radius, rgb(0xFFFFFF, 0.14));
+            let u = g.unit();
+            g.soft_rrect(self.x, self.y, self.w, self.h, radius, 16.0 * u, rgb(0xFFFFFF, 0.16));
+            g.outline(self.x, self.y, self.w, self.h, radius, 3.0 * u, rgb(0xFFFFFF, 0.55));
         }
     }
 
     pub fn draw(&self, g: &mut Shapes, label: &str, fill: u32, ink: u32) {
         let u = g.unit();
-        g.rrect(self.x, self.y, self.w, self.h, 22.0 * u, rgb(fill, 1.0));
-        let px = 5.0 * u;
+        ui::candy(g, self.x, self.y, self.w, self.h, 22.0 * u, rgb(fill, 1.0));
+        let px = (5.0 * u).min((self.w - 24.0 * u) / Shapes::text_width(1.0, label).max(1.0));
         g.text_centered(self.x + self.w / 2.0, self.y + self.h / 2.0 - 3.5 * px, px, label, rgb(ink, 1.0));
         self.draw_glow(g, 22.0 * u);
     }
 
     /// A less prominent button: dark with light text.
     pub fn draw_quiet(&self, g: &mut Shapes, label: &str) {
-        self.draw(g, label, 0x232A35, 0xF5F7FA);
+        self.draw(g, label, QUIET, 0xF5F7FA);
     }
 }
 
 /// A hand's pointer during a round: a ring with a dot.
 pub fn draw_pointer(g: &mut Shapes, cursor: &Cursor) {
     let u = g.unit();
+    g.shine(cursor.x, cursor.y, 40.0 * u, 40.0 * u, rgb(0x3DD9FF, 0.45));
     g.arc(cursor.x, cursor.y, 20.0 * u, 4.0 * u, 1.0, rgb(0x3DD9FF, 1.0));
-    g.circle(cursor.x, cursor.y, 7.0 * u, rgb(0xFFFFFF, 1.0));
+    g.ball(cursor.x, cursor.y, 7.5 * u, 7.5 * u, 0.0, rgb(0xFFFFFF, 1.0), 0.9);
 }
 
 /// Distance from point `p` to the stretch from `a` to `b`. Games use it to

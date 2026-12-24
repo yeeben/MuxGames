@@ -6,8 +6,8 @@
 //! person has gone is taken up again by whoever appears nearest to where
 //! they were. A seat keeps the player's number, colour and score.
 
-use crate::ui::{self, DIM, PANEL, PAPER};
-use crate::{Body, Joint, Shapes, rgb};
+use crate::ui::{self, DIM, PAPER};
+use crate::{Body, Joint, Shapes, mix, rgb, shade};
 
 /// The most players in a round.
 pub const MOST: usize = 4;
@@ -142,21 +142,20 @@ pub fn head_of(body: &Body) -> Option<Spot> {
 }
 
 /// A player's picture in a ring of their colour: their face, cut from the
-/// camera picture at `from`, or a drawn face when they are out of view or
+/// camera picture at `from`, or a plain bust when they are out of view or
 /// there is no camera picture.
 pub fn portrait(g: &mut Shapes, cx: f32, cy: f32, r: f32, color: u32, from: Option<Spot>) {
-    g.circle(cx, cy, r * 1.12, rgb(color, 1.0));
-    g.circle(cx, cy, r, rgb(0x232A35, 1.0));
-    // A plain face: two eyes and a smile.
-    for side in [-1.0, 1.0] {
-        g.circle(cx + side * r * 0.34, cy - r * 0.18, r * 0.12, rgb(color, 1.0));
-    }
-    for i in 0..6 {
-        let (a, b) = (i as f32 / 6.0, (i + 1) as f32 / 6.0);
-        let at = |k: f32| (cx + (k - 0.5) * r * 0.9, cy + r * 0.26 + (1.0 - (2.0 * k - 1.0).powi(2)) * r * 0.22);
-        let (p, q) = (at(a), at(b));
-        g.line(p.0, p.1, q.0, q.1, r * 0.1, rgb(color, 1.0));
-    }
+    let ink = rgb(color, 1.0);
+    g.glow(cx, cy + r * 0.14, r * 1.42, r * 1.42, rgb(0x000000, 0.55));
+    // The ring: a round frame, brighter at the top.
+    g.fade_ellipse(cx, cy, r * 1.13, r * 1.13, 0.0, shade(ink, 0.5), shade(ink, 0.75));
+    g.fade_ellipse(cx - r * 0.02, cy - r * 0.04, r * 1.08, r * 1.08, 0.0, ink, mix(ink, [1.0; 4], 0.3));
+    g.fade_ellipse(cx, cy, r, r, 0.0, shade(ink, 0.32), shade(ink, 0.07));
+    // Someone's head and shoulders, for when there is no picture of them.
+    let clay = mix(ink, [1.0; 4], 0.35);
+    g.ball(cx, cy + r * 0.56, r * 0.62, r * 0.36, 0.0, shade(clay, 0.8), 0.3);
+    g.glow(cx, cy + r * 0.24, r * 0.34, r * 0.16, rgb(0x000000, 0.5));
+    g.ball(cx, cy - r * 0.16, r * 0.36, r * 0.42, 0.0, clay, 0.35);
     if let Some(from) = from {
         g.camera_disc(from, cx, cy, r);
     }
@@ -176,10 +175,11 @@ pub fn score_row(g: &mut Shapes, row: usize, of: usize, tag: &str, color: u32, s
     let width = if lives.is_some() { 392.0 } else { 270.0 };
     // Everything below is placed from the row's left edge.
     let x = if row < on_left { 0.0 } else { g.w - (56.0 + width) * u };
-    g.rrect(x + 28.0 * u, y, width * u, 68.0 * u, 18.0 * u, rgb(PANEL, 0.8));
+    ui::panel(g, x + 28.0 * u, y, width * u, 68.0 * u, 18.0 * u, 0.88);
     portrait(g, x + 66.0 * u, y + 34.0 * u, 25.0 * u, if alpha < 1.0 { DIM } else { color }, face);
     g.text(x + 104.0 * u, y + 25.0 * u, 2.4 * u, tag, rgb(color, alpha));
-    g.text_right(x + 280.0 * u, y + 16.0 * u, 5.0 * u, &score.to_string(), rgb(PAPER, alpha));
+    let score = score.to_string();
+    ui::figures(g, x + 280.0 * u - Shapes::title_width(4.9 * u, &score), y + 16.0 * u, 4.9 * u, &score, mix(rgb(PAPER, alpha), rgb(0xFFE9B8, alpha), alpha));
     if let Some((left, of)) = lives {
         // Three hearts at full size; more are drawn smaller, to fit.
         let (step, size) = if of <= 3 { (34.0, 13.0) } else { (23.0, 10.0) };
@@ -195,11 +195,12 @@ pub fn score_row(g: &mut Shapes, row: usize, of: usize, tag: &str, color: u32, s
 pub fn head_tag(g: &mut Shapes, head: Spot, text: &str, color: u32, alpha: f32) {
     let u = g.unit();
     let (x, y, r) = head;
-    g.arc(x, y, r, 5.0 * u, 1.0, rgb(color, 0.85 * alpha));
+    g.arc(x, y + 1.5 * u, r, 9.0 * u, 1.0, rgb(0x000000, 0.35 * alpha));
+    g.arc(x, y, r, 5.0 * u, 1.0, rgb(color, 0.95 * alpha));
     let px = 2.8 * u;
     let width = Shapes::text_width(px, text) + 18.0 * u;
     let top = y - r - 40.0 * u;
-    g.rrect(x - width / 2.0, top - 7.0 * u, width, 7.0 * px + 14.0 * u, 9.0 * u, rgb(PANEL, 0.7 * alpha));
+    ui::panel(g, x - width / 2.0, top - 7.0 * u, width, 7.0 * px + 14.0 * u, 12.0 * u, 0.75 * alpha);
     g.text_centered(x, top, px, text, rgb(color, alpha));
 }
 

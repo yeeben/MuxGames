@@ -8,13 +8,16 @@
 //! screens, renderer and sound without a window or a camera.
 
 pub mod app;
+pub mod art;
 pub mod audio;
 pub mod bodies;
 pub mod capture;
 pub mod clock;
 pub mod faces;
+pub mod lettering;
 pub mod library;
 pub mod motion;
+pub mod noise;
 pub mod packages;
 pub mod pause;
 pub mod players;

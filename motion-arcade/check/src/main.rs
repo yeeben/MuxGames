@@ -307,6 +307,9 @@ impl Recorder<'_> {
         if flat(&pixels) {
             return Err(format!("{name}: the picture is one flat colour."));
         }
+        if let Some(wrong) = self.renderer.wrong_sheet() {
+            return Err(format!("{name}: {wrong}"));
+        }
         save_bmp(&self.dir.join(format!("{name}.bmp")), &pixels)?;
         println!("  saved {name}.bmp");
         self.pictures += 1;

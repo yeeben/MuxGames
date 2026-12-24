@@ -7,8 +7,8 @@
 //! Everything here is chosen with the mouse or the keyboard. Hands do
 //! nothing on this screen.
 
-use arcade_sdk::ui::{self, AMBER, DIM, INK, MUTED, PANEL, PAPER, Scores};
-use arcade_sdk::{Button, Input, Level, Out, Sfx, Shapes, Wave, rgb};
+use arcade_sdk::ui::{self, AMBER, DIM, INK, MUTED, PAPER, Scores};
+use arcade_sdk::{Button, Grain, Input, Level, Out, Sfx, Shapes, Wave, mix, rgb, shade};
 
 /// Draws a card's picture centred on (`cx`, `cy`), where one unit is `unit` pixels.
 pub type Cover = Box<dyn Fn(&mut Shapes, f32, f32, f32)>;
@@ -247,9 +247,9 @@ impl Library {
     }
 
     pub fn render(&self, g: &mut Shapes, input: &Input, sound: &str) {
-        let (w, h, u) = (g.w, g.h, g.unit());
-        g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.45));
-        g.text_centered(w / 2.0, 28.0 * u, 7.5 * u, "MOTION ARCADE", rgb(PAPER, 1.0));
+        let (w, u) = (g.w, g.unit());
+        self.draw_room(g);
+        g.title(w / 2.0, 28.0 * u, 7.6 * u, "MOTION ARCADE", rgb(ui::TITLE[0], 1.0), rgb(ui::TITLE[1], 1.0), rgb(ui::TITLE[2], 1.0));
         let keys = match self.on_page().len() {
             0 => String::new(),
             1 => "PRESS 1".into(),
@@ -272,7 +272,8 @@ impl Library {
             let b = &self.levels[level as usize];
             let on = level == self.level;
             let color = ui::level_color(level);
-            g.rrect(b.x, b.y, b.w, b.h, 18.0 * u, if on { rgb(color, 1.0) } else { rgb(if b.is_hot() { 0x2C3542 } else { 0x232A35 }, 0.95) });
+            ui::candy(g, b.x, b.y, b.w, b.h, 18.0 * u, rgb(if on { color } else { arcade_sdk::QUIET }, 1.0));
+            b.draw_glow(g, 18.0 * u);
             let px = 3.4 * u;
             g.text_centered(b.x + b.w / 2.0, middle - 3.5 * px, px, level.name(), rgb(if on { INK } else { PAPER }, 1.0));
         }
@@ -287,13 +288,12 @@ impl Library {
             let (card, entry) = (&self.cards[i], &self.entries[i]);
             let hot = card.is_hot();
             let broken = entry.problem.is_some();
-            g.rrect(card.x, card.y, card.w, card.h, 26.0 * cu, rgb(if hot && !broken { 0x1C2531 } else { PANEL }, 0.92));
+            draw_box(g, card, cu, if broken { 0x3A3F4A } else { BACKS[i % BACKS.len()] }, hot && !broken);
             let (cx, top) = (card.x + card.w / 2.0, card.y);
             match &entry.cover {
                 Some(cover) => cover(g, cx, top + 82.0 * cu, cu),
                 // No picture to show for a game whose code cannot be run.
                 None => {
-                    g.rrect(cx - 150.0 * cu, top + 30.0 * cu, 300.0 * cu, 104.0 * cu, 18.0 * cu, rgb(0xFFFFFF, 0.04));
                     g.text_centered(cx, top + 64.0 * cu, 5.0 * cu, "!", rgb(AMBER, 0.8));
                 }
             }
@@ -313,7 +313,7 @@ impl Library {
                     if entry.players.1 >= 2 {
                         // In the top corner, clear of the picture.
                         let label = format!("{}-{} PLAYERS", entry.players.0, entry.players.1);
-                        g.text_right(card.x + card.w - 22.0 * cu, top + 16.0 * cu, 1.8 * cu, &label, rgb(DIM, 1.0));
+                        g.text_right(card.x + card.w - 26.0 * cu, top + 22.0 * cu, 1.7 * cu, &label, rgb(PAPER, 0.8));
                     }
                 }
             }
@@ -335,7 +335,7 @@ impl Library {
             for page in 0..pages {
                 let x = w / 2.0 + (page as f32 - (pages - 1) as f32 / 2.0) * 34.0 * u;
                 let color = if page == self.page { rgb(PAPER, 1.0) } else { rgb(DIM, 0.5) };
-                g.circle(x, y - 12.0 * u, 7.0 * u, color);
+                g.ball(x, y - 12.0 * u, 7.5 * u, 7.5 * u, 0.0, color, 0.7);
             }
             let label = format!("PAGE {} OF {pages}   ARROW KEYS TURN", self.page + 1);
             g.text_centered(w / 2.0, y + 8.0 * u, 1.8 * u, &label, rgb(DIM, 1.0));
@@ -346,7 +346,8 @@ impl Library {
                 let title = self.entries[self.explain.0].title.to_uppercase();
                 let lines = wrap(&format!("{title}: {headline}. {}", detail.to_uppercase()), 92);
                 let tall = (28.0 + 26.0 * lines.len() as f32) * u;
-                g.rrect(w / 2.0 - 620.0 * u, 836.0 * u - tall, 1240.0 * u, tall, 16.0 * u, rgb(0x0E1116, 1.0));
+                ui::panel(g, w / 2.0 - 620.0 * u, 836.0 * u - tall, 1240.0 * u, tall, 16.0 * u, 1.0);
+                ui::panel(g, w / 2.0 - 620.0 * u, 836.0 * u - tall, 1240.0 * u, tall, 16.0 * u, 1.0);
                 for (n, line) in lines.iter().enumerate() {
                     g.text_centered(w / 2.0, 850.0 * u - tall + 26.0 * n as f32 * u, 2.0 * u, line, rgb(AMBER, 1.0));
                 }
@@ -355,6 +356,77 @@ impl Library {
 
         ui::tracking_chip(g, input);
         ui::chip(g, true, &format!("ESC = QUIT   M = SOUND ({sound})"), None);
+    }
+}
+
+/// The colours at the back of the boxes, by place on the page.
+const BACKS: [u32; PER_PAGE] = [0x2A7F8C, 0x7A4A94, 0x3B62B0, 0xB5563A, 0x3C8052, 0xAA7F2A];
+const WALNUT: [u32; 2] = [0x7B4A26, 0x3B2010];
+/// Wood with its grain along the board.
+const WOOD: Grain = Grain { soft: 0.12, fine: 0.06, streak: 0.62, pebble: 0.0 };
+
+/// A board lying level, lit from above: `y` is its top edge.
+fn draw_board(g: &mut Shapes, x: f32, y: f32, wide: f32, tall: f32, tone: f32) {
+    let u = g.unit();
+    let turn = std::f32::consts::FRAC_PI_2;
+    g.rough_rect(x + wide / 2.0, y + tall / 2.0, tall / 2.0, wide / 2.0, turn, shade(rgb(WALNUT[0], 1.0), tone), shade(rgb(WALNUT[1], 1.0), tone), WOOD, 460.0 * u);
+    g.fade_rect(x, y, wide, tall, rgb(0xFFE2B0, 0.16), rgb(0x000000, 0.4));
+    g.rect(x, y, wide, 1.6 * u, rgb(0xFFE2B0, 0.4));
+}
+
+/// The box a game's picture stands in: a walnut frame round a coloured back,
+/// with a lamp over it.
+fn draw_box(g: &mut Shapes, card: &Button, cu: f32, back: u32, hot: bool) {
+    let (x, y, w, h) = (card.x, card.y, card.w, card.h);
+    let frame = 11.0 * cu;
+    let bright = if hot { 1.35 } else { 1.0 };
+    g.soft_rrect(x - 2.0 * cu, y + 10.0 * cu, w + 4.0 * cu, h, 14.0 * cu, 20.0 * cu, rgb(0x000000, 0.6));
+    if hot {
+        g.soft_rrect(x, y, w, h, 14.0 * cu, 26.0 * cu, rgb(0xFFC46B, 0.55));
+    }
+    // The frame, with its grain running round.
+    g.fade_rrect(x, y, w, h, 12.0 * cu, shade(rgb(0x9A6236, 1.0), bright), shade(rgb(0x4A2A15, 1.0), bright));
+    let (one, two) = (shade(rgb(WALNUT[0], 0.8), 1.3 * bright), shade(rgb(WALNUT[1], 0.8), bright));
+    let (long, tall) = (w / 2.0 - 6.0 * cu, h / 2.0 - 6.0 * cu);
+    let turn = std::f32::consts::FRAC_PI_2;
+    for side in [-1.0, 1.0] {
+        g.rough_rect(x + w / 2.0, y + h / 2.0 + side * (h / 2.0 - frame / 2.0), frame / 2.0 - 1.5 * cu, long, turn, one, two, WOOD, 420.0 * cu);
+        g.rough_rect(x + w / 2.0 + side * (w / 2.0 - frame / 2.0), y + h / 2.0, frame / 2.0 - 1.5 * cu, tall, 0.0, one, two, WOOD, 420.0 * cu);
+    }
+    g.outline(x, y, w, h, 12.0 * cu, 1.6 * cu, rgb(0xFFE2B0, 0.35));
+    // Inside: the coloured back, darker towards the foot, where the words go.
+    let (ix, iy, iw, ih) = (x + frame, y + frame, w - 2.0 * frame, h - 2.0 * frame);
+    let color = shade(rgb(back, 1.0), if hot { 1.2 } else { 0.95 });
+    let floor = 146.0 * cu - frame;
+    g.fade_rrect(ix, iy, iw, ih, 5.0 * cu, color, shade(color, 0.2));
+    // The lamp's light on the back, and the shadow of the frame's top edge.
+    g.shine(x + w / 2.0, iy + 52.0 * cu, 190.0 * cu, 92.0 * cu, mix(rgb(0xFFE9BF, 0.3), rgb(back, 0.3), 0.35));
+    g.fade_rrect(ix, iy, iw, 26.0 * cu, 5.0 * cu, rgb(0x000000, 0.5), rgb(0x000000, 0.0));
+    let (dark, clear) = (rgb(0x000000, 0.4), rgb(0x000000, 0.0));
+    g.quad([(ix, iy), (ix + 18.0 * cu, iy), (ix, iy + ih), (ix + 18.0 * cu, iy + ih)], [dark, clear, dark, clear]);
+    g.quad([(ix + iw - 18.0 * cu, iy), (ix + iw, iy), (ix + iw - 18.0 * cu, iy + ih), (ix + iw, iy + ih)], [clear, dark, clear, dark]);
+    g.fade_rrect(ix, iy + floor, iw, ih - floor, 5.0 * cu, rgb(0x0B0E16, 0.72), rgb(0x0B0E16, 0.86));
+    g.rect(ix, iy + floor, iw, 1.4 * cu, rgb(0xFFE2B0, 0.22));
+}
+
+impl Library {
+    /// The wall behind the boxes and the shelves they stand on, in lamplight.
+    fn draw_room(&self, g: &mut Shapes) {
+        let (w, h, u) = (g.w, g.h, g.unit());
+        let plaster = Grain { soft: 0.5, fine: 0.14, streak: 0.0, pebble: 0.0 };
+        g.rough_rect(w / 2.0, h / 2.0, w / 2.0, h / 2.0, 0.0, rgb(0x1D3A4C, 1.0), rgb(0x142B3B, 1.0), plaster, 620.0 * u);
+        g.fade_rect(0.0, 0.0, w, h, rgb(0x05070D, 0.25), rgb(0x05070D, 0.72));
+        g.shine(w * 0.5, 60.0 * u, 0.6 * w, 330.0 * u, rgb(0xFFB765, 0.22));
+        for column in [-1.0, 0.0, 1.0] {
+            g.shine(w / 2.0 + column * 400.0 * u, 300.0 * u, 300.0 * u, 260.0 * u, rgb(0xFFB765, 0.1));
+        }
+        let shown = self.on_page();
+        for index in shown.clone().step_by(3) {
+            let y = self.cards[index].y + self.cards[index].h - 2.0 * u;
+            let half = 650.0 * u;
+            g.fade_rect(w / 2.0 - half + 10.0 * u, y + 15.0 * u, 2.0 * half - 20.0 * u, 34.0 * u, rgb(0x000000, 0.5), rgb(0x000000, 0.0));
+            draw_board(g, w / 2.0 - half, y, 2.0 * half, 16.0 * u, 1.1);
+        }
     }
 }
 

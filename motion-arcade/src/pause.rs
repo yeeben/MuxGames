@@ -164,8 +164,8 @@ impl Pauser {
         match self.state {
             State::Off => {}
             State::Away(who) => {
-                g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.72));
-                g.text_centered(w / 2.0, 250.0 * u, 12.0 * u, "PAUSED", rgb(PAPER, 1.0));
+                ui::veil(g, 1.0);
+                paused(g);
                 let (line, color) = match who {
                     Some(player) => (format!("PLAYER {}, STEP BACK INTO YOUR SIDE", player + 1), PLAYER_COLORS[player as usize % 2]),
                     None => ("STEP BACK INTO VIEW".to_string(), AMBER),
@@ -175,8 +175,9 @@ impl Pauser {
                 g.text_centered(w / 2.0, 520.0 * u, 2.2 * u, "ESC = MORE CHOICES", rgb(ui::DIM, 1.0));
             }
             State::Menu => {
-                g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.72));
-                g.text_centered(w / 2.0, 250.0 * u, 12.0 * u, "PAUSED", rgb(PAPER, 1.0));
+                ui::veil(g, 1.0);
+                ui::panel(g, w / 2.0 - 440.0 * u, 196.0 * u, 880.0 * u, 480.0 * u, 34.0 * u, 0.9);
+                paused(g);
                 self.resume.draw(g, "RESUME", CYAN, INK);
                 ui::draw_back(g, &self.library, "LIBRARY");
                 g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, "CLICK A BUTTON   RETURN = RESUME   ESC = LIBRARY", rgb(MUTED, 1.0));
@@ -184,10 +185,21 @@ impl Pauser {
             State::Resuming(left) => {
                 g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.4));
                 g.text_centered(w / 2.0, 280.0 * u, 6.0 * u, "GET READY", rgb(PAPER, 1.0));
-                g.text_centered(w / 2.0, 370.0 * u, 26.0 * u, &format!("{}", left.ceil().max(1.0) as u32), rgb(CYAN, 1.0));
+                let count = left.ceil().max(1.0) as u32;
+                // Each number swells as it comes and settles.
+                let fresh = 1.0 - (count as f32 - left).clamp(0.0, 1.0);
+                let px = (24.0 + 5.0 * fresh * fresh * fresh) * u;
+                g.shine(w / 2.0, 454.0 * u, 260.0 * u, 260.0 * u, rgb(CYAN, 0.25));
+                g.title(w / 2.0, 454.0 * u - 3.5 * px, px, &count.to_string(), rgb(0xFFFFFF, 1.0), rgb(CYAN, 1.0), rgb(0x0B2338, 1.0));
             }
         }
     }
+}
+
+/// The word over the pause screens.
+fn paused(g: &mut Shapes) {
+    let (w, u) = (g.w, g.unit());
+    g.title(w / 2.0, 250.0 * u, 12.0 * u, "PAUSED", rgb(ui::TITLE[0], 1.0), rgb(ui::TITLE[1], 1.0), rgb(ui::TITLE[2], 1.0));
 }
 
 #[cfg(test)]
