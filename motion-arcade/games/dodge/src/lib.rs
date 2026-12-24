@@ -4,11 +4,13 @@
 //! plays, up to four. Each player gets their own rocks, aimed at them: a
 //! rock falls where they stand, so they step aside. Every few seconds a bar
 //! flies across the whole screen at one player's head height, each player in
-//! turn, so everyone that tall ducks. A warning shows where each will come. Only the head and the body between the shoulders
-//! and hips can be hit, not the arms. A hit costs one of 3 lives; each
-//! obstacle dodged scores, more for each one in a row. A round lasts 60
-//! seconds, and the obstacles come faster and more often as it goes.
+//! turn, so everyone that tall ducks. A warning shows where each will come.
+//! Only the head and the body between the shoulders and hips can be hit, not
+//! the arms. A hit costs one of 3 lives; each obstacle dodged scores, more
+//! for each one in a row. A round lasts 60 seconds, and the obstacles come
+//! faster and more often as it goes.
 
+use arcade_sdk::party::{self, Roster, Seat};
 use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
@@ -21,7 +23,6 @@ pub const SAFE_SECONDS: f32 = 1.2;
 pub const POINTS: u32 = 10;
 pub const STREAK_POINTS: u32 = 2;
 pub const MOST_POINTS: u32 = 30;
-pub const MOST_PLAYERS: usize = 4;
 /// The count before the first obstacle.
 const COUNTDOWN: f32 = 3.0;
 /// How long the warning shows before a rock drops or a bar sets off.
@@ -46,7 +47,9 @@ const BAR_SIZE: f32 = 0.55;
 const AIM_SPREAD: f32 = 0.25;
 /// The head's radius, in shoulder widths.
 const HEAD_SIZE: f32 = 0.35;
-const COLORS: [u32; MOST_PLAYERS] = [0x4D8DFF, 0xFF6FB5, 0xB18CFF, 0xFFB020];
+/// Someone lost from view gets their place back if they appear again within
+/// this share of the screen's width of where they were.
+const SAME_PLACE: f32 = 0.12;
 const RED: u32 = 0xFF4D5E;
 
 /// The numbers that differ between the difficulty levels. Pairs are the
@@ -169,16 +172,15 @@ impl Obstacle {
     }
 }
 
+/// What the game keeps for each player.
+#[derive(Default)]
 struct Player {
-    body: Option<u32>,
-    /// Where they were last seen, across the screen, and what can be hit.
-    x: f32,
+    /// What can be hit, while they are in view.
     target: Option<Target>,
     /// The height of their head when standing up: the highest it has been
     /// lately. Bars fly at this height, so that someone still crouching from
     /// the last bar is not given one they cannot get under.
     standing: Option<f32>,
-    number: usize,
     score: u32,
     lives: u32,
     streak: u32,
@@ -189,7 +191,6 @@ struct Player {
     safe: f32,
     /// Seconds until their next rock.
     next: f32,
-    unseen: f32,
     /// Seconds into the round when they lost their last life.
     out_at: Option<f32>,
     /// 1 just after a hit, fading to 0.
@@ -197,16 +198,19 @@ struct Player {
 }
 
 impl Player {
-    fn color(&self) -> u32 {
-        COLORS[(self.number - 1) % COLORS.len()]
-    }
-
-    fn label(&self) -> String {
-        format!("PLAYER {}", self.number)
-    }
-
     fn playing(&self) -> bool {
         self.lives > 0
+    }
+
+    /// Takes in where they are this frame, or that they are out of view.
+    fn see(&mut self, target: Option<Target>, dt: f32) {
+        self.target = target;
+        if let Some(target) = target {
+            // Up at once; down only slowly, over a few seconds.
+            let head = target.head.1;
+            let standing = self.standing.get_or_insert(head);
+            *standing = if head < *standing { head } else { *standing + (head - *standing) * (dt * 0.4).min(1.0) };
+        }
     }
 }
 
@@ -217,7 +221,7 @@ pub struct Dodge {
     /// Seconds left of the count, then seconds into the round.
     countdown: f32,
     clock: f32,
-    players: Vec<Player>,
+    players: Roster<Player>,
     obstacles: Vec<Obstacle>,
     /// Seconds into the round of the next bar, and how many have flown.
     next_bar: f32,
@@ -236,7 +240,7 @@ impl Dodge {
             rng: Rng::new(seed),
             countdown: COUNTDOWN,
             clock: 0.0,
-            players: Vec::new(),
+            players: Roster::reseating_within(SAME_PLACE),
             obstacles: Vec::new(),
             next_bar: BARS_AFTER,
             bars: 0,
@@ -254,11 +258,6 @@ impl Dodge {
         self.popups.clear();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
     /// For the test bot: what is coming, and at whom.
     pub fn obstacles(&self) -> &[Obstacle] {
         &self.obstacles
@@ -266,7 +265,7 @@ impl Dodge {
 
     /// For the test bot: each player's (score, dodged, hits, lives), by number.
     pub fn standings(&self) -> Vec<(u32, u32, u32, u32)> {
-        self.players.iter().map(|p| (p.score, p.dodged, p.hits, p.lives)).collect()
+        self.players.seats.iter().map(|s| (s.data.score, s.data.dodged, s.data.hits, s.data.lives)).collect()
     }
 
     /// For the test bot: seconds into the round, once the count is over.
@@ -274,80 +273,10 @@ impl Dodge {
         self.clock
     }
 
-    /// Matches the bodies in view to the players, as Pose Match does: by the
-    /// host's id, then a lost player to the nearest new body where they were.
-    /// Anyone else in view joins during the count, up to `MOST_PLAYERS`.
-    fn find_players<'a>(&mut self, bodies: &'a [Body], dt: f32, w: f32) -> Vec<Option<&'a Body>> {
-        let mut free: Vec<&Body> = bodies.iter().filter(|b| b.center().is_some()).collect();
-        let mut seen: Vec<Option<&Body>> = vec![None; self.players.len()];
-        for (player, slot) in self.players.iter().zip(seen.iter_mut()) {
-            if let Some(i) = free.iter().position(|b| Some(b.id) == player.body) {
-                *slot = Some(free.remove(i));
-            }
-        }
-        for (player, slot) in self.players.iter().zip(seen.iter_mut()).filter(|(_, slot)| slot.is_none()) {
-            let nearest = free
-                .iter()
-                .enumerate()
-                .map(|(i, b)| (i, (b.center().unwrap().0 - player.x).abs()))
-                .filter(|&(_, d)| d < 0.12 * w)
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((i, _)) = nearest {
-                *slot = Some(free.remove(i));
-            }
-        }
-        // Newcomers join before the first obstacle, not in the middle of a round.
-        let joining = self.countdown > 0.0;
-        for body in free.into_iter().filter(|_| joining) {
-            if self.players.len() >= MOST_PLAYERS {
-                break;
-            }
-            self.players.push(Player {
-                body: Some(body.id),
-                x: body.center().unwrap().0,
-                target: None,
-                standing: None,
-                number: self.players.len() + 1,
-                score: 0,
-                lives: tuning(self.level).lives,
-                streak: 0,
-                best_streak: 0,
-                dodged: 0,
-                hits: 0,
-                safe: 0.0,
-                next: 1.0,
-                unseen: 0.0,
-                out_at: None,
-                flash: 0.0,
-            });
-            seen.push(Some(body));
-        }
-        for (player, body) in self.players.iter_mut().zip(&seen) {
-            match body {
-                Some(body) => {
-                    player.body = Some(body.id);
-                    player.x = body.center().unwrap().0;
-                    player.target = Target::of(body);
-                    player.unseen = 0.0;
-                    if let Some(target) = player.target {
-                        // Up at once; down only slowly, over a few seconds.
-                        let head = target.head.1;
-                        let standing = player.standing.get_or_insert(head);
-                        *standing = if head < *standing { head } else { *standing + (head - *standing) * (dt * 0.4).min(1.0) };
-                    }
-                }
-                None => {
-                    (player.body, player.target) = (None, None);
-                    player.unseen += dt;
-                }
-            }
-        }
-        seen
-    }
-
     /// A new rock, or bar, aimed at `player`.
     fn launch(&mut self, player: usize, bar: bool, w: f32, out: &mut Out) {
-        let Some(target) = self.players[player].target else { return };
+        let Seat { number, ref data, .. } = self.players.seats[player];
+        let (Some(target), standing) = (data.target, data.standing) else { return };
         let k = self.clock / ROUND_SECONDS;
         let t = tuning(self.level);
         let from_left = self.bars % 2 == 0;
@@ -356,12 +285,12 @@ impl Dodge {
             let length = (w * 0.3).max(s * 3.0);
             Obstacle {
                 kind: Kind::Bar,
-                target: self.players[player].number,
+                target: number,
                 warning: t.bar_warning,
                 moving: 0.0,
                 crossing: lerp(t.fly, k),
                 x: if from_left { -length / 2.0 } else { w + length / 2.0 },
-                y: self.players[player].standing.unwrap_or(target.head.1),
+                y: standing.unwrap_or(target.head.1),
                 size: s * BAR_SIZE,
                 length,
                 from_left,
@@ -372,7 +301,7 @@ impl Dodge {
             let x = (target.middle() + self.rng.range(-AIM_SPREAD, AIM_SPREAD) * s).clamp(r, w - r);
             Obstacle {
                 kind: Kind::Rock,
-                target: self.players[player].number,
+                target: number,
                 warning: t.rock_warning,
                 moving: 0.0,
                 crossing: lerp(t.fall, k),
@@ -393,24 +322,22 @@ impl Dodge {
         if self.players.len() >= 2 {
             self.shell.finish_versus(out);
         } else {
-            let score = self.players.first().map_or(0, |p| p.score);
+            let score = self.players.seats.first().map_or(0, |seat| seat.data.score);
             self.shell.finish(score, out);
         }
     }
 
     fn update_round(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
         let dt = input.dt.min(0.05);
-        self.find_players(&input.bodies, dt, w);
+        // Newcomers join before the first obstacle, not in the middle of a round.
+        let lives = tuning(self.level).lives;
+        let seated = self.players.seat_bodies(&input.bodies, self.countdown > 0.0, dt, w, || Player { lives, next: 1.0, ..Default::default() });
+        for (seat, body) in self.players.seats.iter_mut().zip(seated) {
+            seat.data.see(body.and_then(Target::of), dt);
+        }
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
-                // Number the players from the left, as they stand now.
-                self.players.sort_by(|a, b| a.x.total_cmp(&b.x));
-                self.players.iter_mut().enumerate().for_each(|(i, p)| p.number = i + 1);
+            if ui::count_down(&mut self.countdown, dt, out) {
+                self.players.number_from_left();
             }
             return;
         }
@@ -420,7 +347,7 @@ impl Dodge {
         let k = self.clock / ROUND_SECONDS;
         let t = tuning(self.level);
         for i in 0..self.players.len() {
-            let player = &mut self.players[i];
+            let player = &mut self.players.seats[i].data;
             player.safe = (player.safe - dt).max(0.0);
             player.flash = (player.flash - dt * 2.0).max(0.0);
             if !player.playing() || player.target.is_none() {
@@ -434,7 +361,8 @@ impl Dodge {
         }
         // Bars, for the whole room, at each player's height in turn.
         if self.clock >= self.next_bar {
-            let ready: Vec<usize> = (0..self.players.len()).filter(|&i| self.players[i].playing() && self.players[i].target.is_some()).collect();
+            let players = self.players.seats.iter().enumerate();
+            let ready: Vec<usize> = players.filter(|(_, seat)| seat.data.playing() && seat.data.target.is_some()).map(|(i, _)| i).collect();
             if !ready.is_empty() {
                 let player = ready[self.bars % ready.len()];
                 self.launch(player, true, w, out);
@@ -468,12 +396,12 @@ impl Dodge {
             if obstacle.warning > 0.0 {
                 continue;
             }
-            for player in self.players.iter_mut() {
+            for Seat { number, data: player, .. } in &mut self.players.seats {
                 let Some(target) = player.target else { continue };
-                if !player.playing() || player.safe > 0.0 || obstacle.hit.contains(&player.number) || !obstacle.touches(&target) {
+                if !player.playing() || player.safe > 0.0 || obstacle.hit.contains(number) || !obstacle.touches(&target) {
                     continue;
                 }
-                obstacle.hit.push(player.number);
+                obstacle.hit.push(*number);
                 player.lives -= 1;
                 player.hits += 1;
                 player.streak = 0;
@@ -495,7 +423,7 @@ impl Dodge {
             let rock = self.obstacles.remove(o);
             self.shatter(&rock);
             // A rock that broke on someone has done its work.
-            self.resolve(&rock, h, w, out);
+            self.resolve(&rock, w, out);
         }
 
         // Obstacles that have crossed the screen are over: a dodge for the
@@ -509,7 +437,7 @@ impl Dodge {
                 if obstacle.kind == Kind::Rock {
                     out.play_at(Sfx::new(Wave::Triangle, 110.0, 55.0, 0.2, 0.2), obstacle.x, w);
                 }
-                self.resolve(&obstacle, h, w, out);
+                self.resolve(&obstacle, w, out);
             } else {
                 i += 1;
             }
@@ -520,26 +448,24 @@ impl Dodge {
         }
         self.pieces.retain(|p| p.4 > 0.0);
 
-        let anyone_in = self.players.iter().any(Player::playing);
+        let anyone_in = self.players.seats.iter().any(|seat| seat.data.playing());
         if self.clock >= ROUND_SECONDS || (!self.players.is_empty() && !anyone_in) {
             self.obstacles.clear();
             self.finish(out);
         }
     }
 
-    /// Scores an obstacle that is over, for the player it was aimed at.
     /// Scores an obstacle that is over: a dodge for the player it was aimed
     /// at, and for a bar, for anyone else standing tall enough that it would
     /// have hit them.
-    fn resolve(&mut self, obstacle: &Obstacle, h: f32, w: f32, out: &mut Out) {
-        let _ = h;
-        for player in self.players.iter_mut() {
+    fn resolve(&mut self, obstacle: &Obstacle, w: f32, out: &mut Out) {
+        for Seat { number, data: player, .. } in &mut self.players.seats {
             // Nothing for one they could not have dodged, being out of view or out.
             let Some(target) = player.target else { continue };
-            if obstacle.hit.contains(&player.number) || !player.playing() {
+            if obstacle.hit.contains(number) || !player.playing() {
                 continue;
             }
-            let in_its_way = obstacle.target == player.number
+            let in_its_way = obstacle.target == *number
                 || (obstacle.kind == Kind::Bar
                     && player.standing.is_some_and(|y| (y - obstacle.y).abs() < obstacle.size / 2.0 + target.head_r));
             if !in_its_way {
@@ -585,25 +511,21 @@ impl Game for Dodge {
                 let front = Front { title: "DODGE", tagline: "STEP ASIDE FROM THE ROCKS. DUCK UNDER THE BARS.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 cover(g, w / 2.0, 150.0 * u, u * 1.25);
-                let people = match input.bodies.len() {
-                    0 => ("NOBODY IN VIEW YET. STAND BACK SO THE CAMERA SEES YOUR HEAD AND BODY.".to_string(), AMBER),
-                    1 => ("1 PERSON IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4.".to_string(), GREEN),
-                    n => (format!("{n} PEOPLE IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4."), GREEN),
-                };
-                g.text_centered(w / 2.0, 552.0 * u, 2.4 * u, &people.0, rgb(people.1, 1.0));
+                party::people_line(g, input.bodies.len(), "PLAYS", "STAND BACK SO THE CAMERA SEES YOUR HEAD AND BODY.");
             }
             Phase::Playing => self.render_round(g, input),
             Phase::Over { .. } => {
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
                         .players
+                        .seats
                         .iter()
-                        .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p), portrait: None })
+                        .map(|seat| Standing { label: seat.label(), color: seat.color(), score: seat.data.score, detail: summary(&seat.data), portrait: None })
                         .collect();
                     self.shell.draw_standings(g, "DODGE   ROUND OVER", &standings);
                     return;
                 }
-                let player = self.players.first();
+                let player = self.players.seats.first().map(|seat| &seat.data);
                 let stats = [
                     ("DODGED", player.map_or(0, |p| p.dodged).to_string(), PAPER),
                     ("BEST RUN", player.map_or(0, |p| p.best_streak).to_string(), AMBER),
@@ -654,24 +576,25 @@ impl Dodge {
 
         // Everyone's skeleton, with what can be hit shaded in.
         for body in &input.bodies {
-            let player = self.players.iter().find(|p| p.body == Some(body.id));
-            let (color, alpha) = match player {
-                Some(p) if !p.playing() => (DIM, 0.5),
+            let seat = self.players.seats.iter().find(|seat| seat.id == Some(body.id));
+            let (color, alpha) = match seat {
+                Some(seat) if !seat.data.playing() => (DIM, 0.5),
                 // Blinking while safe after a hit.
-                Some(p) if p.safe > 0.0 && (p.safe * 10.0) as i32 % 2 == 0 => (RED, 0.5),
-                Some(p) => (p.color(), 1.0),
+                Some(seat) if seat.data.safe > 0.0 && (seat.data.safe * 10.0) as i32 % 2 == 0 => (RED, 0.5),
+                Some(seat) => (seat.color(), 1.0),
                 None => (DIM, 0.6),
             };
-            if let (Some(target), Some(_)) = (Target::of(body), player) {
+            if let (Some(target), Some(_)) = (Target::of(body), seat) {
                 let (l, t, r, b) = target.trunk;
                 g.rrect(l, t, r - l, b - t, 10.0 * u, rgb(color, 0.16 * alpha));
                 g.circle(target.head.0, target.head.1, target.head_r, rgb(color, 0.2 * alpha));
             }
             ui::draw_body(g, body, color, alpha);
-            let (Some(player), Some(target)) = (player, Target::of(body)) else { continue };
+            let (Some(seat), Some(target)) = (seat, Target::of(body)) else { continue };
+            let player = &seat.data;
             let label_y = target.head.1 - target.head_r - 44.0 * u;
-            let label = if player.playing() { format!("P{}", player.number) } else { format!("P{} OUT", player.number) };
-            g.text_centered(target.head.0, label_y, 2.8 * u, &label, rgb(if player.playing() { player.color() } else { DIM }, 1.0));
+            let label = if player.playing() { seat.tag() } else { format!("{} OUT", seat.tag()) };
+            g.text_centered(target.head.0, label_y, 2.8 * u, &label, rgb(if player.playing() { seat.color() } else { DIM }, 1.0));
             if player.flash > 0.0 {
                 g.circle(target.head.0, target.head.1, target.head_r * (1.0 + player.flash), rgb(RED, 0.4 * player.flash));
             }
@@ -701,12 +624,13 @@ impl Dodge {
         ui::timer_bar(g, if self.countdown > 0.0 { ROUND_SECONDS } else { ROUND_SECONDS - self.clock }, ROUND_SECONDS);
 
         // Scores and lives, top left.
-        for (i, player) in self.players.iter().enumerate() {
+        for (i, seat) in self.players.seats.iter().enumerate() {
+            let player = &seat.data;
             let y = 24.0 * u + i as f32 * 74.0 * u;
-            let alpha = if player.playing() && player.unseen < 1.0 { 1.0 } else { 0.45 };
+            let alpha = if player.playing() && seat.unseen < 1.0 { 1.0 } else { 0.45 };
             g.rrect(28.0 * u, y, 330.0 * u, 64.0 * u, 16.0 * u, rgb(PANEL, 0.78));
-            g.rect(28.0 * u, y + 12.0 * u, 7.0 * u, 40.0 * u, rgb(player.color(), alpha));
-            g.text(52.0 * u, y + 22.0 * u, 2.4 * u, &format!("P{}", player.number), rgb(player.color(), alpha));
+            g.rect(28.0 * u, y + 12.0 * u, 7.0 * u, 40.0 * u, rgb(seat.color(), alpha));
+            g.text(52.0 * u, y + 22.0 * u, 2.4 * u, &seat.tag(), rgb(seat.color(), alpha));
             g.text_right(220.0 * u, y + 14.0 * u, 5.0 * u, &player.score.to_string(), rgb(PAPER, alpha));
             // Three hearts as they were; more are drawn smaller, to fit the panel.
             let lives = tuning(self.level).lives;
@@ -792,7 +716,7 @@ fn draw_bar(g: &mut Shapes, x: f32, y: f32, length: f32, thick: f32) {
 /// The picture on this game's library card: a figure ducking under a bar
 /// with a rock falling beside it.
 pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let color = rgb(COLORS[0], 1.0);
+    let color = rgb(party::COLORS[0], 1.0);
     // A figure crouching: head low, knees bent.
     let (x, y) = (cx - 20.0 * u, cy + 16.0 * u);
     g.circle(x, y - 26.0 * u, 11.0 * u, color);
@@ -1035,7 +959,7 @@ mod tests {
     fn everyone_gets_their_own_obstacles_and_the_best_dodger_wins() {
         let game = round_with(&[1150.0, 300.0, 700.0]);
         // Numbered from the left, whatever order they came into view in.
-        let order: Vec<_> = game.players.iter().map(|p| p.x.round()).collect();
+        let order: Vec<_> = game.players.seats.iter().map(|seat| seat.x.round()).collect();
         assert_eq!(order, [300.0, 700.0, 1150.0]);
 
         // A quick player, one who never moves, and a slow one.

@@ -16,8 +16,8 @@ pub mod movement;
 mod stand_in;
 
 use arcade_sdk::party::{self, Roster, Spot};
-use arcade_sdk::ui::{self, AMBER, CYAN, Front, GREEN, PAPER, Phase, Popups, Shell, Standing};
-use arcade_sdk::{Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
+use arcade_sdk::ui::{self, CYAN, Front, PAPER, Phase, Popups, Shell, Standing};
+use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note};
 
 pub use look::cover;
 use movement::{Mover, Watch};
@@ -226,15 +226,6 @@ impl RedLight {
         self.popups.clear();
     }
 
-    /// For the test bot: the centre of the button that starts a round, if one is showing.
-    pub fn button(&self) -> Option<(f32, f32)> {
-        self.shell.button()
-    }
-
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
-    }
-
     /// For the test bot: seconds into the round, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -427,14 +418,10 @@ impl RedLight {
         }
     }
 
-    /// Finds each player among the bodies in view: seat by seat, which of
-    /// them it is.
-    fn seat(&mut self, input: &Input, joining: bool, w: f32) -> Vec<Option<usize>> {
-        let (seen, people): (Vec<usize>, Vec<(u32, f32, f32)>) =
-            input.bodies.iter().enumerate().filter_map(|(i, body)| body.center().map(|at| (i, (body.id, at.0, at.1)))).unzip();
+    /// Seats the bodies in view. Returns, seat by seat, whose body is there.
+    fn seat<'a>(&mut self, input: &'a Input, joining: bool, w: f32) -> Vec<Option<&'a Body>> {
         let hearts = tuning(self.level).hearts;
-        let sitting = self.players.seat(&people, joining, input.dt.min(0.05), w, || Shaker { hearts, ..Default::default() });
-        sitting.into_iter().map(|person| person.map(|i| seen[i])).collect()
+        self.players.seat_bodies(&input.bodies, joining, input.dt.min(0.05), w, || Shaker { hearts, ..Default::default() })
     }
 
     fn update_round(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) {
@@ -448,10 +435,9 @@ impl RedLight {
             self.players.seats.iter_mut().for_each(|seat| seat.data.watch = Watch::default());
         }
         // Newcomers join before the round starts, not in the middle of it.
-        let sitting = self.seat(input, self.countdown > 0.0, w);
+        let seated = self.seat(input, self.countdown > 0.0, w);
         let red = self.countdown <= 0.0 && self.light == Light::Red;
-        for (seat, person) in self.players.seats.iter_mut().zip(&sitting) {
-            let body = person.map(|i| &input.bodies[i]);
+        for (seat, body) in self.players.seats.iter_mut().zip(seated) {
             let (in_view, away) = (seat.in_view(), seat.unseen);
             let player = &mut seat.data;
             player.mover.update(body, dt, NARROWEST * h, red);
@@ -471,12 +457,7 @@ impl RedLight {
         }
         self.called_out.take_if(|called| called.2 <= 0.0);
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
+            if ui::count_down(&mut self.countdown, dt, out) {
                 self.players.number_from_left();
                 let lasts = self.green_for(&t);
                 self.show(Light::Green, lasts, out);
@@ -569,9 +550,9 @@ impl Game for RedLight {
             self.update_round(input, w, h, out);
         } else {
             // On the results the players' pictures follow their heads.
-            let sitting = self.seat(input, false, w);
-            for (seat, person) in self.players.seats.iter_mut().zip(&sitting) {
-                seat.data.head = person.and_then(|i| party::head_of(&input.bodies[i]));
+            let seated = self.seat(input, false, w);
+            for (seat, body) in self.players.seats.iter_mut().zip(seated) {
+                seat.data.head = body.and_then(party::head_of);
             }
         }
         self.now = input.now;
@@ -587,12 +568,7 @@ impl Game for RedLight {
                 let front = Front { title: "RED LIGHT GREEN LIGHT", tagline: "SHAKE ON GREEN TO SCORE. FREEZE ON RED.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
                 cover(g, w / 2.0, 150.0 * u, u * 1.25);
-                let people = match input.bodies.len() {
-                    0 => ("NOBODY IN VIEW YET. STAND BACK SO THE CAMERA SEES YOU.".to_string(), AMBER),
-                    1 => ("1 PERSON IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4.".to_string(), GREEN),
-                    n => (format!("{n} PEOPLE IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4."), GREEN),
-                };
-                g.text_centered(w / 2.0, 552.0 * u, 2.4 * u, &people.0, rgb(people.1, 1.0));
+                party::people_line(g, input.bodies.len(), "PLAYS", "STAND BACK SO THE CAMERA SEES YOU.");
             }
             Phase::Playing => look::round(g, self, input),
             Phase::Over { .. } => {
@@ -654,7 +630,6 @@ arcade_sdk::export_game!(red_light, RedLight, cover);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arcade_sdk::Body;
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;
@@ -712,7 +687,7 @@ mod tests {
         let mut game = RedLight::new(false, seed);
         frame(&mut game, dancers, &[], true, level);
         for _ in 0..(120.0 / DT) as usize {
-            if !game.playing() {
+            if !game.in_play() {
                 break;
             }
             frame(&mut game, dancers, &[], false, level);
@@ -771,7 +746,7 @@ mod tests {
         // Out: no more points, but the one they have stay.
         run(&mut game, &mut dancers, &[], 3.0);
         assert_eq!(game.standings()[0].score(), score);
-        assert!(game.playing(), "the other player is still in");
+        assert!(game.in_play(), "the other player is still in");
     }
 
     #[test]
@@ -796,7 +771,7 @@ mod tests {
             game.show(Light::Green, 1000.0, &mut Out::default());
             run(&mut game, &mut dancers, &[], 0.1);
         }
-        assert!(game.playing() && game.standings()[0].out_at.is_none());
+        assert!(game.in_play() && game.standings()[0].out_at.is_none());
         // Points never go below nothing.
         game.players.seats[0].data.points = 20.0;
         let lasts = turn_red(&mut game, 2.0);
@@ -939,7 +914,7 @@ mod tests {
                 let mut game = RedLight::new(false, seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
                 frame(&mut game, &mut dancers, &[], true, level);
                 let (mut last, mut changes) = (Light::Red, Vec::new());
-                while game.playing() {
+                while game.in_play() {
                     frame(&mut game, &mut dancers, &[], false, level);
                     if game.countdown <= 0.0 && game.light != last {
                         changes.push((game.clock, game.light));

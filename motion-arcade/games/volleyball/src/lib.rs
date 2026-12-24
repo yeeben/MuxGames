@@ -428,7 +428,6 @@ impl Game for Volleyball {
     fn in_play(&self) -> bool {
         self.shell.playing()
     }
-
 }
 
 /// A volleyball: white, with three curved bands of panels in two colours

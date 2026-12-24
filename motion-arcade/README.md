@@ -1029,6 +1029,9 @@ A few more pieces the built-in games use:
 - `arcade_sdk::party` keeps a seat for each of up to four people (bodies or
   faces), numbered from the left, that outlasts the tracker losing someone
   for a moment, and draws their pictures, tags and score rows.
+  `Roster::seat_bodies` seats the bodies in view, and `people_line` tells the
+  start screen how many people the camera sees.
+- `ui::count_down` runs the count of three before a round, ticks included.
 - `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
   `arcade_sdk::steps::Stepper` counts steps run on the spot, from the knees
   or the bounce of the shoulders.
@@ -1113,7 +1116,7 @@ synthesiser, and the simulated noisy hand.
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
 | `games/` | The sixteen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
-| `check/` | `arcade-check`, the scripted test rounds |
+| `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/host.rs` the library, pausing and packages, and `src/stage.rs` what they all use |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
 | `run.sh` | Builds the app with its games inside, and starts it |
 

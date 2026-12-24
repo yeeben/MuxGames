@@ -427,7 +427,6 @@ impl Game for Goalie {
     fn in_play(&self) -> bool {
         self.shell.playing()
     }
-
 }
 
 /// The goal: a faint net, two posts, a crossbar and the goal line.

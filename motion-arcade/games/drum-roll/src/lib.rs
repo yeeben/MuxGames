@@ -101,10 +101,6 @@ impl DrumRoll {
         self.shell.button()
     }
 
-    pub fn playing(&self) -> bool {
-        self.shell.playing()
-    }
-
     /// For the test bot: seconds into the round, once the count is over.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -128,13 +124,8 @@ impl DrumRoll {
         self.struck.iter_mut().flatten().for_each(|s| *s = (*s - dt * 6.0).max(0.0));
         self.crashed.iter_mut().for_each(|c| *c = (*c - dt * 1.6).max(0.0));
         if self.countdown > 0.0 {
-            let before = self.countdown;
-            self.countdown -= dt;
-            if self.countdown.ceil() < before.ceil() && self.countdown > 0.0 {
-                out.play(ui::sfx_tick());
-            }
-            if self.countdown <= 0.0 {
-                out.play(Sfx::new(Wave::Square, 990.0, 990.0, 0.25, 0.2));
+            if ui::count_down(&mut self.countdown, dt, out) {
+                out.play(ui::sfx_go());
             }
             return;
         }
@@ -375,7 +366,6 @@ impl Game for DrumRoll {
     fn in_play(&self) -> bool {
         self.shell.playing()
     }
-
 }
 
 /// The picture on this game's library card: two drums, a cymbal and a pair
@@ -411,7 +401,7 @@ mod tests {
         let cursors = |game: &DrumRoll| hands.iter().map(|(drummer, id, player)| drummer.hand(*id, *player, game.clock(), H)).collect::<Vec<_>>();
         game.update(&Input { dt: DT, level, players, cursors: cursors(&game), confirm: true, ..Default::default() }, W, H, &mut out);
         for _ in 0..(60.0 / DT) as usize {
-            if !game.playing() {
+            if !game.in_play() {
                 break;
             }
             game.update(&Input { dt: DT, level, players, cursors: cursors(&game), ..Default::default() }, W, H, &mut out);

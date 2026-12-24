@@ -14,6 +14,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
+use arcade_sdk::manifest::Manifest;
 use arcade_sdk::{Game, Input, Level, Motion, Out, Pointer, Shapes, rgb};
 
 use crate::audio::Audio;
@@ -142,23 +143,15 @@ struct App {
     library: Library,
     /// The game being played, or `None` while the library is showing.
     game: Option<Box<dyn Game>>,
+    /// The running game's manifest: what it wants tracked, how many can play
+    /// it, and whether the camera picture goes behind it.
+    manifest: Option<Manifest>,
     /// The id of the package the game came from, and which load of it.
     playing: Option<(String, u64)>,
-    /// From the running game's manifest: it asked for the motion grid, and
-    /// it asked for no camera picture behind it.
-    manifest_motion: bool,
-    manifest_no_camera: bool,
-    /// From the running game's manifest: it tracks whole bodies, and faces.
-    manifest_body: bool,
-    manifest_face: bool,
-    /// False for a game that says it is not played with hands.
-    manifest_hands: bool,
     bodies: Bodies,
     faces: Faces,
-    /// Who is playing: one player, or two once a game's start screen asks.
+    /// Who is playing: one player, or two if that many faces were counted.
     players: Players,
-    /// Whether two can play the game that is open, and the count of them.
-    two_can_play: bool,
     headcount: Headcount,
     pauser: Pauser,
     motion: MotionGrid,
@@ -191,13 +184,7 @@ impl App {
     fn start(&mut self, id: &str) {
         let Some(package) = self.packages.find(id) else { return };
         if let Some(game) = start_game(package) {
-            let manifest = package.manifest.as_ref();
-            self.manifest_motion = manifest.is_some_and(|m| m.motion_grid);
-            self.manifest_no_camera = manifest.is_some_and(|m| m.camera_layer == "off");
-            self.manifest_body = manifest.is_some_and(|m| m.body);
-            self.manifest_face = manifest.is_some_and(|m| m.face);
-            self.manifest_hands = manifest.is_none_or(|m| m.hands);
-            self.two_can_play = manifest.is_some_and(|m| m.players.1 == 2);
+            self.manifest = package.manifest.clone();
             self.headcount = Headcount::new();
             self.playing = Some((id.to_string(), package.generation));
             self.game = Some(game);
@@ -246,20 +233,23 @@ impl App {
         let (cam_w, cam_h, cam_fps) = (self.camera.info.width, self.camera.info.height, self.camera.info.fps);
         let cam_rect = CamRect::fill(w, h, cam_w as f32 / cam_h.max(1) as f32);
 
-        // The camera picture is needed for the camera layer and for a game
-        // that asked for the motion grid, in its manifest or in its code.
-        let wants_motion = self.game.as_ref().is_some_and(|game| game.wants_motion() || self.manifest_motion);
+        // A game asks for what it needs in its manifest or in its code. The
+        // camera picture is needed for the camera layer and for a game that
+        // asked for the motion grid.
+        let game = self.game.as_ref();
+        let asks = |of: fn(&Manifest) -> bool| self.manifest.as_ref().is_some_and(of);
+        let wants_motion = asks(|m| m.motion_grid) || game.is_some_and(|game| game.wants_motion());
         let wants_pixels = self.show_camera || wants_motion;
-        let wants_bodies = self.game.as_ref().is_some_and(|game| game.wants_bodies() || self.manifest_body);
-        let game_wants_faces = self.game.as_ref().is_some_and(|game| game.wants_faces() || self.manifest_face);
+        let wants_bodies = asks(|m| m.body) || game.is_some_and(|game| game.wants_bodies());
+        let game_wants_faces = asks(|m| m.face) || game.is_some_and(|game| game.wants_faces());
         // On the start and results screens of a game that two can play, the
         // faces in view say how many are playing.
-        let counting = self.two_can_play && self.game.as_ref().is_some_and(|game| !game.in_play());
+        let counting = asks(|m| m.players.1 == 2) && game.is_some_and(|game| !game.in_play());
         let wants_faces = game_wants_faces || counting;
         // A game played with hands has arms looked for too. A fist, or a
         // hand seen edge-on in a chop, is often more than hand tracking can
         // read, and the forearm still says where that hand is.
-        let wants_arms = self.game.is_some() && self.manifest_hands;
+        let wants_arms = asks(|m| m.hands);
         self.tracker.arms = wants_arms;
         self.shared.want_bodies.store(wants_bodies || wants_arms, Ordering::Relaxed);
         self.shared.want_faces.store(wants_faces, Ordering::Relaxed);
@@ -276,7 +266,8 @@ impl App {
             self.motion.reset();
         }
 
-        // Each screen says which part of the hand its pointer follows.
+        // Each game says which part of the hand its pointer follows. The
+        // library has no pointer: it only says how many hands are in view.
         let asked = self.game.as_ref().map_or(Pointer::Fingertip, |game| game.pointer());
         self.tracker.set_pointer(match (asked, self.swap_pointer) {
             (Pointer::Palm, false) | (Pointer::Fingertip, true) => Pointer::Palm,
@@ -360,8 +351,7 @@ impl App {
             0.12
         };
         if out.leave {
-            self.game = None;
-            self.playing = None;
+            (self.game, self.manifest, self.playing) = (None, None, None);
             self.players = Players::solo();
             self.pauser.reset();
             self.library.refresh();
@@ -420,7 +410,7 @@ impl App {
             }
         }
 
-        let no_camera = self.game.is_some() && self.manifest_no_camera;
+        let no_camera = self.manifest.as_ref().is_some_and(|m| m.camera_layer == "off");
         // The camera picture as it lies on screen, for a game that draws
         // pieces of it, and how bright to draw the whole of it behind the game.
         let camera = self.show_camera.then_some((cam_rect, (!no_camera).then_some(brightness)));
@@ -582,8 +572,8 @@ pub fn run() {
     let shared = Arc::new(Shared::default());
     shared.want_pixels.store(true, Ordering::Relaxed);
     // Up to 6 hands, so bystanders cannot crowd out two players' four. 60 fps
-    // if the camera has it, BGRA for the camera layer.
-    let camera = match capture::start(shared.clone(), 60.0, 6, true, None) {
+    // if the camera has it.
+    let camera = match capture::start(shared.clone(), 60.0, 6) {
         Ok(camera) => camera,
         Err(e) => {
             eprintln!("Camera: {e}");
@@ -617,16 +607,11 @@ pub fn run() {
         last_scan: host_now(),
         library,
         game: None,
+        manifest: None,
         playing: None,
-        manifest_motion: false,
-        manifest_body: false,
-        manifest_face: false,
-        manifest_hands: true,
         bodies: Bodies::new(),
         faces: Faces::new(),
-        manifest_no_camera: false,
         players: Players::solo(),
-        two_can_play: false,
         headcount: Headcount::new(),
         pauser: Pauser::new(),
         motion: MotionGrid::default(),
