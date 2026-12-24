@@ -22,11 +22,12 @@ mod stage;
 
 use std::path::{Path, PathBuf};
 
+use arcade_sdk::poses::{AT_REST, Limbs, body_in_pose};
 use arcade_sdk::steps::runner;
 use arcade_sdk::{Body, Game, Level, Out, Shapes};
 use blade_rush::BladeRush;
 use goalie::Goalie;
-use pose_match::{AT_REST, PoseMatch, body_in_pose};
+use pose_match::PoseMatch;
 use dodge::{Dodge, Kind, Obstacle, standing_body};
 use hurdles::Hurdles;
 use balloon_pump::BalloonPump;
@@ -619,7 +620,7 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
     // Neck to hips: people further back, to fit more of them in.
     let size = if people.len() > 1 { h * 0.16 } else { h * 0.22 };
     let mut game = PoseMatch::new(false, seed);
-    let bodies = |target: Option<pose_match::Limbs>, pose: usize, into: f32| -> Vec<Body> {
+    let bodies = |target: Option<Limbs>, pose: usize, into: f32| -> Vec<Body> {
         people
             .iter()
             .enumerate()

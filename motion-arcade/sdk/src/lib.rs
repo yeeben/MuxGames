@@ -5,13 +5,14 @@
 //! A game is a crate built as a dynamic library against this one, with one
 //! `export_game!` line (see `abi`) and a `manifest.toml` beside it (see
 //! `manifest`). `ui` has the screens and pieces the built-in games share,
-//! and `fruit` their fruit drawings.
+//! `fruit` their fruit drawings and `poses` the poses players copy.
 
 pub mod abi;
 pub mod fruit;
 pub mod jump;
 pub mod manifest;
 pub mod party;
+pub mod poses;
 pub mod steps;
 pub mod strokes;
 mod shapes;

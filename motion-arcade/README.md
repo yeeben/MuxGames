@@ -956,6 +956,9 @@ A few more pieces the built-in games use:
   `Roster::seat_bodies` seats the bodies in view, and `people_line` tells the
   start screen how many people the camera sees.
 - `ui::count_down` runs the count of three before a round, ticks included.
+- `arcade_sdk::poses` has the 24 whole-body poses, `judge`, which says how
+  close a body is to one and whether it matches at a difficulty level, and the
+  stick figure that shows a pose.
 - `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
   `arcade_sdk::steps::Stepper` counts steps run on the spot, from the knees
   or the bounce of the shoulders.
@@ -1029,7 +1032,7 @@ synthesiser, and the simulated noisy hand.
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; places a hand from its knuckles, wrist or forearm when the fingers cannot be read; reads gestures |
 | `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
-| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
+| `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, the poses and how they are judged, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
 | `games/` | The fifteen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/host.rs` the library, pausing and packages, and `src/stage.rs` what they all use |
