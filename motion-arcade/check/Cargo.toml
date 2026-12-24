@@ -23,3 +23,4 @@ hurdles = { path = "../games/hurdles" }
 chop-chop = { path = "../games/chop-chop" }
 balloon-pump = { path = "../games/balloon-pump" }
 drum-roll = { path = "../games/drum-roll" }
+hippo-chomp = { path = "../games/hippo-chomp" }

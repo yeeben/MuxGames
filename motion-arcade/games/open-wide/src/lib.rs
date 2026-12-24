@@ -390,7 +390,7 @@ impl Game for OpenWide {
                             portrait: Some(spot(&seat.data)),
                         })
                         .collect();
-                    self.shell.draw_standings(g, input, "OPEN WIDE   ROUND OVER", &standings);
+                    self.shell.draw_standings(g, "OPEN WIDE   ROUND OVER", &standings);
                     return;
                 }
                 let player = self.players.seats.first().map(|seat| &seat.data);
@@ -399,7 +399,7 @@ impl Game for OpenWide {
                     ("BEST RUN", player.map_or(0, |p| p.best_streak).to_string(), AMBER),
                     ("GROSS THINGS", player.map_or(0, |p| p.gross).to_string(), if player.is_some_and(|p| p.gross > 0) { SICK } else { PAPER }),
                 ];
-                self.shell.draw_over(g, input, "OPEN WIDE   ROUND OVER", player.map_or(0, |p| p.score), stats);
+                self.shell.draw_over(g, "OPEN WIDE   ROUND OVER", player.map_or(0, |p| p.score), stats);
             }
         }
     }

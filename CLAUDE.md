@@ -94,9 +94,12 @@ round (in `check/src/main.rs`).
   closes by itself.
 - A healthy run ends with a line such as `Camera frames: 181 tracked, 0
   dropped.` About 30 frames are tracked each second.
-- Pose Match, Dodge, Jump Rope, Hurdles and Balloon Pump track whole bodies
-  as well as hands. A run of any of them also prints a line such as `Bodies: seen in
-  2757 of 2759 camera frames, at most 2 at once.`
+- Pose Match, Dodge, Jump Rope, Hurdles, Balloon Pump and Hippo Chomp track
+  whole bodies as well as hands. A run of any of them also prints a line such
+  as `Bodies: seen in 2757 of 2759 camera frames, at most 2 at once.`
+- Menus are worked with the mouse and the keyboard only. No hand presses a
+  button or pauses a round, so a run with `--game ID` sits on that game's
+  start screen until Return is pressed or START is clicked.
 - Open Wide tracks faces. A run of it also prints a line such as `Faces: seen
   in 240 of 241 camera frames, at most 1 at once. A mouth was open in 35 of
   them; the widest reading was 0.41.`

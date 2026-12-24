@@ -51,6 +51,7 @@ Keys
   Left and Right    turn the library's pages
   D                 in the library, the next difficulty: kids, normal, advanced
   Return or Space   press the main button on screen
+  The mouse         click any button, game card or difficulty
   T                 on a start screen: swap one player and two (the app counts
                     the faces in view by itself)
   M                 sound on or off
@@ -61,9 +62,8 @@ Keys
   C                 camera picture on or off
   Esc               back: pause a round, leave a game, quit from the library
 
-By hand
-  Hold a fingertip or palm on a button for 0.8 seconds to press it.
-  Hold an open palm still for 1 second to go back or pause.";
+Hands play the games and do nothing else: they press no buttons and cannot
+pause a round.";
 
 struct Opts {
     windowed: bool,
@@ -318,6 +318,7 @@ impl App {
             hands,
             confirm: std::mem::take(&mut self.confirm),
             typed: self.typed.take(),
+            mouse: (self.mouse_shown && self.mouse_moved.is_finite()).then_some(self.mouse),
             click: self.click.take(),
             fps: self.frame_times.len() as f32,
             latency_ms: self.tracker.latency_ms,
@@ -331,13 +332,13 @@ impl App {
         let mut out = Out::default();
         let mut shapes = Shapes::new(w, h);
         let brightness = if let Some(game) = self.game.as_mut() {
-            match self.pauser.update(&input, game.in_play(), game.open_palm_pauses(), back, w, h, &mut out) {
+            match self.pauser.update(&input, game.in_play(), back, w, h, &mut out) {
                 Step::Run => game.update(&input, w, h, &mut out),
                 Step::Hold => {}
                 Step::Leave => out.leave = true,
             }
             game.render(&mut shapes, &input);
-            self.pauser.render(&mut shapes, &input);
+            self.pauser.render(&mut shapes);
             game.camera_brightness()
         } else {
             let picked = self.library.update(&input, w, h, &mut out).and_then(|index| self.packages.list.get(index));

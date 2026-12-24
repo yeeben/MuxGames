@@ -2,7 +2,7 @@
 
 A Mac app that runs camera-controlled games. You play by moving your hands in
 front of the built-in camera, alone or two at a time, or with your whole body
-or your face, up to four at a time. It comes with fourteen games:
+or your face, up to four at a time. It comes with fifteen games:
 
 - **Blade Rush:** sweep a hand through flying fruit to slice it, with or
   without spike balls to dodge.
@@ -26,33 +26,31 @@ or your face, up to four at a time. It comes with fourteen games:
   before the time runs out.
 - **Balloon Pump:** run on the spot to pump up your balloon. The first one
   full wins.
+- **Hippo Chomp:** your arms are a hippo's jaws. Snap them shut on the fruit
+  floating past, and eat more than anyone else.
 
 It is set up for children. The library opens on the Kids difficulty, and
-nobody has to say how many are playing: the app counts who is in view.
+nobody has to say how many are playing: the app counts who is in view. Hands
+and bodies only play the games. Picking a game, starting a round and pausing
+are done with the mouse or the keyboard, by whoever is at the Mac.
 
 ![The library screen](docs/0-library.png)
 
 The library shows six games to a page. With more than six, PREVIOUS and NEXT
-buttons under the cards turn the pages: hold a fingertip on one, click it, or
-press the left and right arrow keys.
+buttons under the cards turn the pages: click one, or press the left and
+right arrow keys.
 
 ![The library's second page](docs/54-library-page-2.png)
 
 ## Difficulty
 
-Above the cards are three buttons: KIDS, NORMAL and ADVANCED. Hold a fingertip
-on one for 1.5 seconds, click it, or press D to go to the next. The choice
+Above the cards are three buttons: KIDS, NORMAL and ADVANCED. Click one, or
+press D to go to the next. The choice
 applies to every game, is shown on each game's start screen, and is kept for
 the next time the app runs. Until one has been chosen the library opens on
 KIDS. `./run.sh --level normal` sets it for one run only.
 
 ![The library with NORMAL chosen](docs/61-library-normal.png)
-
-It is three buttons and not a slider on purpose. A hand in the air cannot hold
-a slider's knob steady or let go of it at a chosen spot, and nothing in the
-games needs more than a few steps. Resting on one of three big buttons is the
-same move as choosing a game. The buttons sit above the cards, where a hand
-reaching for a game does not pass.
 
 Normal is each game as its section below describes it. Kids slows things
 down, puts less on screen at once, makes what you hit or catch with bigger,
@@ -78,6 +76,7 @@ Advanced.
 | Chop Chop | A chop is a hand moving down 0.07 of the screen's height within 0.5 seconds; 6 slices to a carrot | 0.10 of the height within 0.35 seconds; 8 slices | 0.14 of the height within 0.3 seconds; 10 slices |
 | Drum Roll | A round is 20 seconds; a hit is a hand moving down 0.06 of the screen's height within 0.5 seconds | 30 seconds; 0.09 of the height within 0.35 seconds | 30 seconds; 0.12 of the height within 0.3 seconds |
 | Balloon Pump | 30 steps fill a balloon; up to 45 seconds; a bounce of 0.04 shoulder widths is a step when the knees are out of view | 50 steps; up to 60 seconds; 0.05 shoulder widths | 80 steps; up to 75 seconds; 0.07 shoulder widths |
+| Hippo Chomp | A round is 45 seconds; hands 1.2 shoulder widths apart to open and 0.9 to chomp; a bite reaches 1.1 shoulder widths; a fruit every 1.1 seconds, floating at 0.16 of the screen's height a second | 60 seconds; 1.5 and 0.7; 0.85; every 0.8 seconds at 0.24 | 60 seconds; 1.8 and 0.6; 0.65; every 0.6 seconds at 0.34 |
 
 ![Blade Rush on Kids, halfway through a round: five lives and little in the air](docs/64-blade-rush-kids.png)
 
@@ -127,41 +126,24 @@ inside the app as packages.
 Stand or sit so the camera can see your hands, about an arm's length or more
 from the screen.
 
-To choose anything on screen, hold a fingertip on it for 0.8 seconds, or for
-1.5 seconds in the library. In every game but Bubble Pop the pointer follows
-your palm, so there you hold your palm on it.
+Menus are worked with the mouse or the keyboard, not by hand. Click a game's
+card, a difficulty, START or any other button, and it is pressed at once. A
+button lightens while the mouse pointer is over it. When the app fills the
+screen, the pointer shows while the mouse is in use and hides 3 seconds after
+it last moved.
 
-A mouse click on any button presses it at once, on every screen. When the app
-fills the screen, the mouse pointer shows while the mouse is in use and hides
-3 seconds after it last moved.
+Hands only play. An earlier version pressed a button when a hand was held on
+it, but in these games hands are in view all the time and kept pressing
+things by accident, so a hand on a button now does nothing.
 
-Buttons are made hard to press by accident, because hands are often already
-in view when a screen appears: still raised from picking the game, or busy in
-a round when the results come up.
+The button that goes back a screen (LIBRARY, or MODES on the results of Blade
+Rush and Bubble Pop) is always just left of the screen's main button: before
+START or the mode buttons, before PLAY AGAIN, and before RESUME in the middle
+of the pause screen.
 
-- A button cannot be pressed for the first 0.8 seconds it is on screen, and
-  is drawn dimmed until it can.
-- Nor can it be pressed until no hand has been on it, or just beside it, for
-  0.3 seconds. A hand resting on a button as it appears has to move away and
-  come back, and the button says so. This goes by where hands are, not which
-  hands they are, so a hand the camera loses for a moment gets no second
-  chance.
-- The library is the exception: its cards and page buttons do not ask a hand
-  to move away and come back. They take the longer 1.5-second hold instead.
-  So a hand left resting on NEXT turns a page every 2.3 seconds: the new
-  button's 0.8-second delay, then its hold.
-- The button that goes back a screen (LIBRARY, or MODES on the results of
-  Blade Rush and Bubble Pop) is always just left of the screen's main
-  button: before START or the mode buttons, before PLAY AGAIN, and before
-  RESUME in the middle of the pause screen. A corner of the screen is hard
-  to reach with a hand.
-- A game's START button, or its mode buttons, sit low on the start screen,
-  under the line that says how many will play.
+![A start screen: LIBRARY just left of START](docs/14-catch-start.png)
 
-![A start screen: LIBRARY just left of START, both low down](docs/14-catch-start.png)
-
-The keys below do the same without a hand, and neither they nor the mouse are
-delayed.
+The keys below do the same as the buttons.
 
 | Key | What it does |
 | --- | --- |
@@ -185,9 +167,9 @@ each game and mode at each difficulty, with the chosen difficulty in
 ## Starting a round
 
 Picking a game opens its start screen at once. There is no check of where you
-are standing first, and nothing to hold your hands up for: each start screen
-says whether the camera can see a hand, a body or a face, and START begins the
-round.
+are standing first. A start screen says in its bottom corner how many hands
+the camera can see, and the body games say how many people. Click START or
+press Return to begin the round.
 
 Nobody chooses how many play. The eight hand games (Blade Rush, Bubble Pop,
 Volleyball, Catch, Goalie, Whack-a-Mole, Chop Chop and Drum Roll) can be played by one or
@@ -205,8 +187,8 @@ Each player keeps the two hands on their half that are nearest the camera, and
 any others are ignored. The camera follows up to six hands so that people
 behind cannot crowd the players out.
 
-In the body and face games (Pose Match, Dodge, Open Wide, Jump Rope, Hurdles
-and Balloon Pump) everyone in view plays, up to four.
+In the body and face games (Pose Match, Dodge, Open Wide, Jump Rope, Hurdles,
+Balloon Pump and Hippo Chomp) everyone in view plays, up to four.
 
 ![A start screen with two people in view](docs/21-players-two.png)
 
@@ -215,13 +197,12 @@ and Balloon Pump) everyone in view plays, up to four.
 - **Step away and the round pauses.** When a player's hands have been out of
   view for 2 seconds the round stops, and says who it is waiting for. It counts
   back in from 2 seconds when the hands return.
-- **An open palm means "back".** Hold an open palm still for 1 second. On a
-  game's start or results screen it goes back to the library. During a round it
-  pauses, except in the games you play with open palms (Volleyball, Catch, Goalie,
-  Whack-a-Mole and Bubble Pop's Color match), where it would go off by accident. A ring fills
-  while you hold, so you can see it coming.
-- **Esc does the same** from the keyboard. On the pause screen, hold a hand on
-  RESUME or LIBRARY, or press Return to resume or Esc to leave.
+- **Esc pauses a round.** On the pause screen, click RESUME or LIBRARY, or
+  press Return to resume or Esc to leave. On a game's start or results screen
+  Esc goes back to the library.
+- **Nothing a hand does pauses a round.** An open hand held still used to
+  mean "back". A hand resting in view at the side of a game, as in Open Wide,
+  set that off by accident, so it was taken out of every game.
 
 ![The pause screen](docs/23-paused-menu.png)
 
@@ -231,7 +212,8 @@ The eight hand games each have a two-player round, played when two people are
 in view on the start screen (see [Starting a round](#starting-a-round)).
 The body and face games take up to four instead (see [Pose Match](#pose-match),
 [Dodge](#dodge), [Open Wide](#open-wide), [Jump Rope](#jump-rope),
-[Hurdles](#hurdles) and [Balloon Pump](#balloon-pump)). In a two-player round each player has half of the screen
+[Hurdles](#hurdles), [Balloon Pump](#balloon-pump) and
+[Hippo Chomp](#hippo-chomp)). In a two-player round each player has half of the screen
 and their own score, and whatever the game throws at one half it throws at the
 other as a mirror image, so both get the same round. The results screen names
 the winner. Two-player scores are not added to the top-five lists.
@@ -281,8 +263,7 @@ movement: a flick of the wrist moves a fingertip a long way and the palm hardly
 at all. Press `P` while playing to swap between palm and index fingertip and
 compare. The design document describes a fingertip blade.
 
-There are two modes. Hold a hand on one on the start screen, or press `1` or
-`2`. Return starts the one you played last.
+There are two modes. Click one on the start screen, or press `1` or `2`. Return starts the one you played last.
 
 - **Classic:** spike balls fly among the fruit. Slicing one costs one of your
   3 lives; lose all 3 and the round ends early.
@@ -460,8 +441,7 @@ numbered from the left, and someone who walks in later joins.
 - With one player the results show poses matched and the fastest and average
   times, and the score joins the top five. With more, the results rank
   everyone, and the scores are not kept.
-- An open palm does not pause it, since poses are struck with open hands. Esc
-  does, and so does everyone leaving the camera's view.
+- Esc pauses it, and so does everyone leaving the camera's view.
 
 ![Pose Match](docs/49-pose-match.png)
 ![Pose Match with three players](docs/52-pose-match-group.png)
@@ -496,8 +476,7 @@ back far enough for the camera to see your head, shoulders and hips.
   while you are still crouched from the last one can be got under too.
 - With one player the results show obstacles dodged, the best run and hits,
   and the score joins the top five. With more, the results rank everyone.
-- An open palm does not pause it; Esc does, and so does everyone leaving the
-  camera's view.
+- Esc pauses it, and so does everyone leaving the camera's view.
 
 ![Dodge](docs/56-dodge.png)
 ![Dodge with three players](docs/58-dodge-group.png)
@@ -539,8 +518,7 @@ clearly.
   five. With more, the results rank everyone.
 - Someone the camera loses for a moment keeps their score when it finds them
   again near where they were. Nobody new joins once the count is over.
-- Esc pauses it, and so do an open palm and everyone leaving the camera's
-  view.
+- Esc pauses it, and so does everyone leaving the camera's view.
 
 ![Open Wide](docs/66-open-wide.png)
 ![Open Wide with three players](docs/69-open-wide-group.png)
@@ -577,8 +555,7 @@ shoulders; it does not need to see your feet.
 - With one player the results show jumps, the best run and trips, and the
   score joins the top five. With more, the results rank everyone, with a
   picture of each player's face cut from the camera.
-- An open palm does not pause it, since arms go everywhere. Esc does, and so
-  does everyone leaving the camera's view.
+- Esc pauses it, and so does everyone leaving the camera's view.
 
 ![Jump Rope](docs/72-jump-rope.png)
 ![Jump Rope with three players](docs/75-jump-rope-group.png)
@@ -616,8 +593,7 @@ a jump is read from the shoulders in the same way.
 - With one player the results show hurdles cleared, the best run and whether
   the run was clean, and the score joins the top five. With more, the results
   rank everyone, each with their face.
-- An open palm does not pause it. Esc does, and so does everyone leaving the
-  camera's view.
+- Esc pauses it, and so does everyone leaving the camera's view.
 
 ![Hurdles](docs/78-hurdles.png)
 ![Hurdles with three players](docs/81-hurdles-group.png)
@@ -643,7 +619,7 @@ screen comes down with it.
   same hand, so the chop still counts.
 - With two players each has a board on their own half, and the most slices
   wins.
-- An open palm does not pause it. Esc does, and so does stepping away.
+- Esc pauses it, and so does stepping away.
 
 ![Chop Chop](docs/84-chop-chop.png)
 ![Chop Chop with two players](docs/87-chop-chop-2p.png)
@@ -667,7 +643,7 @@ holds a drumstick on screen.
   beats. The results also show the most beats in any one second, beats a
   second, and how many were on each drum.
 - With two players each has a kit on their own half, and the most beats wins.
-- An open palm does not pause it. Esc does, and so does stepping away.
+- Esc pauses it, and so does stepping away.
 
 ![Drum Roll](docs/96-drum-roll.png)
 ![Drum Roll with two players](docs/99-drum-roll-2p.png)
@@ -695,12 +671,47 @@ little. The first to fill their balloon wins.
   seconds if you did not fill it. It joins the top five.
 - With more, the results rank everyone, each with their face: a full balloon
   first, then by steps.
-- An open palm does not pause it. Esc does, and so does everyone leaving the
-  camera's view.
+- Esc pauses it, and so does everyone leaving the camera's view.
 
 ![Balloon Pump](docs/90-balloon-pump.png)
 ![Balloon Pump with three players](docs/93-balloon-pump-group.png)
 ![Balloon Pump results](docs/94-balloon-pump-group-results.png)
+
+## Hippo Chomp
+
+Your arms are a hippo's jaws. Fruit floats across the screen: get your open
+jaws round a piece and snap them shut to eat it. Everyone in view plays, up
+to four, each with a hippo in their own colour, and whoever eats the most
+wins.
+
+- Hold your hands apart, one high and one low, like a mouth held open. The
+  hippo's top jaw sits on your higher hand and its bottom jaw on your lower
+  one. A ring between them shows what a bite would take in. It turns green
+  once your hands are far enough apart for the next bite to count: 1.5 times
+  the width of your shoulders.
+- Bring your hands together, to within 0.7 shoulder widths, and the hippo
+  chomps. Every fruit inside the ring is eaten, a point each. A chomp on
+  nothing costs nothing.
+- You have to open wide again before the next chomp, so clapping fast with
+  your hands close together does nothing.
+- Everything is measured in your own shoulder widths, so it is the same for
+  a child standing far back as for an adult up close. A bite reaches 0.85
+  shoulder widths from the middle of the mouth.
+- With one player a fruit sets off from one side every 0.8 seconds, and with
+  more players more often. It floats across level, at 0.24 of the screen's
+  height a second, at about the height of one player's arms: each player's
+  in turn. It passes everyone on its way, so anyone can take it.
+- A round is 60 seconds, after a count of 3. Nobody new joins once the count
+  is over, and someone the camera loses for a moment keeps their score.
+- Hands that meet can hide each other from the camera. If it loses a wrist
+  while your hands are closing fast and are already less than a shoulder
+  width apart, that counts as a chomp too.
+- With one player the score is the fruit eaten, and it joins the top five.
+  With more, the results rank everyone, each with their face.
+- Esc pauses it, and so does everyone leaving the camera's view.
+
+![Hippo Chomp](docs/102-hippo-chomp.png)
+![Hippo Chomp with three players](docs/105-hippo-chomp-group.png)
 
 ## Sound
 
@@ -718,7 +729,8 @@ in Jump Rope and Hurdles each jump in a run is a note higher than the last.
 In Chop Chop each chop knocks on the board and a finished carrot rings, and in
 Balloon Pump each step puffs, on a note that climbs as the balloon fills. In
 Drum Roll the left drum thuds, the right one cracks, and the cymbal crashes
-every 25 beats.
+every 25 beats. In Hippo Chomp the jaws clack shut, and each fruit eaten
+plays a rising note.
 
 The design document names the `kira` crate for audio. This uses `cpal`, a
 smaller library that only opens the sound output, because nothing needs loading
@@ -805,7 +817,7 @@ the app decides whether to pause.
 The app looks for packages in three places, in this order:
 
 1. inside itself, in `Contents/Resources/games`, where `run.sh` puts the
-   fourteen built-in games;
+   fifteen built-in games;
 2. `~/Library/Application Support/MotionArcade/games`, where you install your
    own;
 3. any folder given with `--games DIR`.
@@ -897,6 +909,10 @@ A few more pieces the built-in games use:
 - `arcade_sdk::strokes::Strokes` reads quick downward strokes of a hand, for
   a chop or a hit on a drum. It carries on with a hand the camera lost for a
   moment in the middle of a swing.
+- `arcade_sdk::Button` is a menu button for a game with menus of its own.
+  Place it, call `update` every frame, and it returns true on the frame it is
+  clicked. `ui::Shell` already has START, PLAY AGAIN and LIBRARY. Give a
+  button a key as well; no button is pressed by hand.
 
 ## Checking it without a camera
 
@@ -910,7 +926,8 @@ camera or sound card: one-player rounds, two-player rounds, rounds for three,
 the count of players and the pause screens. It saves pictures (BMP files) of each screen and a sound
 recording (WAV file) of each round, which you can listen to. It fails if a
 stand-in hand scores nothing, a round never ends, a round's sound is silent or
-clips, a second face in view does not make it a two-player round, the quicker of two scripted
+clips, a hand resting on a button presses it, an open hand held still pauses a
+round, a second face in view does not make it a two-player round, the quicker of two scripted
 players does not win, or a spike ball ever appears in Blade Rush's Just fruit
 mode.
 
@@ -949,7 +966,7 @@ synthesiser, and the simulated noisy hand.
 | `src/app.rs` | Window, frame loop, keys, switching between screens, hot reload |
 | `src/packages.rs` | Finds game packages, checks their fingerprints, loads them |
 | `src/library.rs` | The screen where you pick a game |
-| `src/pause.rs` | Pausing when players step away; open palm and Esc as "back" |
+| `src/pause.rs` | Pausing when players step away or Esc is pressed |
 | `src/players.rs` | How many players there are, from the faces in view; which hands belong to which player, and which to ignore |
 | `src/faces.rs` | Gives each face in view an id that stays the same, and reads how far open its mouth is |
 | `src/motion.rs` | The motion grid |
@@ -959,7 +976,7 @@ synthesiser, and the simulated noisy hand.
 | `src/render.rs` | Draws the camera picture, a game's shapes, and round cut-outs of the camera picture on the GPU |
 | `src/audio.rs` | Synthesises and plays sound |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
-| `games/` | The fourteen built-in games, one crate each, with their manifests |
+| `games/` | The fifteen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `check/` | `arcade-check`, the scripted test rounds |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
@@ -972,12 +989,8 @@ stand-in hands, and by running the real app with nobody in front of the camera
 (it starts every game from its package and drops no frames). None of it has
 been played by a person yet. In particular:
 
-- The 0.8 seconds before a new button can be pressed, the 0.3 seconds it must
-  be clear of hands, the margin round it, and the library's 1.5-second hold
-  are set by reasoning. They may feel slow, or still let a drifting hand
-  through.
-- Mouse clicks were checked by scripted clicks on the buttons, not with a
-  real mouse in the app's window.
+- Buttons are pressed with the mouse only. That was checked by scripted
+  clicks on the buttons, not with a real mouse in the app's window.
 - Every number that Kids and Advanced change is set by reasoning, and no
   child has played Kids. The stand-in hands show that each level can be
   played and that Kids has less going on than Normal, not that it feels
@@ -991,13 +1004,10 @@ been played by a person yet. In particular:
   anyone striking them. C and M ask for bent arms that a flat picture may
   read badly, K and Flamingo are balances, and A's arms are only 27 degrees
   from Arms up, so it is told apart by the feet.
-- The difficulty buttons are near the top of the screen, at about a sixth
-  of the way down. A small child standing far back may not reach them; the
-  D key and the mouse do the same.
 - How much movement pops a bubble is a guess.
 - With no check before a round, nothing tells a player they are too near,
-  too far or in the dark; the start screens only say whether a hand, a body
-  or a face is in view. Bystanders' hands are no longer told from players'
+  too far or in the dark; the start screens only say how many hands or
+  people are in view. Bystanders' hands are no longer told from players'
   by size: each player just keeps their two nearest.
 - Counting the players from the faces in view has only been tried with a
   scripted count. Nobody has checked that two children side by side are both
@@ -1024,9 +1034,14 @@ been played by a person yet. In particular:
   shoulder widths, a fast one may be too quick for 30 pictures a second, and
   swaying or nodding may count as steps. 50 steps may be too many or too
   few.
-- An open palm held still for a second on a game's start screen goes back to
-  the library. The palm-pointer games invite an open hand, so this may go off
-  by accident.
+- Hippo Chomp has only been played by stand-in bodies. Nobody knows yet how
+  well the camera follows two wrists held out in front of a body, or how
+  often it loses them as the hands meet. Counting wrists lost while closing
+  fast as a chomp is a guess at that. A clap in passing, or arms dropped to
+  the sides and lifted again, may count as a chomp. How far apart is "open",
+  how near is "shut", the reach of a bite and the fruit's speed are set by
+  reasoning. Fruit floats level with one player's arms in turn, so a small
+  child beside an adult may find some of it out of reach.
 - Nobody has listened to the sounds.
 - Volleyball's slow fall and points, and Whack-a-Mole's timings (how long a mole stays up,
   how close the mallet must be, how far it must lift before it can hit the
@@ -1076,6 +1091,10 @@ been played by a person yet. In particular:
 - A game's code decides how bright the camera picture is behind it from moment
   to moment. Of the manifest's `camera_layer` values only `"off"` changes
   anything. `hands` is read and not used: every game gets hand tracking.
+- Menus are worked with the mouse and the keyboard. The design document has
+  a fingertip held on a target for 0.8 seconds select it, and an open palm
+  held still mean "back". Both were built and then taken out: hands that are
+  in view to play kept pressing buttons and pausing rounds by accident.
 - There is no framing check. Picking a game opens its start screen, the
   hand games count the faces in view there to choose between one player and
   two, and no lanes or hand sizes are recorded, so a bystander's hands are

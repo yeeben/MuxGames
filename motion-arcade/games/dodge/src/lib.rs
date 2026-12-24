@@ -600,7 +600,7 @@ impl Game for Dodge {
                         .iter()
                         .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p), portrait: None })
                         .collect();
-                    self.shell.draw_standings(g, input, "DODGE   ROUND OVER", &standings);
+                    self.shell.draw_standings(g, "DODGE   ROUND OVER", &standings);
                     return;
                 }
                 let player = self.players.first();
@@ -610,7 +610,7 @@ impl Game for Dodge {
                     ("HITS", player.map_or(0, |p| p.hits).to_string(), PAPER),
                 ];
                 let score = player.map_or(0, |p| p.score);
-                self.shell.draw_over(g, input, "DODGE   ROUND OVER", score, stats);
+                self.shell.draw_over(g, "DODGE   ROUND OVER", score, stats);
             }
         }
     }
@@ -625,11 +625,6 @@ impl Game for Dodge {
 
     fn in_play(&self) -> bool {
         self.shell.playing()
-    }
-
-    fn open_palm_pauses(&self) -> bool {
-        // Hands go everywhere while dodging.
-        false
     }
 
     fn wants_bodies(&self) -> bool {

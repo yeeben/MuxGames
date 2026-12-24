@@ -400,7 +400,7 @@ impl Game for WhackAMole {
                         ("MOST ON ONE MOLE", self.most_on_one.map(|n| n.to_string())),
                         ("MOLES THAT GOT AWAY", self.escaped.map(|n| n.to_string())),
                     ];
-                    self.shell.draw_versus(g, input, "WHACK-A-MOLE   TWO PLAYERS   ROUND OVER", self.score, &rows);
+                    self.shell.draw_versus(g, "WHACK-A-MOLE   TWO PLAYERS   ROUND OVER", self.score, &rows);
                     return;
                 }
                 let stats = [
@@ -408,7 +408,7 @@ impl Game for WhackAMole {
                     ("MOST ON ONE", self.most_on_one[0].to_string(), AMBER),
                     ("GOT AWAY", self.escaped[0].to_string(), PAPER),
                 ];
-                self.shell.draw_over(g, input, "WHACK-A-MOLE   ROUND OVER", self.score[0], stats);
+                self.shell.draw_over(g, "WHACK-A-MOLE   ROUND OVER", self.score[0], stats);
             }
         }
     }
@@ -425,10 +425,6 @@ impl Game for WhackAMole {
         self.shell.playing()
     }
 
-    fn open_palm_pauses(&self) -> bool {
-        // This game is played with open palms, so they cannot also mean "pause".
-        false
-    }
 }
 
 const EARTH: u32 = 0x6B4A2F;

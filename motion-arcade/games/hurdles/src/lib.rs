@@ -367,7 +367,7 @@ impl Game for Hurdles {
                             portrait: Some(seat.data.head),
                         })
                         .collect();
-                    self.shell.draw_standings(g, input, "HURDLES   RACE OVER", &standings);
+                    self.shell.draw_standings(g, "HURDLES   RACE OVER", &standings);
                     return;
                 }
                 let player = self.players.seats.first().map(|seat| &seat.data);
@@ -376,7 +376,7 @@ impl Game for Hurdles {
                     ("BEST RUN", player.map_or(0, |p| p.best_streak).to_string(), AMBER),
                     ("CLEAN RUN", if player.is_some_and(|p| p.clean) { format!("+{CLEAN_BONUS}") } else { "NO".to_string() }, if player.is_some_and(|p| p.clean) { GREEN } else { PAPER }),
                 ];
-                self.shell.draw_over(g, input, "HURDLES   RACE OVER", player.map_or(0, |p| p.score), stats);
+                self.shell.draw_over(g, "HURDLES   RACE OVER", player.map_or(0, |p| p.score), stats);
             }
         }
     }
@@ -391,11 +391,6 @@ impl Game for Hurdles {
 
     fn in_play(&self) -> bool {
         self.shell.playing()
-    }
-
-    fn open_palm_pauses(&self) -> bool {
-        // Hands go everywhere while jumping.
-        false
     }
 
     fn wants_bodies(&self) -> bool {

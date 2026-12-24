@@ -112,7 +112,7 @@ impl Game for __TYPE__ {
                     ("A DOT EVERY", if self.touched > 0 { format!("{:.1} S", ROUND_SECONDS / self.touched as f32) } else { "-".into() }, AMBER),
                     ("SECONDS", format!("{ROUND_SECONDS:.0}"), PAPER),
                 ];
-                self.shell.draw_over(g, input, "__UPPER__   ROUND OVER", self.score, stats);
+                self.shell.draw_over(g, "__UPPER__   ROUND OVER", self.score, stats);
             }
         }
     }

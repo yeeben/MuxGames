@@ -567,7 +567,7 @@ impl Game for PoseMatch {
                         .iter()
                         .map(|p| Standing { label: p.label(), color: p.color(), score: p.score, detail: summary(p), portrait: None })
                         .collect();
-                    self.shell.draw_standings(g, input, "POSE MATCH   ROUND OVER", &standings);
+                    self.shell.draw_standings(g, "POSE MATCH   ROUND OVER", &standings);
                     return;
                 }
                 let empty = Vec::new();
@@ -580,7 +580,7 @@ impl Game for PoseMatch {
                     ("FASTEST", fastest, AMBER),
                     ("AVERAGE", average, PAPER),
                 ];
-                self.shell.draw_over(g, input, "POSE MATCH   ROUND OVER", score, stats);
+                self.shell.draw_over(g, "POSE MATCH   ROUND OVER", score, stats);
             }
         }
     }
@@ -596,11 +596,6 @@ impl Game for PoseMatch {
 
     fn in_play(&self) -> bool {
         self.shell.playing()
-    }
-
-    fn open_palm_pauses(&self) -> bool {
-        // Poses are struck with open hands, so they cannot also mean "pause".
-        false
     }
 
     fn wants_bodies(&self) -> bool {

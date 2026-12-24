@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{DwellButton, Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, draw_pointer, note};
+use arcade_sdk::{Button, Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note};
 use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Scores};
 use arcade_sdk::fruit::{self as art, Kind};
 
@@ -114,12 +114,12 @@ pub struct BladeRush {
     /// One score list per mode: Classic, then Just fruit.
     scores: [Scores; 2],
     /// The start screen's Classic button.
-    start: DwellButton,
-    just_fruit: DwellButton,
-    again: DwellButton,
+    start: Button,
+    just_fruit: Button,
+    again: Button,
     /// On the results: back to the start screen, to change mode.
-    modes: DwellButton,
-    library: DwellButton,
+    modes: Button,
+    library: Button,
     /// Sounds made this frame, each with the screen x it came from, if any.
     sounds: Vec<(Sfx, Option<f32>)>,
     /// The whole second last ticked, in the round's closing seconds.
@@ -228,11 +228,11 @@ impl BladeRush {
             mode: Mode::Classic,
             rng: Rng::new(seed),
             scores: [Scores::load("blade-rush", saved), Scores::load("blade-rush-just-fruit", saved)],
-            start: DwellButton::new(),
-            just_fruit: DwellButton::new(),
-            again: DwellButton::new(),
-            modes: DwellButton::new(),
-            library: DwellButton::new(),
+            start: Button::new(),
+            just_fruit: Button::new(),
+            again: Button::new(),
+            modes: Button::new(),
+            library: Button::new(),
             sounds: Vec::new(),
             last_tick: 0,
             level: Level::Normal,
@@ -807,12 +807,7 @@ impl BladeRush {
                 g.text_centered(x, button.y + button.h + 38.0 * u, 2.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
             }
         }
-        let hint = if input.cursors.is_empty() {
-            ("NO HAND IN VIEW. RAISE A HAND, OR PRESS 1 OR 2.", AMBER)
-        } else {
-            ("HOLD YOUR HAND ON A MODE, OR PRESS 1 OR 2", MUTED)
-        };
-        g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
+        g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, "CLICK A MODE, OR PRESS 1 OR 2", rgb(MUTED, 1.0));
         ui::draw_back(g, &self.library, "LIBRARY");
     }
 
@@ -900,7 +895,6 @@ impl Game for BladeRush {
         match self.phase {
             Phase::Ready => {
                 self.draw_ready(g, input);
-                input.cursors.iter().for_each(|c| draw_pointer(g, c));
             }
             Phase::Playing => {
                 self.draw_world(g, input.now);
@@ -909,7 +903,6 @@ impl Game for BladeRush {
             Phase::Over { previous_best } => {
                 self.draw_world(g, input.now);
                 self.draw_over(g, previous_best);
-                input.cursors.iter().for_each(|c| draw_pointer(g, c));
             }
         }
     }

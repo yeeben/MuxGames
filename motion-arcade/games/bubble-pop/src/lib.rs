@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{DwellButton, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, draw_pointer, note};
+use arcade_sdk::{Button, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, note};
 use arcade_sdk::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Scores};
 
 const ROUND_SECONDS: f32 = 60.0;
@@ -158,11 +158,11 @@ pub struct BubblePop {
     rng: Rng,
     /// One score list per mode: Zen, then Color match.
     scores: [Scores; 2],
-    zen: DwellButton,
-    color: DwellButton,
-    again: DwellButton,
-    modes: DwellButton,
-    library: DwellButton,
+    zen: Button,
+    color: Button,
+    again: Button,
+    modes: Button,
+    library: Button,
     /// One player or two, chosen on the start screen.
     w: f32,
     h: f32,
@@ -200,11 +200,11 @@ impl BubblePop {
             mode: Mode::Zen,
             rng: Rng::new(seed),
             scores: [Scores::load("bubble-pop-zen", saved), Scores::load("bubble-pop-color-match", saved)],
-            zen: DwellButton::new(),
-            color: DwellButton::new(),
-            again: DwellButton::new(),
-            modes: DwellButton::new(),
-            library: DwellButton::new(),
+            zen: Button::new(),
+            color: Button::new(),
+            again: Button::new(),
+            modes: Button::new(),
+            library: Button::new(),
             w: 1440.0,
             h: 900.0,
             score: 0,
@@ -607,14 +607,8 @@ impl BubblePop {
             }
         }
 
-        let hint = if input.players == 2 {
-            ("HOLD A HAND ON START, OR PRESS RETURN", MUTED)
-        } else if input.cursors.is_empty() {
-            ("NO HAND IN VIEW. RAISE A HAND, OR PRESS 1 OR 2.", 0xFFB020)
-        } else {
-            ("HOLD YOUR FINGER ON A MODE, OR PRESS 1 OR 2", MUTED)
-        };
-        g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
+        let hint = if input.players == 2 { "CLICK START, OR PRESS RETURN" } else { "CLICK A MODE, OR PRESS 1 OR 2" };
+        g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, hint, rgb(MUTED, 1.0));
         ui::draw_back(g, &self.library, "LIBRARY");
     }
 
@@ -733,7 +727,6 @@ impl Game for BubblePop {
         match self.phase {
             Phase::Ready => {
                 self.draw_ready(g, input);
-                input.cursors.iter().for_each(|c| draw_pointer(g, c));
             }
             Phase::Playing => {
                 self.draw_bubbles(g);
@@ -743,7 +736,6 @@ impl Game for BubblePop {
             Phase::Over { previous_best } => {
                 self.draw_bubbles(g);
                 self.draw_over(g, previous_best);
-                input.cursors.iter().for_each(|c| draw_pointer(g, c));
             }
         }
     }
@@ -759,11 +751,6 @@ impl Game for BubblePop {
 
     fn in_play(&self) -> bool {
         self.phase == Phase::Playing
-    }
-
-    fn open_palm_pauses(&self) -> bool {
-        // In Color match an open palm is how you pop pink bubbles.
-        self.mode != Mode::ColorMatch
     }
 
     fn wants_motion(&self) -> bool {

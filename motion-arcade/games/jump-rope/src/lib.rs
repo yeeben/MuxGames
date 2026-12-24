@@ -295,7 +295,7 @@ impl Game for JumpRope {
                         .iter()
                         .map(|seat| Standing { label: seat.label(), color: seat.color(), score: seat.data.jumps, detail: summary(seat), portrait: Some(seat.data.head) })
                         .collect();
-                    self.shell.draw_standings(g, input, "JUMP ROPE   ROUND OVER", &standings);
+                    self.shell.draw_standings(g, "JUMP ROPE   ROUND OVER", &standings);
                     return;
                 }
                 let player = self.players.seats.first().map(|seat| &seat.data);
@@ -304,7 +304,7 @@ impl Game for JumpRope {
                     ("BEST RUN", player.map_or(0, |p| p.best_streak).to_string(), AMBER),
                     ("TRIPS", player.map_or(0, |p| p.trips).to_string(), PAPER),
                 ];
-                self.shell.draw_over(g, input, "JUMP ROPE   ROUND OVER", player.map_or(0, |p| p.jumps), stats);
+                self.shell.draw_over(g, "JUMP ROPE   ROUND OVER", player.map_or(0, |p| p.jumps), stats);
             }
         }
     }
@@ -319,11 +319,6 @@ impl Game for JumpRope {
 
     fn in_play(&self) -> bool {
         self.shell.playing()
-    }
-
-    fn open_palm_pauses(&self) -> bool {
-        // Hands go everywhere while jumping.
-        false
     }
 
     fn wants_bodies(&self) -> bool {

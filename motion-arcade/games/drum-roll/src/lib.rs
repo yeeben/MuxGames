@@ -351,7 +351,7 @@ impl Game for DrumRoll {
                         ("MOST IN A SECOND", self.fastest.map(|n| n.to_string())),
                         ("LEFT AND RIGHT DRUM", self.beats.map(|drums| format!("{} AND {}", drums[0], drums[1]))),
                     ];
-                    self.shell.draw_versus(g, input, "DRUM ROLL   TWO PLAYERS   TIME IS UP", totals, &rows);
+                    self.shell.draw_versus(g, "DRUM ROLL   TWO PLAYERS   TIME IS UP", totals, &rows);
                     return;
                 }
                 let stats = [
@@ -359,7 +359,7 @@ impl Game for DrumRoll {
                     ("A SECOND", format!("{:.1}", totals[0] as f32 / seconds), PAPER),
                     ("LEFT AND RIGHT", format!("{} AND {}", self.beats[0][0], self.beats[0][1]), PAPER),
                 ];
-                self.shell.draw_over(g, input, "DRUM ROLL   BEATS PLAYED", totals[0], stats);
+                self.shell.draw_over(g, "DRUM ROLL   BEATS PLAYED", totals[0], stats);
             }
         }
     }
@@ -376,10 +376,6 @@ impl Game for DrumRoll {
         self.shell.playing()
     }
 
-    fn open_palm_pauses(&self) -> bool {
-        // A drumming hand is often an open one.
-        false
-    }
 }
 
 /// The picture on this game's library card: two drums, a cymbal and a pair

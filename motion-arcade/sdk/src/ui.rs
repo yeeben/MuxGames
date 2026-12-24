@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::{Shapes, rgb};
-use crate::{DwellButton, Input, Level, Out, Sfx, Wave, note};
+use crate::{Button, Input, Level, Out, Sfx, Wave, note};
 
 pub const CYAN: u32 = 0x3DD9FF;
 pub const AMBER: u32 = 0xFFB020;
@@ -146,7 +146,7 @@ pub const BUTTON_GAP: f32 = 24.0;
 /// Places the button that goes back a screen and a screen's main button side
 /// by side, the pair centred on `cx`: back on the left, where it always is,
 /// then the main button, `main_w` wide. Both are `height` tall.
-pub fn place_back_and_main(back: &mut DwellButton, main: &mut DwellButton, cx: f32, y: f32, main_w: f32, height: f32, h: f32) {
+pub fn place_back_and_main(back: &mut Button, main: &mut Button, cx: f32, y: f32, main_w: f32, height: f32, h: f32) {
     let u = h / 900.0;
     let back_w = 300.0 * u;
     let x = cx - (back_w + BUTTON_GAP * u + main_w) / 2.0;
@@ -155,7 +155,7 @@ pub fn place_back_and_main(back: &mut DwellButton, main: &mut DwellButton, cx: f
 }
 
 /// Draws the back button with an arrow before its label, such as "LIBRARY".
-pub fn draw_back(g: &mut Shapes, back: &DwellButton, label: &str) {
+pub fn draw_back(g: &mut Shapes, back: &Button, label: &str) {
     let u = g.unit();
     g.rrect(back.x, back.y, back.w, back.h, 22.0 * u, rgb(0x232A35, 1.0));
     let (x, y, size) = (back.x + 34.0 * u, back.y + back.h / 2.0, 13.0 * u);
@@ -164,8 +164,7 @@ pub fn draw_back(g: &mut Shapes, back: &DwellButton, label: &str) {
     let room = back.w - 78.0 * u;
     let px = (4.5 * u).min(room / Shapes::text_width(1.0, label).max(1.0));
     g.text_centered(back.x + 58.0 * u + room / 2.0, y - 3.5 * px, px, label, rgb(PAPER, 1.0));
-    back.draw_veil(g, 22.0 * u);
-    back.draw_ring(g);
+    back.draw_glow(g, 22.0 * u);
 }
 
 /// On a start screen, for a game that two can play: says how many players
@@ -182,7 +181,7 @@ pub fn players_line(g: &mut Shapes, y: f32, input: &Input) {
 
 /// Where the two buttons on a results screen go, under the results: the
 /// one that goes back, then play again.
-pub fn place_results_buttons(again: &mut DwellButton, back: &mut DwellButton, w: f32, h: f32) {
+pub fn place_results_buttons(again: &mut Button, back: &mut Button, w: f32, h: f32) {
     let u = h / 900.0;
     let x0 = left_edge(w, h);
     back.place(x0, 620.0 * u, 300.0 * u, 110.0 * u);
@@ -252,7 +251,7 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
         g.text_right(px0 + panel_w - 34.0 * u, text_y, 3.0 * u, &score.to_string(), rgb(if mine { INK } else { PAPER }, 1.0));
     }
 
-    g.text(x0, 760.0 * u, 2.0 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+    g.text(x0, 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
 /// A button was selected.
@@ -300,9 +299,9 @@ pub struct Front<'a> {
 pub struct Shell {
     pub phase: Phase,
     pub scores: Scores,
-    start: DwellButton,
-    again: DwellButton,
-    library: DwellButton,
+    start: Button,
+    again: Button,
+    library: Button,
     /// Whether two can play the game, left half against right half.
     two: bool,
 }
@@ -313,9 +312,9 @@ impl Shell {
         Self {
             phase: Phase::Ready,
             scores: Scores::load(name, saved),
-            start: DwellButton::new(),
-            again: DwellButton::new(),
-            library: DwellButton::new(),
+            start: Button::new(),
+            again: Button::new(),
+            library: Button::new(),
             two: false,
         }
     }
@@ -394,23 +393,18 @@ impl Shell {
         }
         level_line(g, 628.0 * u, input.level);
         self.start.draw(g, "START", CYAN, INK);
-        let hint = if input.cursors.is_empty() {
-            ("NO HAND IN VIEW. RAISE A HAND, OR PRESS RETURN.", AMBER)
-        } else {
-            ("HOLD YOUR HAND ON START, OR PRESS RETURN", MUTED)
-        };
-        g.text_centered(w / 2.0, 690.0 * u, 2.2 * u, hint.0, rgb(hint.1, 1.0));
+        g.text_centered(w / 2.0, 690.0 * u, 2.2 * u, "CLICK START, OR PRESS RETURN", rgb(MUTED, 1.0));
         draw_back(g, &self.library, "LIBRARY");
-        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
+        // How many hands the camera sees, so players can tell before they start.
+        tracking_chip(g, input);
     }
 
     /// The results screen, if the round is over.
-    pub fn draw_over(&self, g: &mut Shapes, input: &Input, heading: &str, score: u32, stats: [(&str, String, u32); 3]) {
+    pub fn draw_over(&self, g: &mut Shapes, heading: &str, score: u32, stats: [(&str, String, u32); 3]) {
         let Phase::Over { previous_best } = self.phase else { return };
         draw_results(g, &Results { heading, score, previous_best, stats, top: self.scores.top(), level: self.scores.level() });
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
         draw_back(g, &self.library, "LIBRARY");
-        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
     }
 
     /// The score, top left, on a dark panel with the best score under it.
@@ -592,7 +586,7 @@ pub fn draw_versus(g: &mut Shapes, heading: &str, scores: [u32; 2], rows: &[(&st
             g.text_right(x + 230.0 * u, y, 3.5 * u, &values[player], rgb(PAPER, 1.0));
         }
     }
-    g.text(left_edge(w, h), 760.0 * u, 2.0 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+    g.text(left_edge(w, h), 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
 /// One player's line on the results of a round with several players.
@@ -645,20 +639,19 @@ pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
         g.text(text_x, middle + 8.0 * u, 2.0 * u, &standing.detail, rgb(MUTED, 1.0));
         g.text_right(x0 + row_w - 30.0 * u, middle - 24.0 * u, 7.0 * u, &standing.score.to_string(), rgb(PAPER, 1.0));
     }
-    g.text(x0, 760.0 * u, 2.0 * u, "HOLD ON A BUTTON TO PRESS IT   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+    g.text(x0, 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
 impl Shell {
     /// The results of a round with several players, if the round is over.
     /// End such a round with `finish_versus`: its scores are not kept.
-    pub fn draw_standings(&self, g: &mut Shapes, input: &Input, heading: &str, standings: &[Standing]) {
+    pub fn draw_standings(&self, g: &mut Shapes, heading: &str, standings: &[Standing]) {
         if !matches!(self.phase, Phase::Over { .. }) {
             return;
         }
         draw_standings(g, heading, standings);
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
         draw_back(g, &self.library, "LIBRARY");
-        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
     }
 }
 
@@ -671,14 +664,13 @@ impl Shell {
     }
 
     /// The results of a two-player round, if the round is over.
-    pub fn draw_versus(&self, g: &mut Shapes, input: &Input, heading: &str, scores: [u32; 2], rows: &[(&str, [String; 2])]) {
+    pub fn draw_versus(&self, g: &mut Shapes, heading: &str, scores: [u32; 2], rows: &[(&str, [String; 2])]) {
         if !matches!(self.phase, Phase::Over { .. }) {
             return;
         }
         draw_versus(g, heading, scores, rows);
         self.again.draw(g, "PLAY AGAIN", CYAN, INK);
         draw_back(g, &self.library, "LIBRARY");
-        input.cursors.iter().for_each(|c| crate::draw_pointer(g, c));
     }
 }
 

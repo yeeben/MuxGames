@@ -237,7 +237,7 @@ impl Game for BalloonPump {
                             portrait: Some(seat.data.head),
                         })
                         .collect();
-                    self.shell.draw_standings(g, input, "BALLOON PUMP   RACE OVER", &standings);
+                    self.shell.draw_standings(g, "BALLOON PUMP   RACE OVER", &standings);
                     return;
                 }
                 let player = self.players.seats.first().map(|seat| &seat.data);
@@ -247,7 +247,7 @@ impl Game for BalloonPump {
                     ("BALLOON", if full.is_some() { "FULL".to_string() } else { "NOT FULL".to_string() }, if full.is_some() { GREEN } else { AMBER }),
                     ("TIME", format!("{:.1} S", full.unwrap_or(tuning(self.level).seconds)), PAPER),
                 ];
-                self.shell.draw_over(g, input, "BALLOON PUMP   STEPS A MINUTE", self.score(), stats);
+                self.shell.draw_over(g, "BALLOON PUMP   STEPS A MINUTE", self.score(), stats);
             }
         }
     }
@@ -262,11 +262,6 @@ impl Game for BalloonPump {
 
     fn in_play(&self) -> bool {
         self.shell.playing()
-    }
-
-    fn open_palm_pauses(&self) -> bool {
-        // Arms pump too when you run.
-        false
     }
 
     fn wants_bodies(&self) -> bool {

@@ -404,7 +404,7 @@ impl Game for Volleyball {
                         ("LONGEST RALLY", self.best_rally.map(|n| n.to_string())),
                         ("DROPS", self.drops.map(|n| n.to_string())),
                     ];
-                    self.shell.draw_versus(g, input, "VOLLEYBALL   TWO PLAYERS   ROUND OVER", self.score, &rows);
+                    self.shell.draw_versus(g, "VOLLEYBALL   TWO PLAYERS   ROUND OVER", self.score, &rows);
                     return;
                 }
                 let stats = [
@@ -412,7 +412,7 @@ impl Game for Volleyball {
                     ("LONGEST RALLY", self.best_rally[0].to_string(), AMBER),
                     ("DROPS", self.drops[0].to_string(), PAPER),
                 ];
-                self.shell.draw_over(g, input, "VOLLEYBALL   ROUND OVER", self.score[0], stats);
+                self.shell.draw_over(g, "VOLLEYBALL   ROUND OVER", self.score[0], stats);
             }
         }
     }
@@ -429,10 +429,6 @@ impl Game for Volleyball {
         self.shell.playing()
     }
 
-    fn open_palm_pauses(&self) -> bool {
-        // This game is played with open palms, so they cannot also mean "pause".
-        false
-    }
 }
 
 /// A volleyball: white, with three curved bands of panels in two colours

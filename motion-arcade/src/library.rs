@@ -2,13 +2,13 @@
 //! six to a page. With more than six there are PREVIOUS and NEXT buttons
 //! under the cards, and the arrow keys turn the pages too.
 //!
-//! Above the cards is the difficulty: three buttons, one per level. It is
-//! three buttons and not a slider because a hand in the air cannot hold a
-//! slider's knob steady or let go of it at a chosen spot, while resting on
-//! one of three big buttons is the same move as choosing a game.
+//! Above the cards is the difficulty: three buttons, one per level.
+//!
+//! Everything here is chosen with the mouse or the keyboard. Hands do
+//! nothing on this screen.
 
 use arcade_sdk::ui::{self, AMBER, DIM, INK, MUTED, PANEL, PAPER, Scores};
-use arcade_sdk::{DwellButton, Input, Level, Out, Sfx, Shapes, Wave, draw_pointer, rgb};
+use arcade_sdk::{Button, Input, Level, Out, Sfx, Shapes, Wave, rgb};
 
 /// Draws a card's picture centred on (`cx`, `cy`), where one unit is `unit` pixels.
 pub type Cover = Box<dyn Fn(&mut Shapes, f32, f32, f32)>;
@@ -34,15 +34,6 @@ const LEVELS_H: f32 = 58.0;
 /// Cards on one page: two rows of three.
 pub const PER_PAGE: usize = 6;
 
-/// How long a hand rests on a card or a page button to choose it. Longer
-/// than elsewhere, because here a hand need not move away and come back
-/// first: a hand left where it was must not choose something too soon.
-pub const HOLD_SECONDS: f32 = 1.5;
-
-fn button() -> DwellButton {
-    DwellButton::new().hold_for(HOLD_SECONDS).armed_by_delay_alone()
-}
-
 /// What each level means, in a few words, shown beside the buttons.
 fn about(level: Level) -> &'static str {
     level.pick("SLOWER, WITH LESS AT ONCE", "THE GAMES AS THEY WERE MADE", "FASTER, WITH MORE AT ONCE")
@@ -60,13 +51,13 @@ fn level_file() -> Option<std::path::PathBuf> {
 pub struct Library {
     entries: Vec<Entry>,
     /// One button per entry. Only the current page's are placed and live.
-    cards: Vec<DwellButton>,
+    cards: Vec<Button>,
     page: usize,
-    previous: DwellButton,
-    next: DwellButton,
+    previous: Button,
+    next: Button,
     /// The difficulty every game is played at, and a button for each level.
     level: Level,
-    levels: [DwellButton; 3],
+    levels: [Button; 3],
     bests: Vec<Option<u32>>,
     saved: bool,
     /// How much smaller than full size the cards are drawn, to fit the rows in.
@@ -88,10 +79,10 @@ impl Library {
             entries: Vec::new(),
             cards: Vec::new(),
             page: 0,
-            previous: button(),
-            next: button(),
+            previous: Button::new(),
+            next: Button::new(),
             level,
-            levels: [button(), button(), button()],
+            levels: [Button::new(), Button::new(), Button::new()],
             bests: Vec::new(),
             saved,
             scale: 1.0,
@@ -104,7 +95,7 @@ impl Library {
     /// Replaces the games on show, after packages were added, removed or rebuilt.
     pub fn set_entries(&mut self, entries: Vec<Entry>) {
         self.entries = entries;
-        self.cards = (0..self.entries.len()).map(|_| button()).collect();
+        self.cards = (0..self.entries.len()).map(|_| Button::new()).collect();
         // Stay on the same page if it is still there.
         self.page = self.page.min(self.pages() - 1);
         self.explain.1 = 0.0;
@@ -166,10 +157,6 @@ impl Library {
     fn turn(&mut self, by: isize, out: &mut Out) {
         let pages = self.pages() as isize;
         self.page = (self.page as isize + by).rem_euclid(pages) as usize;
-        // Fresh buttons, so a hand resting where a card was does not carry
-        // its dwell over to the card that is there now.
-        self.cards.iter_mut().for_each(|card| *card = button());
-        (self.previous, self.next) = (button(), button());
         out.play(Sfx::new(Wave::Triangle, 520.0, 700.0, 0.08, 0.18));
     }
 
@@ -195,8 +182,7 @@ impl Library {
     pub fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) -> Option<usize> {
         let u = h / 900.0;
         let paged = self.pages() > 1;
-        // The difficulty, in a row between the title and the cards: above
-        // where hands are held to pick a game, so it is not chosen in passing.
+        // The difficulty, in a row between the title and the cards.
         let (level_w, level_gap) = (250.0 * u, 14.0 * u);
         let levels_x = w / 2.0 - 1.5 * level_w - level_gap;
         for (i, button) in self.levels.iter_mut().enumerate() {
@@ -271,10 +257,8 @@ impl Library {
         };
         let hint = if self.cards.is_empty() {
             ("NO GAMES FOUND. BUILD AND INSTALL ONE WITH THE ARCADE TOOL, THEN IT WILL SHOW UP HERE.".to_string(), AMBER)
-        } else if input.cursors.is_empty() {
-            (format!("NO HAND IN VIEW. RAISE A HAND, CLICK A GAME, OR {keys}."), AMBER)
         } else {
-            (format!("HOLD YOUR FINGER ON A GAME, CLICK IT, OR {keys}"), MUTED)
+            (format!("CLICK A GAME, OR {keys}"), MUTED)
         };
         g.text_centered(w / 2.0, 94.0 * u, 2.5 * u, &hint.0, rgb(hint.1, 1.0));
 
@@ -291,10 +275,6 @@ impl Library {
             g.rrect(b.x, b.y, b.w, b.h, 18.0 * u, if on { rgb(color, 1.0) } else { rgb(if b.is_hot() { 0x2C3542 } else { 0x232A35 }, 0.95) });
             let px = 3.4 * u;
             g.text_centered(b.x + b.w / 2.0, middle - 3.5 * px, px, level.name(), rgb(if on { INK } else { PAPER }, 1.0));
-            b.draw_veil(g, 18.0 * u);
-            if !on {
-                b.draw_ring(g);
-            }
         }
         let last = &self.levels[2];
         for (n, line) in wrap(about(self.level), 14).iter().enumerate() {
@@ -338,10 +318,6 @@ impl Library {
                 }
             }
             g.text_right(card.x + card.w - 24.0 * cu, foot_y, foot, &format!("KEY {}", i % PER_PAGE + 1), rgb(DIM, 1.0));
-            card.draw_veil(g, 26.0 * cu);
-            if !broken {
-                card.draw_ring(g);
-            }
         }
         if self.pages() > 1 {
             self.previous.draw_quiet(g, "PREVIOUS");
@@ -363,8 +339,6 @@ impl Library {
             }
             let label = format!("PAGE {} OF {pages}   ARROW KEYS TURN", self.page + 1);
             g.text_centered(w / 2.0, y + 8.0 * u, 1.8 * u, &label, rgb(DIM, 1.0));
-            self.previous.draw_ring(g);
-            self.next.draw_ring(g);
         }
         // Why the problem card last picked cannot be played, in full.
         if self.explain.1 > 0.0 {
@@ -381,7 +355,6 @@ impl Library {
 
         ui::tracking_chip(g, input);
         ui::chip(g, true, &format!("ESC = QUIT   M = SOUND ({sound})"), None);
-        input.cursors.iter().for_each(|c| draw_pointer(g, c));
     }
 }
 
@@ -478,35 +451,17 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_held_on_next_turns_the_page() {
+    fn a_hand_held_on_a_card_or_a_button_chooses_nothing() {
         let mut library = Library::new((0..7).map(|i| entry(&format!("Game {i}"), false)).collect(), false);
         let (w, h) = (1440.0, 900.0);
         library.update(&Input::default(), w, h, &mut Out::default());
-        let (x, y) = library.next_button().unwrap();
-        let hand = Input { cursors: vec![arcade_sdk::Cursor { player: 0, id: 1, x, y }], ..Default::default() };
-        // Seconds the hand rests on NEXT before the page turns.
-        let turn = |library: &mut Library| {
-            let (from, mut held) = (library.page(), 0.0);
-            while library.page() == from && held < 5.0 {
-                library.update(&hand, w, h, &mut Out::default());
-                held += hand.dt;
+        for (x, y) in [library.next_button().unwrap(), library.card(0), library.level_button(Level::Advanced)] {
+            let hand = Input { cursors: vec![arcade_sdk::Cursor { player: 0, id: 1, x, y }], ..Default::default() };
+            for _ in 0..1200 {
+                assert_eq!(library.update(&hand, w, h, &mut Out::default()), None);
             }
-            held
-        };
-        // The buttons are already past their delay: only the hold is left.
-        let mut shown = 0.0;
-        while shown < 1.0 {
-            library.update(&Input::default(), w, h, &mut Out::default());
-            shown += hand.dt;
         }
-        let held = turn(&mut library);
-        assert_eq!(library.page(), 1);
-        assert!((held - HOLD_SECONDS).abs() < 0.05, "{held}");
-        // The hand need not move away: left on NEXT, which is new with the
-        // page, it turns the page again after the delay and another hold.
-        let held = turn(&mut library);
-        assert_eq!(library.page(), 0);
-        assert!((held - HOLD_SECONDS - arcade_sdk::ARM_SECONDS).abs() < 0.05, "{held}");
+        assert_eq!((library.page(), library.level()), (0, Level::Kids));
     }
 
     #[test]
@@ -532,26 +487,10 @@ mod tests {
 
 
     #[test]
-    fn a_level_is_chosen_by_a_held_hand_a_click_or_the_d_key() {
-        use arcade_sdk::{ARM_SECONDS, Cursor};
+    fn a_level_is_chosen_by_a_click_or_the_d_key() {
         let mut library = Library::new(vec![entry("One", false)], false);
         assert_eq!(library.level(), Level::Kids, "it opens on Kids");
         library.update(&Input::default(), 1440.0, 900.0, &mut Out::default());
-
-        // A hand held on NORMAL: nothing in the time it takes on other
-        // screens, then chosen once the library's longer hold is up.
-        let (x, y) = library.level_button(Level::Normal);
-        let dt = 1.0 / 60.0;
-        let held = |library: &mut Library, from: f64, seconds: f32| {
-            for i in 1..=(seconds / dt).round() as usize {
-                let hand = Cursor { player: 0, id: 1, x, y };
-                library.update(&Input { now: from + i as f64 * dt as f64, dt, cursors: vec![hand], ..Default::default() }, 1440.0, 900.0, &mut Out::default());
-            }
-        };
-        held(&mut library, 0.0, ARM_SECONDS + HOLD_SECONDS - 0.2);
-        assert_eq!(library.level(), Level::Kids);
-        held(&mut library, (ARM_SECONDS + HOLD_SECONDS - 0.2) as f64, 0.4);
-        assert_eq!(library.level(), Level::Normal);
 
         // A click chooses at once, and says so with a sound.
         let mut out = Out::default();

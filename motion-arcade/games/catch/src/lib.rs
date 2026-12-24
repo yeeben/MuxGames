@@ -345,7 +345,7 @@ impl Game for Catch {
                         ("BEST STREAK", self.best_streak.map(|n| n.to_string())),
                         ("SPIKES", self.spikes.map(|n| n.to_string())),
                     ];
-                    self.shell.draw_versus(g, input, "CATCH   TWO PLAYERS   ROUND OVER", self.score, &rows);
+                    self.shell.draw_versus(g, "CATCH   TWO PLAYERS   ROUND OVER", self.score, &rows);
                     return;
                 }
                 let (caught, spikes) = (self.caught[0], self.spikes[0]);
@@ -356,7 +356,7 @@ impl Game for Catch {
                     ("BEST STREAK", self.best_streak[0].to_string(), AMBER),
                     ("SPIKES CAUGHT", spikes.to_string(), if spikes > 0 { 0xFF6B81 } else { PAPER }),
                 ];
-                self.shell.draw_over(g, input, "CATCH   ROUND OVER", self.score[0], stats);
+                self.shell.draw_over(g, "CATCH   ROUND OVER", self.score[0], stats);
             }
         }
     }
@@ -373,10 +373,6 @@ impl Game for Catch {
         self.shell.playing()
     }
 
-    fn open_palm_pauses(&self) -> bool {
-        // This game is played with open palms, so they cannot also mean "pause".
-        false
-    }
 }
 
 /// A woven basket whose rim is centred on (`x`, `y`). `half` is half the

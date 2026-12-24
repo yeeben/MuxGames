@@ -371,7 +371,7 @@ impl Game for ChopChop {
                         ("WHOLE CARROTS", self.score.map(|n| (n / slices).to_string())),
                         ("MOST IN A SECOND", self.fastest.map(|n| n.to_string())),
                     ];
-                    self.shell.draw_versus(g, input, "CHOP CHOP   TWO PLAYERS   TIME IS UP", self.score, &rows);
+                    self.shell.draw_versus(g, "CHOP CHOP   TWO PLAYERS   TIME IS UP", self.score, &rows);
                     return;
                 }
                 let stats = [
@@ -379,7 +379,7 @@ impl Game for ChopChop {
                     ("MOST IN A SECOND", self.fastest[0].to_string(), AMBER),
                     ("A SECOND", format!("{:.1}", self.score[0] as f32 / ROUND_SECONDS), PAPER),
                 ];
-                self.shell.draw_over(g, input, "CHOP CHOP   SLICES CUT", self.score[0], stats);
+                self.shell.draw_over(g, "CHOP CHOP   SLICES CUT", self.score[0], stats);
             }
         }
     }
@@ -396,10 +396,6 @@ impl Game for ChopChop {
         self.shell.playing()
     }
 
-    fn open_palm_pauses(&self) -> bool {
-        // A chopping hand is often an open one.
-        false
-    }
 }
 
 /// The picture on this game's library card: a carrot on a board, half of
