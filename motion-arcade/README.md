@@ -1032,7 +1032,7 @@ synthesiser, and the simulated noisy hand.
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, jump, step and stroke reading, the fruit drawings, the manifest reader and the export line |
 | `games/` | The fifteen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
-| `check/` | `arcade-check`, the scripted test rounds |
+| `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/host.rs` the library, pausing and packages, and `src/stage.rs` what they all use |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
 | `run.sh` | Builds the app with its games inside, and starts it |
 

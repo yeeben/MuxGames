@@ -1,0 +1,222 @@
+//! What every scripted round is played with: the size and speed of the stage,
+//! the pictures and sound taken of it, and the difficulty it is played at.
+
+use std::path::Path;
+
+use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Level, Out, Shapes, rgb};
+use motion_arcade::audio::{Mixer, write_wav};
+use motion_arcade::render::Renderer;
+
+pub const WIDTH: u32 = 1440;
+pub const HEIGHT: u32 = 900;
+pub const DT: f32 = 1.0 / 120.0;
+pub const SAMPLE_RATE: u32 = 48000;
+
+/// Collects a run's pictures and sound.
+pub struct Recorder<'a> {
+    pub dir: &'a Path,
+    pub renderer: Renderer,
+    pub mixer: Mixer,
+    pub samples: Vec<f32>,
+    pub sounds: usize,
+    pub pictures: usize,
+    /// While set, no pictures or sound files are written: the rounds played
+    /// again on other levels would only write over Normal's.
+    pub quiet: bool,
+}
+
+impl Recorder<'_> {
+    /// Takes in one frame's sounds and records that frame's worth of audio.
+    pub fn hear(&mut self, out: Out) {
+        self.sounds += out.sounds.len();
+        out.sounds.into_iter().for_each(|sfx| self.mixer.play(sfx));
+        let start = self.samples.len();
+        self.samples.resize(start + (SAMPLE_RATE as f32 * DT) as usize * 2, 0.0);
+        self.mixer.render(&mut self.samples[start..], 2);
+    }
+
+    /// Saves a picture. `backdrop` stands in for the camera picture.
+    pub fn shoot(&mut self, name: &str, backdrop: u32, draw: impl FnOnce(&mut Shapes)) -> Result<(), String> {
+        if self.quiet {
+            return Ok(());
+        }
+        let (w, h) = (WIDTH as f32, HEIGHT as f32);
+        let mut g = Shapes::new(w, h);
+        g.rect(0.0, 0.0, w, h, rgb(backdrop, 1.0));
+        draw(&mut g);
+        // Once, the first two pictures of a run came back as one flat colour
+        // though the same shapes drew properly on the next run. So a flat
+        // picture is drawn again, and fails the check if it stays flat.
+        let flat = |pixels: &[u8]| pixels.chunks_exact(4).all(|p| p == &pixels[..4]);
+        let mut pixels = self.renderer.draw_offscreen(&g)?;
+        for _ in 0..2 {
+            if !flat(&pixels) {
+                break;
+            }
+            println!("  {name}: the picture came back blank; drawing it again");
+            pixels = self.renderer.draw_offscreen(&g)?;
+        }
+        if flat(&pixels) {
+            return Err(format!("{name}: the picture is one flat colour."));
+        }
+        save_bmp(&self.dir.join(format!("{name}.bmp")), &pixels)?;
+        println!("  saved {name}.bmp");
+        self.pictures += 1;
+        Ok(())
+    }
+
+    /// Writes the sound recorded so far to a WAV file and starts afresh.
+    /// Fails if it was silent or clipped.
+    pub fn save_sound(&mut self, name: &str) -> Result<(), String> {
+        if self.quiet {
+            self.samples.clear();
+            self.sounds = 0;
+            return Ok(());
+        }
+        let peak = self.samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let seconds = self.samples.len() as f32 / 2.0 / SAMPLE_RATE as f32;
+        write_wav(&self.dir.join(format!("{name}.wav")), SAMPLE_RATE, &self.samples)?;
+        println!("  saved {name}.wav: {seconds:.0} s, {} sounds, peak level {peak:.2}", self.sounds);
+        if self.sounds == 0 || peak < 0.05 {
+            return Err(format!("{name}: the round was silent."));
+        }
+        if peak >= 1.0 {
+            return Err(format!("{name}: the sound clipped."));
+        }
+        self.samples.clear();
+        self.sounds = 0;
+        Ok(())
+    }
+}
+
+fn save_bmp(path: &Path, rgba: &[u8]) -> Result<(), String> {
+    let (w, h) = (WIDTH as usize, HEIGHT as usize);
+    let row = (w * 3).div_ceil(4) * 4;
+    let mut out = Vec::with_capacity(54 + row * h);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&((54 + row * h) as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(w as i32).to_le_bytes());
+    out.extend_from_slice(&(h as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&[0; 24]);
+    // BMP rows run bottom to top, in blue-green-red order.
+    for y in (0..h).rev() {
+        let line = &rgba[y * w * 4..(y + 1) * w * 4];
+        for pixel in line.chunks(4) {
+            out.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+        }
+        out.resize(out.len() + row - w * 3, 0);
+    }
+    std::fs::write(path, out).map_err(|e| format!("Could not write {}: {e}", path.display()))
+}
+
+thread_local! {
+    /// The difficulty the scripted rounds are being played at.
+    pub static LEVEL: std::cell::Cell<Level> = const { std::cell::Cell::new(Level::Normal) };
+}
+
+pub fn level() -> Level {
+    LEVEL.with(|level| level.get())
+}
+
+/// True on Normal, which the stand-in hands were written for: there a round
+/// is held to what they are known to manage. On the other levels they only
+/// have to score and the round has to end.
+pub fn strict() -> bool {
+    level() == Level::Normal
+}
+
+pub fn frame(now: f64, cursors: Vec<Cursor>, hands: Vec<HandPose>) -> Input {
+    Input { now, dt: DT, cursors, hands, confirm: false, typed: None, fps: 120.0, latency_ms: 85.0, level: level(), ..Default::default() }
+}
+
+/// Lets a start or results screen stand for a moment before its picture,
+/// so that it has placed its buttons.
+pub fn settle<G: Game + ?Sized>(game: &mut G, input: &mut Input, w: f32, h: f32) {
+    for _ in 0..(0.2 / DT) as usize {
+        input.now += DT as f64;
+        game.update(input, w, h, &mut Out::default());
+    }
+}
+
+/// A stand-in open hand at (`x`, `y`), `size` pixels from wrist to knuckle.
+pub fn open_hand(id: u32, player: u8, x: f32, y: f32, size: f32) -> (Cursor, HandPose) {
+    let tips = [(-0.9, -0.2), (-0.4, -1.2), (0.0, -1.35), (0.4, -1.2), (0.75, -0.9)];
+    let pose = HandPose {
+        id,
+        tips: tips.iter().map(|t| (x + t.0 * size, y + t.1 * size)).collect(),
+        center: (x, y),
+        gesture: Gesture::OpenPalm,
+        size,
+        player,
+    };
+    (Cursor { player, id, x, y }, pose)
+}
+
+/// How a stand-in player presses a button: with a mouse click, two seconds
+/// after the button appears, so the screen it is on can be pictured first.
+/// Nothing a hand does presses a button.
+#[derive(Default)]
+pub struct Press {
+    button: Option<(f32, f32)>,
+    frames: u32,
+}
+
+impl Press {
+    /// The click to make this frame, if it is time, on the button at `button`.
+    pub fn click(&mut self, button: (f32, f32)) -> Option<(f32, f32)> {
+        if self.button != Some(button) {
+            (self.button, self.frames) = (Some(button), 0);
+        }
+        self.frames += 1;
+        (self.frames as f32 * DT >= 2.0).then_some(button)
+    }
+
+    pub fn done(&mut self) {
+        self.button = None;
+    }
+}
+
+/// A stand-in face on the backdrop, where the camera picture would show a
+/// real one, so the pictures can be read.
+pub fn draw_face(g: &mut Shapes, face: &arcade_sdk::Face) {
+    let (x, y, r) = (face.center.0, face.center.1, face.radius);
+    g.ellipse(x, y, r * 0.8, r, 0.0, rgb(0xC9A27E, 1.0));
+    for side in [-1.0, 1.0] {
+        g.circle(x + side * r * 0.3, y - r * 0.2, r * 0.08, rgb(0x2B2B33, 1.0));
+    }
+    let gap = (face.open * face.mouth_width).max(r * 0.05);
+    g.ellipse(face.mouth.0, face.mouth.1, face.mouth_width / 2.0, gap / 2.0 + r * 0.03, 0.0, rgb(0x5A1F26, 1.0));
+}
+
+/// A stand-in body on the backdrop, as a stick figure.
+pub fn draw_body(g: &mut Shapes, body: &Body) {
+    use arcade_sdk::Joint::*;
+    let ink = rgb(0x8A93A3, 1.0);
+    let limbs = [
+        (LeftShoulder, RightShoulder),
+        (LeftShoulder, LeftElbow),
+        (LeftElbow, LeftWrist),
+        (RightShoulder, RightElbow),
+        (RightElbow, RightWrist),
+        (LeftShoulder, LeftHip),
+        (RightShoulder, RightHip),
+        (LeftHip, RightHip),
+        (LeftHip, LeftKnee),
+        (LeftKnee, LeftAnkle),
+        (RightHip, RightKnee),
+        (RightKnee, RightAnkle),
+    ];
+    for (a, b) in limbs {
+        if let (Some(a), Some(b)) = (body.joint(a), body.joint(b)) {
+            g.line(a.0, a.1, b.0, b.1, 14.0, ink);
+        }
+    }
+    if let Some(head) = arcade_sdk::party::head_of(body) {
+        g.circle(head.0, head.1, head.2 * 0.8, ink);
+    }
+}
