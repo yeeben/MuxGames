@@ -68,7 +68,7 @@ Advanced.
 | Catch | A basket a third wider; things fall slower and further apart; few spike balls, none in the first 18 seconds | Spike balls from 5 seconds in | A narrower basket; things fall faster and closer together; more spike balls |
 | Goalie | No lives: a round is 60 seconds and the score is the number of shots blocked; a shot takes 2.3 seconds at first and never less than 1.4; never two at once; a palm reaches further | 3 goals; 1.7 seconds down to 0.75; two at once after 8 shots | 3 goals; 1.45 seconds down to 0.6; two at once after 4 shots; a palm reaches less far |
 | Whack-a-Mole | A mole stays up 3.8 seconds at first and 2.8 at the end; one at a time for the first 21 seconds, then two; a palm reaches further | 2.8 seconds down to 1.7; up to three at once | 2.1 seconds down to 1.2; two at once from the start and three from 18 seconds in; a palm reaches less far |
-| Pose Match | 20 seconds a pose; each limb within 35 degrees; held for 0.3 seconds; one leg pose a round | 15 seconds; 30 degrees; 0.4 seconds; three leg poses | 10 seconds; 22 degrees; 0.6 seconds; five leg poses |
+| Pose Match | 20 seconds a pose; arms within 36 degrees of the figure's on average and none more than 60 out, legs within 45 and 90; held for 0.2 seconds; one leg pose a round | 15 seconds; arms within 32 and 55, legs within 38 and 75; 0.25 seconds; three leg poses | 10 seconds; arms within 23 and 38, legs within 28 and 55; 0.4 seconds; five leg poses |
 | Dodge | 5 lives; a rock is warned of for 1.2 seconds and a bar for 1.5; a rock every 3.4 seconds at first; no bar in the first 20 seconds | 3 lives; warnings of 0.8 and 1.0 seconds; a rock every 2.4 seconds at first; bars from 8 seconds in | 3 lives; warnings of 0.6 and 0.8 seconds; a rock every 1.8 seconds at first; bars from 5 seconds in |
 | Open Wide | Any mouth eats, open or shut; food within 0.62 of a face radius of the mouth counts; a fall takes 4.4 seconds at first and 3.6 at the end; something falls for each player every 1.9 seconds, then every 1.4; 1 thing in 10 is gross, then 3 in 20; things fall within 1.6 face radii of the mouth | The mouth must be open by 0.18 of its width; within 0.45; 3.4 seconds down to 2.4; every 1.4 seconds, then 0.85; 1 in 5 gross, then 3 in 10; within 3 face radii | Open by 0.24; within 0.38; 2.6 seconds down to 1.8; every 1.05 seconds, then 0.6; 3 in 10 gross, then 2 in 5; within 4.5 face radii |
 | Jump Rope | 5 lives; up to 60 seconds; the first turn takes 2 seconds and each is 0.8% quicker, down to 1.1; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds of the rope counts | 3 lives; up to 90 seconds; 1.5 seconds, 1.5% quicker each turn, down to 0.6; 0.22 shoulder widths; within 0.15 seconds | 3 lives; up to 90 seconds; 1.2 seconds, 2.5% quicker each turn, down to 0.45; 0.3 shoulder widths; within 0.1 seconds |
@@ -428,18 +428,40 @@ numbered from the left, and someone who walks in later joins.
   pose waits up to 15 seconds. It ends sooner once everyone in view has it.
 - Copy the figure like a mirror: its arm and leg on the screen's left are your
   own left arm and leg, as they look in the camera picture.
-- A pose counts when both upper arms and both forearms point within 30
-  degrees of the figure's, and for a leg pose both thighs and both shins too,
-  held for 0.4 seconds. In an arm pose the legs do not matter. A ring fills round your head
-  while you hold it, so a pose swept through on the way to another does not
-  count.
+- You do not have to be exact. A pose is judged as a whole: your arms count
+  when they point within 32 degrees of the figure's on average, the upper
+  arms counting for more than the forearms, and no upper arm or forearm is
+  more than 55 degrees out. So one droopy arm does not spoil a pose anyone
+  would recognise. In a leg pose the thighs and shins are judged the same
+  way, but more kindly: within 38 degrees on average and none more than 75
+  out. In an arm pose the legs do not matter.
+- Standing still never counts. Your arms must be nearer the pose than they
+  are to hanging at your sides, and each arm must have gone at least a
+  quarter of the way. That matters for Hands on hips and Penguin, which are
+  only about 40 degrees from standing at rest. In a leg pose your legs must
+  have gone nearly half way.
+- In the poses on one leg and in Side kick, a foot clearly off the ground is
+  enough, however the knee is bent: lifted forwards is as good as out to the
+  side.
+- An elbow, wrist, knee or ankle the camera loses counts neither for you nor
+  against you, as long as about two thirds of your arms can be seen, and of
+  your legs in a leg pose. On Kids both wrists may be lost. If too little is
+  seen for half a second, a line at the bottom asks you to stand back.
+- Stop in the pose for 0.25 seconds. A ring fills round your head while you
+  do. It fills only while you hold about still, so a pose swept through on
+  the way to another does not count, and if the pose slips for a moment the
+  ring drains slowly instead of starting again.
 - The sooner you get it, the more it is worth: 100 points the moment it
   appears, falling steadily to 10 as its 15 seconds run out. The card under
   the figure counts the points down ("WORTH 82").
+- The game says how good it was: GOOD, GREAT for 5 points more, or PERFECT
+  for 10 more. PERFECT is about 13 degrees out on average with no limb much
+  further, and GREAT about 22.
 - With more than one player, the first to get each pose earns 20 points more.
 - When you have it your skeleton turns green, a tick appears by your number
-  and over your score, and the points float up from your head with a chime.
-  Until then a bar by your score shows how close you are.
+  and over your score, and the word and the points float up from your head
+  with a chime. Until then, with more than one player, a bar by your score
+  shows how near you are to having it.
 - Someone out of view for a second is not waited for.
 - With one player the results show poses matched and the fastest and average
   times, and the score joins the top five. With more, the results rank
@@ -1009,11 +1031,19 @@ This runs the unit tests: each game's rules for one and two players, the pause
 rules, which hands belong to which player, counting the players from the
 faces in view, seats for up to four people, reading a jump from the
 shoulders, counting steps run on the spot, reading a downward stroke of a
-hand, reading a mouth from its lips, the motion
-grid, the
+hand, judging a body against each pose, a made-up child who copies every pose
+badly and people who are not copying it at all, reading a mouth from its lips,
+the motion grid, the
 manifest reader, the library screen, gestures read from hand shapes, following
 a fist by its knuckles and a chopping hand by its forearm, the sound
 synthesiser, and the simulated noisy hand.
+
+To see how forgiving Pose Match is, pose by pose and level by level, after
+changing its numbers:
+
+```bash
+cargo test --release -p pose-match -- --ignored --nocapture
+```
 
 ## What is here
 
@@ -1043,8 +1073,8 @@ synthesiser, and the simulated noisy hand.
 
 Everything on this page was checked by unit tests, by scripted rounds with
 stand-in hands, and by running the real app with nobody in front of the camera
-(it starts every game from its package and drops no frames). None of it has
-been played by a person yet. In particular:
+(it starts every game from its package and drops no frames). Hardly any
+of it has been played by a person yet. In particular:
 
 - Buttons are pressed with the mouse only. That was checked by scripted
   clicks on the buttons, not with a real mouse in the app's window.
@@ -1052,11 +1082,24 @@ been played by a person yet. In particular:
   child has played Kids. The stand-in hands show that each level can be
   played and that Kids has less going on than Normal, not that it feels
   right for a five-year-old or that Advanced is fair.
-- On Kids, Pose Match accepts limbs up to 35 degrees out. Standing at rest
-  is 40 degrees from the nearest pose, so a camera that reads an arm a
-  little wrong could match HANDS ON HIPS for someone just standing there.
-  At 35 degrees the letters X and Y, and STAR and LETTER T, also count as
-  each other, since each pair differs only in how far apart the feet are.
+- Pose Match was made more forgiving after it proved too strict in play, but
+  no child has tried it since. Its limits were set with a made-up child: one
+  who copies every pose with two limbs 35 to 45 degrees out and the rest up
+  to 30 out, sways, jitters and loses a wrist now and then. Before, that
+  child got 1 pose in 100 on Kids and none on Normal; now it gets 97 in 100
+  on Kids, 93 on Normal and 5 on Advanced. A real child may be out in other
+  ways.
+- Standing with arms at the sides, or held up to 20 degrees out, matched
+  nothing in 100 tries at each pose on each level. Hands on hips and Penguin
+  are so near to it, though, that they ask for more than the rest: an arm
+  left hanging fails them, and the made-up child gets them only two times in
+  three and three times in four on Kids. Somebody waiting with their hands on
+  their hips and elbows wide is now and then given Robot, mostly on Kids.
+- Some poses in Pose Match accept each other, since only the one on screen
+  is judged. An arm pose is matched by the same arms over any legs: a Star
+  is a letter T. On Kids and Normal, Hands on head also counts as the letters
+  O and M, and either letter as Hands on head, and leg poses whose arms are
+  the same or nearly so, such as Star and Side lunge, can count as each other.
 - The letters M, C, K and A and Flamingo in Pose Match were added without
   anyone striking them. C and M ask for bent arms that a flat picture may
   read badly, K and Flamingo are balances, and A's arms are only 27 degrees
@@ -1112,15 +1155,16 @@ been played by a person yet. In particular:
 - Volleyball's slow fall and points, and Whack-a-Mole's timings (how long a mole stays up,
   how close the mallet must be, how far it must lift before it can hit the
   same mole again) are set by reasoning, not by play.
-- Pose Match has only been played by stand-in bodies. Nobody knows yet whether
-  Vision finds elbows and wrists reliably with several people in view, whether
-  30 degrees is too strict or too loose, whether 0.4 seconds of holding is
-  right, or whether a pose such as Hands on head reads well when the hands
+- How Pose Match judges now has only been tried on stand-in bodies. Nobody
+  knows yet whether Vision finds elbows and wrists reliably with several
+  people in view, whether 32 degrees on average is right, whether holding
+  about still for 0.25 seconds is easy for a child who cannot stop moving,
+  or whether a pose such as Hands on head reads well when the hands
   hide behind the head. Its skeletons follow the body tracking with no
   smoothing. The leg poses are the least sure: a laptop camera has to be a
-  long way off to see a person's feet, the angles of a thigh lifted towards
-  the camera are hard to read in a flat picture, and Tree and On one leg ask
-  you to balance for 0.4 seconds.
+  long way off to see a person's feet, and that a knee lifted towards the
+  camera shows as a raised foot is reasoning, not something anyone has seen
+  it do.
 - Dodge has only been played by stand-in bodies too. Its warning times, fall
   and flight speeds, and how far you must step or duck are set by reasoning.
   The camera sees about 30 pictures a second, a little behind, so a quick

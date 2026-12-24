@@ -7,8 +7,15 @@
 //! ```
 //!
 //! A pose is a direction for each upper arm and forearm, and for some poses
-//! each thigh and shin too. `judge` looks at one body in one frame and keeps
-//! nothing: how long a pose has to be held is up to the game.
+//! each thigh and shin too. A body is judged as a whole: by how far its limbs
+//! are from the pose's on average, the upper arms and thighs counting for
+//! more than the forearms and shins, so that one sloppy limb does not spoil a
+//! pose anyone would recognise. It must also be clearly nearer the pose than
+//! it is to just standing there, and a limb the camera has lost for a moment
+//! counts neither way.
+//!
+//! `judge` looks at one body in one frame and keeps nothing: how long a pose
+//! has to be held is up to the game.
 
 use crate::{Body, Joint, Level, Shapes};
 
@@ -104,40 +111,83 @@ fn gap(a: f32, b: f32) -> f32 {
 }
 
 /// A body's eight limb directions, in the order of `Limbs`, each `None` if
-/// the camera cannot see both its ends. Which arm and which leg is which is
-/// decided by where the shoulders and the hips are on screen, and by
-/// Vision's names only when one of the pair is hidden.
+/// the camera cannot see both its ends, or sees it so nearly end on that it
+/// could point anywhere. Which arm and which leg is which is decided by where
+/// the shoulders and the hips are on screen, and by Vision's names only when
+/// one of the pair is hidden.
 pub fn limbs_of(body: &Body) -> [Option<f32>; 8] {
     use Joint::*;
     let pair = |left: [Joint; 3], right: [Joint; 3]| {
         let crossed = body.joint(left[0]).zip(body.joint(right[0])).is_some_and(|(l, r)| l.0 > r.0);
         let (l, r) = if crossed { (right, left) } else { (left, right) };
-        let limb = |from: Joint, to: Joint| Some(direction(body.joint(from)?, body.joint(to)?));
-        [limb(l[0], l[1]), limb(l[1], l[2]), limb(r[0], r[1]), limb(r[1], r[2])]
+        let line = |from: Joint, to: Joint| Some((body.joint(from)?, body.joint(to)?));
+        let length = |line: Option<((f32, f32), (f32, f32))>| line.map_or(0.0, |(a, b)| (a.0 - b.0).hypot(a.1 - b.1));
+        let limb = |[a, b, c]: [Joint; 3]| {
+            let (first, second) = (line(a, b), line(b, c));
+            let (first_length, second_length) = (length(first), length(second));
+            // The longer one shows how long the other should be.
+            [
+                first.filter(|_| first_length > END_ON * second_length).map(|(a, b)| direction(a, b)),
+                second.filter(|_| second_length > END_ON * first_length).map(|(b, c)| direction(b, c)),
+            ]
+        };
+        let ([a, b], [c, d]) = (limb(l), limb(r));
+        [a, b, c, d]
     };
     let arms = pair([LeftShoulder, LeftElbow, LeftWrist], [RightShoulder, RightElbow, RightWrist]);
     let legs = pair([LeftHip, LeftKnee, LeftAnkle], [RightHip, RightKnee, RightAnkle]);
     [arms[0], arms[1], arms[2], arms[3], legs[0], legs[1], legs[2], legs[3]]
 }
 
+/// A forearm that looks shorter than this share of the upper arm, or the
+/// other way round, points almost straight at the camera or away from it.
+const END_ON: f32 = 0.25;
+
 /// Whether the camera can see both of a body's legs, down to the ankles.
 pub fn legs_in_view(body: &Body) -> bool {
-    limbs_of(body)[4..].iter().all(Option::is_some)
+    use Joint::*;
+    [LeftHip, RightHip, LeftKnee, RightKnee, LeftAnkle, RightAnkle].iter().all(|&joint| body.joint(joint).is_some())
 }
 
 /// How exactly a pose has to be copied. Start from `Leniency::at` and change
 /// a field only if a game must: the fields may change, `at` will not.
 #[derive(Clone, Copy, Debug)]
 pub struct Leniency {
-    /// How far off, in degrees, a limb may be and still match.
-    pub tolerance: f32,
+    pub arms: Limits,
+    /// For the poses that use the legs.
+    pub legs: Limits,
+    /// How much of the arms, and of the legs, must be seen to be sure,
+    /// from 0 to 1.
+    pub seen: f32,
+    /// In a pose on one leg, a foot this far off the ground is enough,
+    /// whatever its knee is doing: a share of the length of the leg.
+    pub lift: f32,
+}
+
+/// How far a pair of arms or legs may be from a pose's.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// In degrees, on average.
+    pub average: f32,
+    /// In degrees, for any one limb.
+    pub worst: f32,
+    /// How far it may be from the pose for each degree it is from standing
+    /// at rest. At 1 it must be nearer the pose, and under 1 clearly so.
+    /// This and not a tight limit is what tells a pose near standing at
+    /// rest, such as PENGUIN, from somebody just standing there.
+    pub from_rest: f32,
 }
 
 impl Leniency {
-    /// What each difficulty level asks for.
+    /// What each difficulty level asks for. The legs are allowed more than
+    /// the arms: a wide step or a lifted knee is hard for a small child.
     pub fn at(level: Level) -> Leniency {
-        // No looser than 35: standing at rest is 40 degrees from the nearest pose.
-        Leniency { tolerance: level.pick(35.0, 30.0, 22.0) }
+        let limits = |average, worst, from_rest| Limits { average, worst, from_rest };
+        level.pick(
+            Leniency { arms: limits(36.0, 60.0, 1.0), legs: limits(45.0, 90.0, 1.6), seen: 0.6, lift: 0.15 },
+            Leniency { arms: limits(32.0, 55.0, 1.0), legs: limits(38.0, 75.0, 1.3), seen: 0.65, lift: 0.2 },
+            Leniency { arms: limits(23.0, 38.0, 0.8), legs: limits(28.0, 55.0, 0.9), seen: 0.65, lift: 0.3 },
+        )
     }
 }
 
@@ -145,7 +195,9 @@ impl Leniency {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Judged {
     /// From 0, nothing like it, to 1, exactly it. A body that matches is
-    /// always at 0.5 or more, and one that does not is always below.
+    /// always at 0.5 or more, and one that does not is always below. It is
+    /// measured against what the level allows, so the same body is closer
+    /// on Kids than on Advanced.
     pub closeness: f32,
     /// Whether it is near enough to count.
     pub matches: bool,
@@ -188,20 +240,113 @@ impl Grade {
     }
 }
 
-/// How far a body is from a pose: its worst limb, in degrees, if the camera
-/// can see every limb the pose uses.
-pub fn body_miss(body: &Body, pose: &Pose) -> Option<f32> {
-    let used = if pose.legs.is_some() { 8 } else { 4 };
-    limbs_of(body).iter().zip(pose.limbs()).take(used).try_fold(0.0f32, |worst, (limb, wanted)| Some(worst.max(gap((*limb)?, wanted))))
+/// How much an upper arm or thigh counts, and a forearm or shin. The first is
+/// held on purpose and read well; the second droops, and is lost more often.
+const WEIGHTS: [f32; 2] = [1.0, 0.6];
+
+/// How far some limbs are from a pose's, on average and in degrees, leaving
+/// out those that cannot be seen.
+#[derive(Default)]
+struct Off {
+    average: f32,
+    /// The one furthest out.
+    worst: f32,
+    /// How far they are from standing at rest.
+    from_rest: f32,
+    /// How far the pose is from standing at rest.
+    asked: f32,
+    /// How much of them could be seen, 0 to 1.
+    seen: f32,
+}
+
+impl Off {
+    /// Limbs come in pairs, an upper arm and a forearm or a thigh and a shin.
+    fn measure(limbs: &[Option<f32>], wanted: &[f32], rest: &[f32]) -> Off {
+        let (mut off, mut all) = (Off::default(), 0.0);
+        for (i, (&wanted, &rest)) in wanted.iter().zip(rest).enumerate() {
+            let weight = WEIGHTS[i % 2];
+            all += weight;
+            let Some(limb) = limbs[i] else { continue };
+            off.average += weight * gap(limb, wanted);
+            off.worst = off.worst.max(gap(limb, wanted));
+            off.from_rest += weight * gap(limb, rest);
+            off.asked += weight * gap(wanted, rest);
+            off.seen += weight;
+        }
+        for sum in [&mut off.average, &mut off.from_rest, &mut off.asked] {
+            *sum /= off.seen.max(0.01);
+        }
+        off.seen /= all;
+        off
+    }
+
+    /// How much of what is allowed has been used up. Up to 1 is a match.
+    fn used(&self, limits: &Limits) -> f32 {
+        (self.average / limits.average).max(self.worst / limits.worst).max(self.unmoved(limits.from_rest))
+    }
+
+    /// How far they are from the pose for each degree they are from standing
+    /// at rest, as a share of what is allowed. A pose that leaves them at
+    /// rest asks for no moving.
+    fn unmoved(&self, allowed: f32) -> f32 {
+        if self.asked < 10.0 { 0.0 } else { self.average / (allowed * self.from_rest).max(0.01) }
+    }
+}
+
+/// How far the foot on the screen's right is above the other one in a pose,
+/// or below if it is negative, as a share of the leg's length.
+fn lift_in(legs: &[f32; 4]) -> f32 {
+    let drop = |thigh: f32, shin: f32| -(thigh.to_radians().sin() + shin.to_radians().sin()) / 2.0;
+    drop(legs[0], legs[1]) - drop(legs[2], legs[3])
+}
+
+/// The same in a body, if both its legs can be seen.
+fn lift_of(body: &Body) -> Option<f32> {
+    use Joint::*;
+    let leg = |hip, knee, ankle| Some((body.joint(hip)?, body.joint(knee)?, body.joint(ankle)?));
+    let (a, b) = (leg(LeftHip, LeftKnee, LeftAnkle)?, leg(RightHip, RightKnee, RightAnkle)?);
+    let (l, r) = if a.0.0 <= b.0.0 { (a, b) } else { (b, a) };
+    let length = |leg: ((f32, f32), (f32, f32), (f32, f32))| (leg.0.0 - leg.1.0).hypot(leg.0.1 - leg.1.1) + (leg.1.0 - leg.2.0).hypot(leg.1.1 - leg.2.1);
+    Some((l.2.1 - r.2.1) / length(l).max(length(r)).max(1.0))
 }
 
 /// Judges a body, as it is in this frame, against a pose.
 pub fn judge(body: &Body, pose: &Pose, leniency: &Leniency) -> Judged {
-    let Some(off) = body_miss(body, pose) else { return Judged::default() };
-    let matches = off <= leniency.tolerance;
-    let closeness = (1.0 - 0.5 * off / leniency.tolerance).clamp(0.0, 1.0);
-    Judged { closeness: if matches { closeness.max(0.5) } else { closeness.min(0.499) }, matches, seen: true }
+    let limbs = limbs_of(body);
+    let both = Off::measure(&limbs[..4], &pose.arms, &AT_REST[..4]);
+    if both.seen < leniency.seen {
+        return Judged::default();
+    }
+    let mut used = both.used(&leniency.arms);
+    for arm in [0..2, 2..4] {
+        let one = Off::measure(&limbs[arm.clone()], &pose.arms[arm.clone()], &AT_REST[arm]);
+        used = used.max(one.unmoved(ONE_ARM_FROM_REST));
+    }
+    if let Some(wanted) = &pose.legs {
+        let legs = Off::measure(&limbs[4..], wanted, &LEGS_AT_REST);
+        // Small children lift a knee forwards, not out to the side as in the
+        // picture, and seen from the front that is no direction at all. That
+        // the foot is up is plain to see.
+        let wanted_lift = lift_in(wanted);
+        let lifted = wanted_lift.abs() > ON_ONE_LEG && lift_of(body).is_some_and(|lift| lift * wanted_lift.signum() >= leniency.lift);
+        if legs.seen < leniency.seen && !lifted {
+            return Judged::default();
+        }
+        let used_legs = if lifted { legs.used(&leniency.legs).min(1.0) } else { legs.used(&leniency.legs) };
+        // Both have to match. How well is mostly a matter of the arms.
+        used = if used.max(used_legs) > 1.0 { used.max(used_legs) } else { 0.7 * used + 0.3 * used_legs };
+    }
+    Judged { closeness: (1.0 - 0.5 * used).max(0.0), matches: used <= 1.0, seen: true }
 }
+
+/// Each arm by itself may be this many times as far from the pose as from
+/// standing at rest: it must have gone a quarter of the way. Without this,
+/// one arm in place can make up for the other never having moved: a hand
+/// scratching a head is half a DISCO.
+const ONE_ARM_FROM_REST: f32 = 3.0;
+/// A pose with one foot this much higher than the other, as a share of the
+/// leg's length, is balanced on one leg.
+const ON_ONE_LEG: f32 = 0.25;
 
 /// The point `length` away from another in a direction.
 fn toward(from: (f32, f32), degrees: f32, length: f32) -> (f32, f32) {
@@ -277,19 +422,24 @@ mod tests {
         body_in_pose(1, 700.0, 400.0, 160.0, limbs)
     }
 
-    /// A body with no hips, knees or ankles: the camera sees only the top half.
-    fn top_half(mut body: Body) -> Body {
-        for joint in [Joint::LeftHip, Joint::RightHip, Joint::LeftKnee, Joint::RightKnee, Joint::LeftAnkle, Joint::RightAnkle] {
+    /// The body with some joints out of the camera's sight.
+    fn without(mut body: Body, joints: impl IntoIterator<Item = Joint>) -> Body {
+        for joint in joints {
             body.joints[joint as usize] = None;
         }
         body
+    }
+
+    /// A body with no hips, knees or ankles: the camera sees only the top half.
+    fn top_half(body: Body) -> Body {
+        use Joint::*;
+        without(body, [LeftHip, RightHip, LeftKnee, RightKnee, LeftAnkle, RightAnkle])
     }
 
     #[test]
     fn a_body_built_in_a_pose_reads_back_as_that_pose() {
         for pose in &POSES {
             let body = standing(pose.limbs());
-            assert!(body_miss(&body, pose).unwrap() < 0.5, "{}", pose.name);
             for level in Level::ALL {
                 let judged = judge(&body, pose, &Leniency::at(level));
                 assert!(judged.matches && judged.closeness > 0.98, "{} on {level:?}: {judged:?}", pose.name);
@@ -304,10 +454,14 @@ mod tests {
         let body = standing(star.limbs());
         let normal = Leniency::at(Level::Normal);
         assert_eq!(judge(&top_half(body.clone()), star, &normal), Judged::default());
-        // Arms right but legs together: not a star.
-        let mut limbs = star.limbs();
-        limbs[4..].copy_from_slice(&LEGS_AT_REST);
-        assert!(!judge(&standing(limbs), star, &normal).matches);
+        // Arms right but legs together: not a star, nor any other leg pose.
+        for pose in POSES.iter().filter(|pose| pose.legs.is_some()) {
+            let mut limbs = pose.limbs();
+            limbs[4..].copy_from_slice(&LEGS_AT_REST);
+            for level in Level::ALL {
+                assert!(!judge(&standing(limbs), pose, &Leniency::at(level)).matches, "{} on {level:?}", pose.name);
+            }
+        }
         // The letter T, whatever the legs are doing or whether they can be seen.
         assert!(judge(&body, t, &normal).matches);
         assert!(judge(&top_half(standing(t.limbs())), t, &normal).matches);
@@ -315,28 +469,131 @@ mod tests {
     }
 
     #[test]
-    fn no_pose_is_matched_by_standing_with_arms_down_or_by_another_pose() {
-        for pose in &POSES {
-            for level in Level::ALL {
-                assert!(!judge(&standing(AT_REST), pose, &Leniency::at(level)).matches, "{} is matched by standing at rest on {level:?}", pose.name);
-            }
-            // An arm pose is matched by the same arms over any legs, as it
-            // should be: a STAR is a LETTER T too.
-            for other in POSES.iter().filter(|other| other.name != pose.name && (pose.legs.is_some() || other.legs.is_none())) {
-                assert!(!judge(&standing(other.limbs()), pose, &Leniency::at(Level::Normal)).matches, "{} matches {}", other.name, pose.name);
+    fn standing_still_matches_nothing_whatever_the_camera_loses() {
+        use Joint::*;
+        let joints = [LeftElbow, RightElbow, LeftWrist, RightWrist, LeftKnee, RightKnee, LeftAnkle, RightAnkle];
+        // Arms straight down, and both hanging out from the sides, bent a
+        // little one way or the other.
+        for (upper, fore) in [(0.0, 0.0), (5.0, 0.0), (10.0, 10.0), (15.0, 10.0), (15.0, -10.0)] {
+            let [a, b, c, d, legs @ ..] = AT_REST;
+            let [e, f, g, h] = legs;
+            let body = standing([a - upper, b - fore, c + upper, d + fore, e, f, g, h]);
+            for lost in 0..1 << joints.len() {
+                let body = without(body.clone(), joints.into_iter().enumerate().filter(|(i, _)| lost >> i & 1 == 1).map(|(_, joint)| joint));
+                for (pose, level) in POSES.iter().flat_map(|pose| Level::ALL.map(|level| (pose, level))) {
+                    let judged = judge(&body, pose, &Leniency::at(level));
+                    assert!(!judged.matches, "{} on {level:?}, arms out by {upper} and {fore}, lost {lost:b}: {judged:?}", pose.name);
+                }
             }
         }
     }
 
     #[test]
-    fn kids_allows_a_looser_match_but_with_room_to_spare_before_standing_at_rest() {
-        let [kids, normal, advanced] = Level::ALL.map(|level| Leniency::at(level).tolerance);
-        assert!(kids > normal && normal > advanced);
-        // A few degrees to spare, for a camera that is a little out. (Two
-        // pairs of poses that differ only in how far apart the feet are, such
-        // as the letters X and Y, do match each other on Kids.)
+    fn only_poses_that_look_alike_accept_each_other() {
+        for level in Level::ALL {
+            let accepts = |pose: &Pose, other: &Pose| judge(&standing(other.limbs()), pose, &Leniency::at(level)).matches;
+            let (arms, legs): (Vec<&Pose>, Vec<&Pose>) = POSES.iter().partition(|pose| pose.legs.is_none());
+            // Among the arm poses, only elbows out with the hands at the
+            // head, on it, over it or by it.
+            let alike: Vec<[&str; 2]> = arms
+                .iter()
+                .flat_map(|a| arms.iter().map(move |b| (a, b)))
+                .filter(|(a, b)| a.name != b.name && accepts(a, b))
+                .map(|(a, b)| [a.name, b.name])
+                .collect();
+            let (o, m, head) = ("LETTER O", "LETTER M", "HANDS ON HEAD");
+            assert_eq!(alike, if level == Level::Advanced { vec![] } else { vec![[o, head], [head, o], [head, m], [m, head]] }, "{level:?}");
+            // A pose with legs is never had without them.
+            for pose in &legs {
+                assert!(arms.iter().all(|other| !accepts(pose, other)), "{} on {level:?}", pose.name);
+            }
+        }
+    }
+
+    #[test]
+    fn one_sloppy_limb_does_not_spoil_a_pose_on_kids_or_normal() {
+        // Both upper arms, both forearms, both shins: 45 degrees either way.
         for pose in &POSES {
-            assert!(body_miss(&standing(AT_REST), pose).unwrap() >= kids + 4.9, "{} is matched on Kids by standing at rest", pose.name);
+            let limbs = if pose.legs.is_some() { vec![0, 1, 2, 3, 5, 7] } else { vec![0, 1, 2, 3] };
+            for (limb, off) in limbs.into_iter().flat_map(|limb| [(limb, 45.0), (limb, -45.0)]) {
+                let mut limbs = pose.limbs();
+                limbs[limb] += off;
+                for level in [Level::Kids, Level::Normal] {
+                    let judged = judge(&standing(limbs), pose, &Leniency::at(level));
+                    assert!(judged.matches, "{} with limb {limb} out by {off} on {level:?}: {judged:?}", pose.name);
+                }
+                // An arm that far out is still not as good as doing it properly.
+                let grade = judge(&standing(limbs), pose, &Leniency::at(Level::Normal)).grade();
+                assert!(limb >= 4 || grade < Some(Grade::Perfect), "{} with limb {limb} out by {off}: {grade:?}", pose.name);
+            }
+        }
+    }
+
+    #[test]
+    fn each_level_asks_for_more_than_the_one_before() {
+        // Every limb the same amount out, and one limb alone.
+        for limbs in [vec![0, 1, 2, 3], vec![0], vec![3]] {
+            let most = Level::ALL.map(|level| {
+                (0..90)
+                    .take_while(|&off| {
+                        let mut out = named("LETTER T").limbs();
+                        limbs.iter().for_each(|&i| out[i] += off as f32);
+                        judge(&standing(out), named("LETTER T"), &Leniency::at(level)).matches
+                    })
+                    .count()
+            });
+            // And even Advanced for less than the 22 degrees it once did.
+            assert!(most[0] > most[1] && most[1] > most[2] && most[2] > 22, "{limbs:?}: {most:?}");
+        }
+    }
+
+    #[test]
+    fn a_wrist_out_of_sight_counts_neither_way() {
+        use Joint::*;
+        for (pose, level) in POSES.iter().flat_map(|pose| Level::ALL.map(|level| (pose, level))) {
+            let (body, leniency) = (standing(pose.limbs()), Leniency::at(level));
+            for wrist in [LeftWrist, RightWrist] {
+                assert!(judge(&without(body.clone(), [wrist]), pose, &leniency).matches, "{} without {wrist:?} on {level:?}", pose.name);
+            }
+            // With both gone, only Kids goes by the upper arms alone.
+            let judged = judge(&without(body.clone(), [LeftWrist, RightWrist]), pose, &leniency);
+            assert_eq!((judged.matches, judged.seen), (level == Level::Kids, level == Level::Kids), "{} on {level:?}", pose.name);
+            // One arm is never enough.
+            assert!(!judge(&without(body, [LeftElbow, LeftWrist]), pose, &leniency).seen);
+        }
+    }
+
+    #[test]
+    fn a_forearm_seen_end_on_counts_neither_way() {
+        // Reaching for the camera, the wrist shows just beside the elbow.
+        let mut body = standing(named("LETTER T").limbs());
+        let elbow = body.joint(Joint::LeftElbow).unwrap();
+        body.joints[Joint::LeftWrist as usize] = Some((elbow.0 + 8.0, elbow.1));
+        assert_eq!(limbs_of(&body)[..2], [Some(180.0), None]);
+        assert!(judge(&body, named("LETTER T"), &Leniency::at(Level::Advanced)).matches);
+    }
+
+    #[test]
+    fn a_knee_lifted_forwards_is_on_one_leg_too() {
+        for name in ["ON ONE LEG", "FLAMINGO", "TREE"] {
+            let pose = named(name);
+            let mut limbs = pose.limbs();
+            limbs[4..].copy_from_slice(&LEGS_AT_REST);
+            let mut body = standing(limbs);
+            // The knee comes up in front of the hip, the shin hanging from it.
+            let hip = body.joint(Joint::RightHip).unwrap();
+            body.joints[Joint::RightKnee as usize] = Some((hip.0 + 4.0, hip.1 + 20.0));
+            body.joints[Joint::RightAnkle as usize] = Some((hip.0 + 4.0, hip.1 + 100.0));
+            for level in Level::ALL {
+                assert!(judge(&body, pose, &Leniency::at(level)).matches, "{name} on {level:?}");
+                assert!(!judge(&body, named("STAR"), &Leniency::at(level)).matches);
+            }
+            // The other foot up is the wrong way round.
+            body.joints.swap(Joint::RightKnee as usize, Joint::LeftKnee as usize);
+            body.joints.swap(Joint::RightAnkle as usize, Joint::LeftAnkle as usize);
+            body.joints[Joint::RightKnee as usize] = Some((hip.0 + 3.0, hip.1 + 88.0));
+            body.joints[Joint::RightAnkle as usize] = Some((hip.0 + 6.0, hip.1 + 176.0));
+            assert!(!judge(&body, pose, &Leniency::at(Level::Normal)).matches, "{name} on the other leg");
         }
     }
 
@@ -356,14 +613,15 @@ mod tests {
 
     #[test]
     fn a_match_is_always_at_least_half_way_and_a_miss_always_less() {
-        let pose = named("LETTER T");
-        for level in Level::ALL {
+        for (pose, level) in POSES.iter().flat_map(|pose| Level::ALL.map(|level| (pose, level))) {
             for off in 0..120 {
                 let judged = judge(&standing(pose.limbs().map(|a| a + off as f32)), pose, &Leniency::at(level));
-                assert_eq!(judged.matches, judged.closeness >= 0.5, "{off} degrees off on {level:?}: {judged:?}");
+                assert_eq!(judged.matches, judged.closeness >= 0.5, "{} by {off} degrees on {level:?}: {judged:?}", pose.name);
                 assert_eq!(judged.grade().is_some(), judged.matches);
             }
         }
+        // Standing at rest is no way towards a pose, however near it is.
+        assert!(judge(&standing(AT_REST), named("PENGUIN"), &Leniency::at(Level::Kids)).closeness < 0.1);
         assert_eq!([0.5, 0.7, 1.0].map(Grade::of), [Grade::Good, Grade::Great, Grade::Perfect]);
     }
 }

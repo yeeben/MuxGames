@@ -605,12 +605,19 @@ fn hippo_chomp(rec: &mut Recorder) -> Result<(), String> {
     Ok(())
 }
 
-/// One stand-in person for Pose Match: where they stand, and how long into
-/// each pose they take to copy it (`None` for a pose they never get).
+/// One stand-in person for Pose Match: where they stand, how long into each
+/// pose they take to copy it (`None` for a pose they never get), and how many
+/// degrees each limb is out by when they do.
 struct Poser {
     x: f32,
     ready: fn(usize) -> Option<f32>,
+    out: Limbs,
 }
+
+/// Copying as a child might: nothing quite level or straight, the two sides
+/// uneven, and one forearm well out.
+const CLUMSY: Limbs = [14.0, 24.0, -10.0, 38.0, 4.0, -6.0, -12.0, 14.0];
+const EXACT: Limbs = [0.0; 8];
 
 /// Plays a round of Pose Match with stand-in bodies. Saves pictures named
 /// from `names` (start, mid-round, results) and returns the game when the
@@ -628,7 +635,8 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
                 let copying = target.filter(|_| (person.ready)(pose).is_some_and(|ready| into >= ready));
                 // A little sway, so the arms are never exactly on the pose.
                 let sway = 6.0 * (into * 2.0 + i as f32).sin();
-                let limbs = copying.unwrap_or(AT_REST).map(|a| a + sway);
+                let pose = copying.map_or(AT_REST, |pose| std::array::from_fn(|i| pose[i] + person.out[i]));
+                let limbs = pose.map(|a| a + sway);
                 body_in_pose(i as u32 + 1, person.x, h * 0.4, size, limbs)
             })
             .collect()
@@ -674,11 +682,11 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
     Ok(game)
 }
 
-/// Pose Match: one person who copies most poses at varying speeds, then
-/// three people of different speeds.
+/// Pose Match: one person who copies most poses, clumsily and at varying
+/// speeds, then three people of different speeds.
 fn pose_match(rec: &mut Recorder) -> Result<(), String> {
     println!("pose-match");
-    let solo = [Poser { x: WIDTH as f32 * 0.4, ready: |pose| (pose != 5).then_some(1.0 + (pose % 3) as f32 * 2.0) }];
+    let solo = [Poser { x: WIDTH as f32 * 0.4, ready: |pose| (pose != 5).then_some(1.0 + (pose % 3) as f32 * 2.0), out: CLUMSY }];
     let game = pose_round(rec, 20261225, &solo, ["48-pose-match-start", "49-pose-match", "50-pose-match-results"])?;
     if !game.uses_legs() {
         return Err("Pose Match: a person whose feet are in view got no leg poses.".into());
@@ -696,9 +704,9 @@ fn pose_match(rec: &mut Recorder) -> Result<(), String> {
     println!("pose-match, three people");
     let w = WIDTH as f32;
     let group = [
-        Poser { x: w * 0.2, ready: |_| Some(0.8) },
-        Poser { x: w * 0.42, ready: |_| Some(2.5) },
-        Poser { x: w * 0.64, ready: |pose| (pose % 4 != 3).then_some(5.0) },
+        Poser { x: w * 0.2, ready: |_| Some(0.8), out: EXACT },
+        Poser { x: w * 0.42, ready: |_| Some(2.5), out: CLUMSY },
+        Poser { x: w * 0.64, ready: |pose| (pose % 4 != 3).then_some(5.0), out: EXACT },
     ];
     let game = pose_round(rec, 20261226, &group, ["51-pose-match-group-start", "52-pose-match-group", "53-pose-match-group-results"])?;
     let standings = game.standings();
