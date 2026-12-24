@@ -261,7 +261,7 @@ fn made_up() -> (Vec<SongLine>, Song) {
         line(BUILT_IN, "Motion Arcade Theme (Built In)", 132.0, 112.0),
         line("a", "Tidying Up D\u{e9}j\u{e0} Vu \u{2013} The Made-Up Band \u{1f3b5} (Official Test Recording)", 201.0, 124.0),
         line("b", "Sock Drawer Disco", 187.0, 118.0),
-        line("c", "\u{6b4c}\u{1f3b6}", 243.0, 96.0),
+        line("c", "\u{6b4c}\u{3068}\u{30c0}\u{30f3}\u{30b9} \u{1f3b6}", 243.0, 96.0),
         line("d", "Eleven Spoons (Slow Version)", 154.0, 72.0),
         line("e", "A Waltz for Nobody", 176.0, 141.0),
         line("f", "Porridge Again", 209.0, 101.0),

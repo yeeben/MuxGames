@@ -21,6 +21,8 @@
 
 use std::sync::Arc;
 
+use crate::lettering;
+
 /// The id of the tune the app makes itself. It is always in the list, needs
 /// nothing installed, and its beats are known and not found.
 pub const BUILT_IN: &str = "built-in";
@@ -242,59 +244,34 @@ pub enum Ask {
     Listen,
 }
 
-/// A title as the built-in font can draw it, in at most `most` characters:
-/// capitals, with accents taken off, and without what the font lacks. A
-/// longer one is cut short and ends in two dots.
+/// A title as the app draws words: in capitals, with straight quotes and
+/// dashes, and without the few things its font leaves out, such as emoji and
+/// Arabic. It is cut to the room of `most` capitals, in which a Japanese,
+/// Chinese or Korean letter takes up two places, and then ends in two dots.
 pub fn plain(title: &str, most: usize) -> String {
     let mut text = String::new();
     for ch in title.chars() {
-        let drawn: &str = match ch {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | ',' | ':' | '-' | '+' | '=' | '/' | '%' | '!' | '[' | ']' | '(' | ')' => {
-                text.push(ch.to_ascii_uppercase());
-                continue;
-            }
-            '&' => " AND ",
-            '{' => "(",
-            '}' => ")",
-            ';' => ",",
-            '\u{2010}'..='\u{2015}' | '~' | '|' | '\u{2022}' | '\u{b7}' => "-",
-            '_' | '\u{2026}' => " ",
-            // An apostrophe is left out, so that a word stays one word.
-            '\'' | '\u{2018}' | '\u{2019}' | '`' | '"' | '\u{201c}' | '\u{201d}' => "",
-            'À'..='Å' | 'à'..='å' | 'Ā'..='ą' => "A",
-            'Æ' | 'æ' => "AE",
-            'Ç' | 'ç' | 'Ć'..='č' => "C",
-            'Ð' | 'ð' | 'Ď'..='đ' => "D",
-            'È'..='Ë' | 'è'..='ë' | 'Ē'..='ě' => "E",
-            'Ĝ'..='ģ' => "G",
-            'Ĥ'..='ħ' => "H",
-            'Ì'..='Ï' | 'ì'..='ï' | 'Ĩ'..='ı' => "I",
-            'Ĵ'..='ĵ' => "J",
-            'Ķ'..='ĸ' => "K",
-            'Ĺ'..='ł' => "L",
-            'Ñ' | 'ñ' | 'Ń'..='ŋ' => "N",
-            'Ò'..='Ö' | 'Ø' | 'ò'..='ö' | 'ø' | 'Ō'..='ő' => "O",
-            'Œ' | 'œ' => "OE",
-            'Ŕ'..='ř' => "R",
-            'ß' => "SS",
-            'Ś'..='š' => "S",
-            'Ţ'..='ŧ' => "T",
-            'Ù'..='Ü' | 'ù'..='ü' | 'Ũ'..='ų' => "U",
-            'Ŵ'..='ŵ' => "W",
-            'Ý' | 'ý' | 'ÿ' | 'Ŷ'..='Ÿ' => "Y",
-            'Ź'..='ž' => "Z",
-            _ => " ",
-        };
-        text.push_str(drawn);
+        match ch {
+            '\u{2018}' | '\u{2019}' | '`' => text.push('\''),
+            '\u{201c}' | '\u{201d}' => text.push('"'),
+            '\u{2010}'..='\u{2015}' => text.push('-'),
+            '\u{2026}' => text.push_str("..."),
+            // The marks that make an emoji of the letter before.
+            '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}' => {}
+            _ => ch.to_uppercase().for_each(|ch| text.push(if ch.is_ascii_graphic() || lettering::other(ch).is_some() { ch } else { ' ' })),
+        }
     }
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !text.chars().any(|ch| ch.is_ascii_alphanumeric()) {
+    if !text.chars().any(char::is_alphanumeric) {
         return "A SONG WITH NO TITLE TO SHOW".chars().take(most).collect();
     }
-    if text.len() <= most {
+    let room = |ch: char| if lettering::is_square(ch) { 2 } else { 1 };
+    if text.chars().map(room).sum::<usize>() <= most {
         return text;
     }
-    format!("{}..", text[..most.saturating_sub(2)].trim_end())
+    let mut left = most.saturating_sub(2);
+    let short: String = text.chars().take_while(|&ch| left.checked_sub(room(ch)).map(|now| left = now).is_some()).collect();
+    format!("{}..", short.trim_end())
 }
 
 #[cfg(test)]
@@ -303,12 +280,16 @@ mod tests {
 
     #[test]
     fn titles_are_made_fit_to_draw() {
-        assert_eq!(plain("Don\u{2019}t \u{201c}Stop\u{201d} | caf\u{e9} & cr\u{e8}me_(Live)", 60), "DONT STOP - CAFE AND CREME (LIVE)");
+        assert_eq!(plain("Don\u{2019}t \u{201c}Stop\u{201d} \u{2013} caf\u{e9} & cr\u{e8}me (Live)\u{2026}", 60), "DON'T \"STOP\" - CAF\u{c9} & CR\u{c8}ME (LIVE)...");
         assert_eq!(plain("a very long title that goes on and on", 16), "A VERY LONG TI..");
         assert_eq!(plain("a very long, title", 15).len(), 14, "no space is left before the dots");
-        // Emoji and scripts the font has no letters for.
-        assert_eq!(plain("\u{1f3b5} \u{6b4c} 2 \u{6b4c}", 40), "2");
-        assert_eq!(plain("\u{6b4c}\u{1f3b5}", 40), "A SONG WITH NO TITLE TO SHOW");
+        // Other scripts are kept. Their square letters take up two places.
+        assert_eq!(plain("\u{41f}\u{435}\u{441}\u{43d}\u{44f}", 9), "\u{41f}\u{415}\u{421}\u{41d}\u{42f}");
+        assert_eq!(plain("\u{6b4c}\u{306e}\u{6b4c} 2", 8), "\u{6b4c}\u{306e}\u{6b4c} 2");
+        assert_eq!(plain("\u{6b4c}\u{306e}\u{6b4c} 2", 7), "\u{6b4c}\u{306e}..");
+        // Emoji and scripts whose letters join up are not.
+        assert_eq!(plain("\u{1f3b5} hit \u{2764}\u{fe0f} 2 \u{1f3b5}", 40), "HIT 2");
+        assert_eq!(plain("\u{627}\u{63a}\u{1f3b5}", 40), "A SONG WITH NO TITLE TO SHOW");
         assert_eq!(plain("", 6), "A SONG");
     }
 

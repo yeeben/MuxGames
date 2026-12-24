@@ -417,5 +417,5 @@ fn everything_drawn_fits_in_what_the_renderer_takes() {
             most = most.max(g.len());
         }
     }
-    assert!(most > 5_000 && most < 60_000, "{most} vertices");
+    assert!(most > 2_500 && most < 60_000, "{most} vertices");
 }

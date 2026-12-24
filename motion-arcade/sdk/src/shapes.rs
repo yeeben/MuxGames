@@ -96,11 +96,14 @@ pub struct Shapes {
     /// that uses one starts.
     sheets: Vec<&'static Art>,
     turns: Vec<(usize, usize)>,
+    /// Letters that are not ASCII's: where the six vertices of each start.
+    /// Which cell of the letters' texture it is in, only the host knows.
+    others: Vec<(usize, Face, char)>,
 }
 
 impl Shapes {
     pub fn new(w: f32, h: f32) -> Self {
-        Self { verts: Vec::with_capacity(8192), w, h, clip_a: NO_CLIP, clip_b: NO_CLIP, patches: Vec::new(), sheets: Vec::new(), turns: Vec::new() }
+        Self { verts: Vec::with_capacity(8192), w, h, clip_a: NO_CLIP, clip_b: NO_CLIP, patches: Vec::new(), sheets: Vec::new(), turns: Vec::new(), others: Vec::new() }
     }
 
     /// For the host: how many vertices have been drawn.
@@ -122,6 +125,7 @@ impl Shapes {
         let taken = other.verts.len().min(room) / 6 * 6;
         self.verts.extend_from_slice(&other.verts[..taken]);
         self.patches.extend(other.patches.iter().filter(|&&at| at + 6 <= taken).map(|&at| start + at));
+        self.others.extend(other.others.iter().filter(|other| other.0 + 6 <= taken).map(|&(at, face, letter)| (start + at, face, letter)));
         let first = self.sheets.len();
         self.sheets.extend(&other.sheets);
         self.turns.extend(other.turns.iter().filter(|turn| turn.0 < taken).map(|turn| (start + turn.0, first + turn.1)));
@@ -175,6 +179,21 @@ impl Shapes {
         for &at in &self.patches {
             for vertex in &mut self.verts[at..at + 6] {
                 vertex.uv = [1.0 - (vertex.uv[0] - x) / w.max(1.0), (vertex.uv[1] - y) / h.max(1.0), 1.0];
+            }
+        }
+    }
+
+    /// For the host: asks `place` which cell of the letters' texture each
+    /// letter that is not one of ASCII's is in, by its top left texel. One
+    /// that has none is left out.
+    pub fn place_others(&mut self, mut place: impl FnMut(Face, char) -> Option<(f32, f32)>) {
+        use lettering::{CELL, COLUMNS, ROWS};
+        for &(at, face, letter) in &self.others {
+            // Cell 0 is the space, and empty.
+            let (x, y) = place(face, letter).unwrap_or((0.0, 0.0));
+            for vertex in &mut self.verts[at..at + 6] {
+                vertex.uv[0] += x / (COLUMNS * CELL) as f32;
+                vertex.uv[1] += y / (ROWS * CELL) as f32;
             }
         }
     }
@@ -425,9 +444,10 @@ impl Shapes {
     /// The width of `text` in sevenths of a capital's height, and how much it
     /// is narrowed when it is drawn: long words of wide letters are set a
     /// little tighter, so that nothing is ever wider than six of those units a
-    /// letter, which is what the screens leave room for.
+    /// letter, which is what the screens leave room for, or twelve for one
+    /// that fills a square.
     fn measure(text: &str) -> (f32, f32) {
-        let letters = text.chars().count();
+        let letters: usize = text.chars().map(|letter| if lettering::is_square(letter) { 2 } else { 1 }).sum();
         let natural = text.chars().map(|letter| lettering::advance(Face::Text, letter)).sum::<f32>() * 7.0 / lettering::CAPITAL;
         let most = letters as f32 * 6.0 - 1.0;
         (natural, if letters > 3 && natural > most { most / natural } else { 1.0 })
@@ -485,16 +505,23 @@ impl Shapes {
         // What is drawn of each cell, in ems from the letter's origin, with
         // room for its edge.
         let pad = (out + soft / 2.0 + 1.0 / em).clamp(0.02, REACH);
-        let (above, below) = (CAPITAL + 0.075 + pad, 0.215 + pad);
+        let below = 0.215 + pad;
         // The colours carry on past the capitals' top and foot.
         let color_at = |down: f32| mix(colors[0], colors[1], down / CAPITAL);
-        let (first, last) = (color_at(CAPITAL - above), color_at(CAPITAL + below));
         let base = y + px * 7.0;
         let mut pen = x;
         for letter in text.chars() {
             let wide = lettering::advance(face, letter);
-            if let Some(index) = lettering::index(letter).filter(|&i| i > 0) {
-                let (cell_x, cell_y) = lettering::cell(face, index);
+            let place = match lettering::index(letter) {
+                Some(index) => Some((lettering::cell(face, index), CAPITAL + 0.075 + pad)).filter(|_| index > 0),
+                // Its cell is filled in by `place_others`.
+                None => lettering::other(letter).map(|_| {
+                    self.others.push((self.verts.len(), face, letter));
+                    ((0.0, 0.0), (lettering::TALLEST + pad).min((ORIGIN.1 - 0.5) / EM))
+                }),
+            };
+            if let Some(((cell_x, cell_y), above)) = place {
+                let (first, last) = (color_at(CAPITAL - above), color_at(CAPITAL + below));
                 let (left, right) = (pen - pad * em * squeeze, pen + (wide + pad) * em * squeeze);
                 let (u0, u1) = ((cell_x + ORIGIN.0 - pad * EM) / sheet_w, (cell_x + ORIGIN.0 + (wide + pad) * EM) / sheet_w);
                 let (v0, v1) = ((cell_y + ORIGIN.1 - above * EM) / sheet_h, (cell_y + ORIGIN.1 + below * EM) / sheet_h);
@@ -529,8 +556,25 @@ mod tests {
     #[test]
     fn a_letter_that_is_not_in_the_font_leaves_a_gap() {
         let mut g = Shapes::new(100.0, 100.0);
-        g.text(0.0, 0.0, 1.0, "A \u{e9}B", [1.0; 4]);
+        g.text(0.0, 0.0, 1.0, "A \u{1f3b5}B", [1.0; 4]);
         assert_eq!(g.len(), 12);
+    }
+
+    #[test]
+    fn a_letter_from_another_script_waits_for_the_host_to_place_it() {
+        let mut g = Shapes::new(100.0, 100.0);
+        g.text(0.0, 0.0, 1.0, "A\u{c9}\u{6b4c}", [1.0; 4]);
+        let mut all = Shapes::new(100.0, 100.0);
+        all.rect(0.0, 0.0, 1.0, 1.0, [1.0; 4]);
+        all.append(&g, 1000);
+        let (before, mut asked) = (all.verts.clone(), Vec::new());
+        all.place_others(|_, letter| {
+            asked.push(letter);
+            (letter == '\u{6b4c}').then_some((256.0, 128.0))
+        });
+        assert_eq!(asked, ['\u{c9}', '\u{6b4c}']);
+        let moved: Vec<bool> = before.iter().zip(&all.verts).map(|(a, b)| a.uv != b.uv).collect();
+        assert_eq!(moved, [vec![false; 18], vec![true; 6]].concat());
     }
 
     #[test]

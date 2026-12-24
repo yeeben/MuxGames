@@ -7,7 +7,7 @@
 
 use std::ffi::c_void;
 
-use arcade_sdk::lettering::{ADVANCE, CAPITAL, CELL, COLUMNS, EM, FIRST, Face, LETTERS, ORIGIN, REACH, ROWS, cell};
+use arcade_sdk::lettering::{ADVANCE, CAPITAL, CELL, COLUMNS, EM, FIRST, Face, LETTERS, ORIGIN, LOWEST, OTHERS, REACH, ROWS, SQUARE, TALLEST, cell, is_square, other, other_cell};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
@@ -19,7 +19,20 @@ pub const HEIGHT: usize = ROWS * CELL;
 #[derive(Clone, Copy)]
 struct Pair(f64, f64);
 
+/// A letter's outline: its left and bottom, and how wide and tall it is.
+#[repr(C)]
+struct Bounds(f64, f64, f64, f64);
+
+/// A stretch of a string: where it starts, and how long it is.
+#[repr(C)]
+struct Range(isize, isize);
+
 type Ref = *const c_void;
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFRelease(what: Ref);
+}
 
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
@@ -31,7 +44,9 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn CTFontGetGlyphsForCharacters(font: Ref, letters: *const u16, glyphs: *mut u16, count: isize) -> bool;
     fn CTFontGetAdvancesForGlyphs(font: Ref, orientation: u32, glyphs: *const u16, advances: *mut Pair, count: isize) -> f64;
+    fn CTFontGetBoundingRectsForGlyphs(font: Ref, orientation: u32, glyphs: *const u16, boxes: *mut Bounds, count: isize) -> Bounds;
     fn CTFontGetCapHeight(font: Ref) -> f64;
+    fn CTFontCreateForString(font: Ref, text: Ref, range: Range) -> Ref;
     fn CTFontDrawGlyphs(font: Ref, glyphs: *const u16, at: *const Pair, count: usize, context: Ref);
 }
 
@@ -120,6 +135,101 @@ fn draw_letters() -> Vec<u8> {
     pixels
 }
 
+/// A letter that is not one of ASCII's, white on black in a cell of its own,
+/// from whichever of the Mac's fonts has it. `None` if none has.
+fn draw_other(face: Face, letter: char) -> Option<Vec<u8>> {
+    let room = other(letter)? as f64 * EM as f64;
+    let mut pixels = vec![0u8; CELL * CELL];
+    autoreleasepool(|_| {
+        let ours = font(face, EM as f64)?;
+        let mut units = [0u16; 2];
+        let count = letter.encode_utf16(&mut units).len();
+        let text = objc2_foundation::NSString::from_str(letter.encode_utf8(&mut [0; 4]));
+        // Safe: an NSFont is a CTFont and an NSString a CFString, the context
+        // draws into `pixels`, which outlives it, and what is made here is
+        // let go of here.
+        unsafe {
+            let ours: Ref = Retained::as_ptr(&ours).cast();
+            let font = CTFontCreateForString(ours, Retained::as_ptr(&text).cast(), Range(0, count as isize));
+            if font.is_null() {
+                return None;
+            }
+            let (mut glyphs, mut size, mut bounds) = ([0u16; 2], Pair(0.0, 0.0), Bounds(0.0, 0.0, 0.0, 0.0));
+            let found = CTFontGetGlyphsForCharacters(font, units.as_ptr(), glyphs.as_mut_ptr(), count as isize) && glyphs[0] != 0;
+            let space = CGColorSpaceCreateDeviceGray();
+            let context = CGBitmapContextCreate(pixels.as_mut_ptr().cast(), CELL, CELL, 8, CELL, space, 0);
+            CGColorSpaceRelease(space);
+            if found && !context.is_null() {
+                CTFontGetAdvancesForGlyphs(font, 0, glyphs.as_ptr(), &mut size, 1);
+                CTFontGetBoundingRectsForGlyphs(font, 0, glyphs.as_ptr(), &mut bounds, 1);
+                // As big as the capitals beside it, or a letter that fills a
+                // square a little smaller, and lower if its accent would not
+                // fit in the cell.
+                let big = CAPITAL as f64 * EM as f64 / CTFontGetCapHeight(ours).max(1.0) * if is_square(letter) { SQUARE as f64 } else { 1.0 };
+                let (above, below) = (bounds.1 + bounds.3, -bounds.1);
+                let tall = big.min(TALLEST as f64 * EM as f64 / above.max(1.0)).min(LOWEST as f64 * EM as f64 / below.max(1.0));
+                let wide = big.min(room / size.0.max(0.01));
+                CGContextSetGrayFillColor(context, 1.0, 1.0);
+                CGContextTranslateCTM(context, ORIGIN.0 as f64 + (room - size.0 * wide) / 2.0, CELL as f64 - ORIGIN.1 as f64);
+                CGContextScaleCTM(context, wide, tall);
+                CTFontDrawGlyphs(font, glyphs.as_ptr(), &Pair(0.0, 0.0), 1, context);
+            }
+            if !context.is_null() {
+                CGContextRelease(context);
+            }
+            CFRelease(font);
+            found.then_some(())
+        }
+    })?;
+    distances(&mut pixels);
+    Some(pixels)
+}
+
+/// The letters that are not ASCII's: which cell each is in, and which cells
+/// can be used again.
+#[derive(Default)]
+pub struct Others {
+    /// Each letter, and the frame that last had it in. One that no font here
+    /// has is kept as `None`, so as not to look for it again.
+    cells: Vec<Option<(Face, char, u64)>>,
+    missing: Vec<char>,
+    frame: u64,
+}
+
+impl Others {
+    pub fn next_frame(&mut self) {
+        self.frame += 1;
+    }
+
+    /// The top left texel of the cell this letter is in. If it has only now
+    /// been put there, `fill` is handed the cell and its texels first.
+    pub fn place(&mut self, face: Face, letter: char, mut fill: impl FnMut((f32, f32), &[u8])) -> Option<(f32, f32)> {
+        let frame = self.frame;
+        if let Some(at) = self.cells.iter().position(|cell| cell.is_some_and(|cell| (cell.0, cell.1) == (face, letter))) {
+            self.cells[at] = Some((face, letter, frame));
+            return Some(other_cell(at));
+        }
+        if self.missing.contains(&letter) {
+            return None;
+        }
+        // A cell nobody has had yet, or the one not drawn for the longest.
+        let at = if self.cells.len() < OTHERS {
+            self.cells.len()
+        } else {
+            let last = |at: &usize| self.cells[*at].map_or(0, |cell| cell.2);
+            (0..OTHERS).min_by_key(last).filter(|at| last(at) < frame)?
+        };
+        let Some(pixels) = draw_other(face, letter) else {
+            self.missing.push(letter);
+            return None;
+        };
+        fill(other_cell(at), &pixels);
+        self.cells.resize(self.cells.len().max(at + 1), None);
+        self.cells[at] = Some((face, letter, frame));
+        Some(other_cell(at))
+    }
+}
+
 /// The squared distance along one line from each place to the nearest one
 /// with a small `f`, added to it (Felzenszwalb and Huttenlocher's method).
 fn spread(f: &mut [f32], from: &mut [f32], v: &mut [usize], z: &mut [f32]) {
@@ -146,50 +256,51 @@ fn spread(f: &mut [f32], from: &mut [f32], v: &mut [usize], z: &mut [f32]) {
     }
 }
 
-/// The texture: 128 on a letter's edge, more inside it and less outside,
-/// reaching 0 and 255 at `REACH` ems away.
-pub fn texture() -> Vec<u8> {
+/// Turns a cell from how much of each texel a letter covers into how far it
+/// is from the letter's edge: 128 on the edge, more inside it and less
+/// outside, reaching 0 and 255 at `REACH` ems away.
+fn distances(cell: &mut [u8]) {
     const FAR: f32 = 1.0e9;
-    let mut pixels = draw_letters();
+    if cell.iter().all(|&ink| ink == 0) {
+        return;
+    }
     let (mut outside, mut inside) = (vec![0.0f32; CELL * CELL], vec![0.0f32; CELL * CELL]);
     let (mut line, mut from, mut v, mut z) = (vec![0.0f32; CELL], vec![0.0f32; CELL], vec![0usize; CELL + 1], vec![0.0f32; CELL + 2]);
-    for row in 0..ROWS {
-        for column in 0..COLUMNS {
-            let at = |x: usize, y: usize| (row * CELL + y) * WIDTH + column * CELL + x;
-            let mut any = false;
-            for y in 0..CELL {
-                for x in 0..CELL {
-                    // A half-covered texel is half a texel from the edge.
-                    let ink = pixels[at(x, y)] as f32 / 255.0;
-                    any |= ink > 0.0;
-                    let i = y * CELL + x;
-                    (outside[i], inside[i]) = match ink {
-                        ink if ink <= 0.0 => (FAR, 0.0),
-                        ink if ink >= 1.0 => (0.0, FAR),
-                        ink => ((0.5 - ink).max(0.0).powi(2), (ink - 0.5).max(0.0).powi(2)),
-                    };
-                }
-            }
-            if !any {
-                continue;
-            }
-            for field in [&mut outside, &mut inside] {
-                for x in 0..CELL {
-                    (0..CELL).for_each(|y| line[y] = field[y * CELL + x]);
-                    spread(&mut line, &mut from, &mut v, &mut z);
-                    (0..CELL).for_each(|y| field[y * CELL + x] = line[y]);
-                }
-                for y in 0..CELL {
-                    spread(&mut field[y * CELL..(y + 1) * CELL], &mut from, &mut v, &mut z);
-                }
-            }
-            for y in 0..CELL {
-                for x in 0..CELL {
-                    let i = y * CELL + x;
-                    let away = (outside[i].sqrt() - inside[i].sqrt()) / (REACH * EM);
-                    pixels[at(x, y)] = ((0.5 - away / 2.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-                }
-            }
+    for (i, &ink) in cell.iter().enumerate() {
+        // A half-covered texel is half a texel from the edge.
+        (outside[i], inside[i]) = match ink as f32 / 255.0 {
+            ink if ink <= 0.0 => (FAR, 0.0),
+            ink if ink >= 1.0 => (0.0, FAR),
+            ink => ((0.5 - ink).max(0.0).powi(2), (ink - 0.5).max(0.0).powi(2)),
+        };
+    }
+    for field in [&mut outside, &mut inside] {
+        for x in 0..CELL {
+            (0..CELL).for_each(|y| line[y] = field[y * CELL + x]);
+            spread(&mut line, &mut from, &mut v, &mut z);
+            (0..CELL).for_each(|y| field[y * CELL + x] = line[y]);
+        }
+        for y in 0..CELL {
+            spread(&mut field[y * CELL..(y + 1) * CELL], &mut from, &mut v, &mut z);
+        }
+    }
+    for (i, out) in cell.iter_mut().enumerate() {
+        let away = (outside[i].sqrt() - inside[i].sqrt()) / (REACH * EM);
+        *out = ((0.5 - away / 2.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+}
+
+/// The texture of letters, with the cells for others still empty.
+pub fn texture() -> Vec<u8> {
+    let mut pixels = draw_letters();
+    let mut one = vec![0u8; CELL * CELL];
+    for face in [Face::Text, Face::Title] {
+        for index in 1..LETTERS {
+            let (x, y) = cell(face, index);
+            let row = |dy: usize| ((y as usize + dy) * WIDTH + x as usize)..((y as usize + dy) * WIDTH + x as usize + CELL);
+            (0..CELL).for_each(|dy| one[dy * CELL..(dy + 1) * CELL].copy_from_slice(&pixels[row(dy)]));
+            distances(&mut one);
+            (0..CELL).for_each(|dy| pixels[row(dy)].copy_from_slice(&one[dy * CELL..(dy + 1) * CELL]));
         }
     }
     pixels
@@ -213,5 +324,32 @@ mod tests {
                 assert!(border < 110, "{letter:?} of {face:?} runs out of its cell");
             }
         }
+    }
+
+    #[test]
+    fn letters_from_other_scripts_are_found_and_fit_their_cells() {
+        for letter in ['\u{c9}', '\u{15a}', '\u{416}', '\u{419}', '\u{3a9}', '\u{6b4c}', '\u{3042}', '\u{30a2}', '\u{d55c}', '\u{4e2d}'] {
+            let pixels = draw_other(Face::Text, letter).unwrap_or_else(|| panic!("no font has {letter:?}"));
+            assert!(pixels.iter().filter(|&&at| at > 128).count() > 60, "{letter:?} is missing");
+            let border = (0..CELL).flat_map(|i| [i, (CELL - 1) * CELL + i, i * CELL, i * CELL + CELL - 1]).map(|at| pixels[at]).max().unwrap();
+            assert!(border < 128, "{letter:?} runs out of its cell");
+        }
+        // One with no letters of its own, and one that runs from right to left.
+        assert!(draw_other(Face::Text, '\u{1f3b5}').is_none() && draw_other(Face::Text, '\u{627}').is_none());
+    }
+
+    #[test]
+    fn a_cell_is_kept_while_it_is_in_use_and_used_again_after() {
+        let mut others = Others::default();
+        let letters: Vec<char> = (0..OTHERS as u32 + 1).filter_map(|i| char::from_u32(0x4E00 + i)).collect();
+        let mut drawn = 0;
+        others.next_frame();
+        let places: Vec<_> = letters.iter().map(|&letter| others.place(Face::Text, letter, |_, _| drawn += 1)).collect();
+        assert!(places[..OTHERS].iter().all(Option::is_some) && places[OTHERS].is_none(), "there is room for {OTHERS} at once");
+        others.next_frame();
+        assert_eq!(others.place(Face::Text, letters[1], |_, _| drawn += 1), places[1]);
+        let taken = others.place(Face::Text, letters[OTHERS], |_, _| drawn += 1);
+        assert!(taken.is_some() && taken != places[1]);
+        assert_eq!(drawn, OTHERS + 1);
     }
 }

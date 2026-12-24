@@ -58,6 +58,8 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     /// The letters and the noise, which every shape can use.
     patterns: wgpu::BindGroup,
+    letters: wgpu::Texture,
+    others: lettering::Others,
     sheets: Sheets,
     vertex_buffer: wgpu::Buffer,
     cam: Option<(wgpu::Texture, wgpu::BindGroup)>,
@@ -241,6 +243,8 @@ impl Renderer {
             cam_layout,
             sampler,
             patterns,
+            letters,
+            others: lettering::Others::default(),
             sheets,
             vertex_buffer,
             cam: None,
@@ -370,6 +374,18 @@ impl Renderer {
         all.camera_quad(rect.x, rect.y, rect.w, rect.h, layer.unwrap_or(0.0));
         all.append(shapes, MAX_VERTS);
         all.place_patches(rect.x, rect.y, rect.w, rect.h);
+        self.others.next_frame();
+        all.place_others(|face, letter| {
+            self.others.place(face, letter, |(x, y), pixels| {
+                let side = pixels.len().isqrt() as u32;
+                self.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &self.letters, mip_level: 0, origin: wgpu::Origin3d { x: x as u32, y: y as u32, z: 0 }, aspect: wgpu::TextureAspect::All },
+                    pixels,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side), rows_per_image: Some(side) },
+                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                );
+            })
+        });
         self.queue.write_buffer(&self.vertex_buffer, 0, all.bytes());
         let (sheets, turns) = all.sheets();
         self.sheets.ready(sheets);
