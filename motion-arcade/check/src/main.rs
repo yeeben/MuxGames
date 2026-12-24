@@ -59,7 +59,7 @@ fn built_in_entries() -> Vec<Entry> {
         entry("Blade Rush", "Sweep a hand through fruit", blade_rush::cover),
         entry("Bubble Pop", "Pop bubbles with your hands", bubble_pop::cover),
         entry("Volleyball", "Keep the balls up with your palms", volleyball::cover),
-        entry("Catch", "Catch fruit in a basket", catch::cover),
+        entry("Catch", "Catch fruit in a pan of jam", catch::cover),
         entry("Goalie", "Block shots with both hands", goalie::cover),
         entry("Whack-a-Mole", "Bop the moles as they pop up", whack_a_mole::cover),
         entry("Pose Match", "Copy the pose before anyone else", pose_match::cover),

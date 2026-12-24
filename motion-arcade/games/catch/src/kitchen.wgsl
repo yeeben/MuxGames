@@ -1,4 +1,4 @@
-// Catch: a jam kitchen. Picture 1 is the copper pan that follows a palm.
+// Catch: a jam kitchen. Picture 1 is the copper pan that follows each palm.
 
 const COPPER = 1.0;
 const JAM = 2.0;

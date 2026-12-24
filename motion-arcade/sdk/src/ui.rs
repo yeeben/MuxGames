@@ -146,6 +146,24 @@ pub fn figures(g: &mut Shapes, x: f32, y: f32, px: f32, text: &str, color: [f32;
     g.title(middle, y, px, text, mix(color, [1.0, 1.0, 1.0, color[3]], 0.5), shade(color, 0.82), rgb(0x0A0E17, color[3]));
 }
 
+/// Raised lettering over the play, centred on `x`, for points won, streaks and
+/// shouts. `color` is its tint and `alpha` fades it.
+pub fn callout(g: &mut Shapes, x: f32, y: f32, px: f32, text: &str, color: u32, alpha: f32) {
+    let light = mix(rgb(color, alpha), [1.0, 1.0, 1.0, alpha], 0.7);
+    g.title(x, y, px, text, light, rgb(color, alpha), rgb(0x1A0F14, alpha));
+}
+
+/// A mirror where the players can see themselves while a scene covers the
+/// rest of the camera picture. `edge` is the colour of its frame.
+pub fn mirror(g: &mut Shapes, x: f32, y: f32, w: f32, h: f32, edge: u32) {
+    let u = g.unit();
+    let (frame, r) = (8.0 * u, 9.0 * u);
+    g.soft_rrect(x + 4.0 * u, y + 8.0 * u, w, h, 14.0 * u, 26.0 * u, rgb(0x000000, 0.5));
+    g.fade_rrect(x - frame, y - frame, w + 2.0 * frame, h + 2.0 * frame, 16.0 * u, mix(rgb(edge, 1.0), [1.0; 4], 0.35), shade(rgb(edge, 1.0), 0.6));
+    g.fade_rrect(x, y, w, h, r, rgb(0x56657A, 1.0), rgb(0x2B3442, 1.0));
+    g.camera_box(x, y, w, h, r);
+}
+
 /// Darkens the camera picture behind a menu, with a glow of warm light from
 /// above. The room still shows through, so players can see where they stand.
 pub fn veil(g: &mut Shapes, alpha: f32) {
@@ -504,14 +522,19 @@ impl Shell {
 
     /// The score, top left, on a dark panel with the best score under it.
     pub fn draw_score(&self, g: &mut Shapes, score: u32) {
-        let u = g.unit();
-        let text = score.to_string();
-        let width = Shapes::text_width(10.0 * u, &text).max(150.0 * u);
-        panel(g, 28.0 * u, 24.0 * u, width + 40.0 * u, 134.0 * u, 20.0 * u, 0.86);
-        figures(g, 48.0 * u, 42.0 * u, 9.4 * u, &text, rgb(0xFFE9B8, 1.0));
-        let best = self.scores.best().map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
-        g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
+        score_panel(g, score, self.scores.best());
     }
+}
+
+/// A score, top left, on a dark panel with the best score under it.
+pub fn score_panel(g: &mut Shapes, score: u32, best: Option<u32>) {
+    let u = g.unit();
+    let text = score.to_string();
+    let width = Shapes::text_width(10.0 * u, &text).max(150.0 * u);
+    panel(g, 28.0 * u, 24.0 * u, width + 40.0 * u, 134.0 * u, 20.0 * u, 0.86);
+    figures(g, 48.0 * u, 42.0 * u, 9.4 * u, &text, rgb(0xFFE9B8, 1.0));
+    let best = best.map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
+    g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
 }
 
 /// The round's time left as a bar and a clock, top centre.
@@ -606,13 +629,20 @@ impl Popups {
     pub fn draw(&self, g: &mut Shapes) {
         let u = g.unit();
         for (x, y, text, color, age) in &self.list {
-            let alpha = (0.9 - age).clamp(0.0, 0.3) / 0.3;
-            let px = 4.0 * u;
-            let width = Shapes::text_width(px, text) + 20.0 * u;
-            panel(g, x - width / 2.0, y - 8.0 * u, width, 7.0 * px + 16.0 * u, 12.0 * u, 0.75 * alpha);
-            g.text_centered(*x, *y, px, text, rgb(*color, alpha));
+            // Points are big; a word or a longer message is smaller.
+            let size = if text.chars().count() <= 4 { 5.6 } else { 4.2 };
+            points(g, *x, *y, size * u, text, *color, *age, 0.9);
         }
     }
+}
+
+/// Points won `age` seconds ago, in raised lettering that starts big, and
+/// fades as it nears `life` seconds.
+#[allow(clippy::too_many_arguments)]
+pub fn points(g: &mut Shapes, x: f32, y: f32, px: f32, text: &str, color: u32, age: f32, life: f32) {
+    let jump = 1.0 + 0.35 * (1.0 - age / 0.12).max(0.0);
+    let alpha = (life - age).clamp(0.0, 0.3) / 0.3;
+    callout(g, x, y - 3.5 * px * (jump - 1.0), px * jump, text, color, alpha);
 }
 
 /// A red flash over the whole screen, for losing a life. `amount` fades from 1.

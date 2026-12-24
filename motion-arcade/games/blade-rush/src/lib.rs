@@ -4,8 +4,11 @@
 //! seconds, three lives, combos for three or more fruit in one swipe.
 //! Slicing a spiky ball costs a life.
 
+mod look;
+
 use std::collections::{HashMap, VecDeque};
 
+use arcade_sdk::effects;
 use arcade_sdk::{Shapes, rgb};
 use arcade_sdk::{Button, Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note};
 use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Phase, Scores};
@@ -664,24 +667,10 @@ impl BladeRush {
                 (tint(blade), points)
             })
             .collect();
-        let passes = [(2.8, None, 0.2), (1.4, None, 0.55), (0.5, Some(0xE9FBFF), 1.0)];
-        for (scale, core, alpha) in passes {
-            for (tint, trail) in &trails {
-                let color = core.unwrap_or(*tint);
-                for pair in trail.windows(2) {
-                    let ((_, px, py), (t, x, y)) = (pair[0], pair[1]);
-                    let fresh = 1.0 - ((now - t) / RIBBON_SECONDS).clamp(0.0, 1.0) as f32;
-                    let width = 16.0 * u * scale * fresh.max(0.08);
-                    if alpha < 1.0 {
-                        // No round joints on the see-through glow: they would
-                        // stack up and show as beads along the ribbon.
-                        let (dx, dy) = (x - px, y - py);
-                        g.bar((px + x) / 2.0, (py + y) / 2.0, dx.hypot(dy) / 2.0, width / 2.0, dy.atan2(dx), rgb(color, alpha));
-                    } else {
-                        g.line(px, py, x, y, width, rgb(color, alpha));
-                    }
-                }
-            }
+        for (tint, trail) in &trails {
+            let along: Vec<(f32, f32, f32)> =
+                trail.iter().map(|&(t, x, y)| (x, y, 1.0 - ((now - t) / RIBBON_SECONDS).clamp(0.0, 1.0) as f32)).collect();
+            effects::ribbon(g, &along, 11.0 * u, *tint);
         }
     }
 
@@ -699,31 +688,21 @@ impl BladeRush {
         }
         for drop in &self.drops {
             let fade = 1.0 - drop.age / drop.life;
-            g.circle(drop.x, drop.y, drop.r * (0.5 + 0.5 * fade), rgb(drop.color, fade.min(1.0)));
+            let r = drop.r * (0.6 + 0.6 * fade);
+            g.ball(drop.x, drop.y, r, r, 0.0, rgb(drop.color, (fade * 2.0).min(1.0)), 0.95);
         }
         self.draw_ribbons(g, now);
         for popup in &self.popups {
-            match &popup.bonus {
-                Some(bonus) => {
-                    let alpha = (1.5 - popup.age).clamp(0.0, 0.3) / 0.3;
-                    let px = 6.0 * u;
-                    let width = Shapes::text_width(px, &popup.text);
-                    g.rrect(
-                        popup.x - width / 2.0 - 18.0 * u,
-                        popup.y - 12.0 * u,
-                        width + 36.0 * u,
-                        7.0 * px + 24.0 * u,
-                        14.0 * u,
-                        rgb(popup.color, alpha),
-                    );
-                    g.text_centered(popup.x, popup.y, px, &popup.text, rgb(0x2A1A00, alpha));
-                    g.text_centered(popup.x, popup.y + 7.0 * px + 22.0 * u, 4.0 * u, bonus, rgb(0xFFD47A, alpha));
-                }
-                None => {
-                    let alpha = (0.8 - popup.age).clamp(0.0, 0.3) / 0.3;
-                    g.text_centered(popup.x, popup.y, 4.0 * u, &popup.text, rgb(popup.color, alpha));
-                }
-            }
+            let Some(bonus) = &popup.bonus else {
+                ui::points(g, popup.x, popup.y, 5.0 * u, &popup.text, popup.color, popup.age, 0.8);
+                continue;
+            };
+            let px = 9.5 * u;
+            // All of it stays on the screen.
+            let half = Shapes::title_width(px, &popup.text) / 2.0 + 30.0 * u;
+            let x = popup.x.max(half).min(g.w - half);
+            ui::points(g, x, popup.y, px, &popup.text, popup.color, popup.age, 1.5);
+            ui::points(g, x, popup.y + 9.0 * px, 5.0 * u, bonus, 0xFFD47A, popup.age, 1.5);
         }
     }
 
@@ -734,30 +713,16 @@ impl BladeRush {
             ui::divider(g);
             ui::versus_scores(g, self.versus, None);
         } else {
-            g.text(48.0 * u, 40.0 * u, 10.0 * u, &self.score.to_string(), rgb(PAPER, 1.0));
-            if let Some(best) = self.scores().best() {
-                g.text(48.0 * u, 126.0 * u, 2.5 * u, &format!("BEST {best}"), rgb(MUTED, 1.0));
-            }
+            ui::score_panel(g, self.score, self.scores().best());
         }
+        ui::timer_bar(g, self.time_left, ROUND_SECONDS);
 
-        let (bar_w, bar_h) = (500.0 * u, 14.0 * u);
-        let bar_x = w / 2.0 - bar_w / 2.0;
-        let left = (self.time_left / ROUND_SECONDS).clamp(0.0, 1.0);
-        g.rrect(bar_x, 52.0 * u, bar_w, bar_h, bar_h / 2.0, rgb(0xFFFFFF, 0.07));
-        let color = if self.time_left < 10.0 { 0xFF6B81 } else { CYAN };
-        g.rrect(bar_x, 52.0 * u, (bar_w * left).max(bar_h), bar_h, bar_h / 2.0, rgb(color, 1.0));
-        let seconds = self.time_left.ceil() as u32;
-        g.text_centered(w / 2.0, 80.0 * u, 3.0 * u, &format!("{}:{:02}", seconds / 60, seconds % 60), rgb(PAPER, 1.0));
-
-        if self.mode == Mode::JustFruit {
-            g.text_centered(w / 2.0, 112.0 * u, 2.2 * u, "JUST FRUIT", rgb(MUTED, 1.0));
-        }
         // Lives only count where there are spike balls to lose them to.
-        let lives = tuning(self.level).lives;
-        for i in (0..lives).filter(|_| !self.two && self.mode == Mode::Classic) {
-            let x = w - 70.0 * u - (lives - 1 - i) as f32 * 58.0 * u;
-            let color = if i < self.lives { rgb(0xFF4D6D, 1.0) } else { rgb(0x4A4F58, 1.0) };
-            art::heart(g, x, 62.0 * u, 26.0 * u, color);
+        if self.mode == Mode::JustFruit && !self.two {
+            ui::panel(g, w - 28.0 * u - 236.0 * u, 26.0 * u, 236.0 * u, 74.0 * u, 20.0 * u, 0.8);
+            g.text_centered(w - 146.0 * u, 52.0 * u, 3.2 * u, self.mode.name(), rgb(0x9BE8AE, 1.0));
+        } else if !self.two {
+            ui::hearts(g, self.lives, tuning(self.level).lives);
         }
 
         ui::tracking_chip(g, input);
@@ -770,6 +735,7 @@ impl BladeRush {
 
     fn draw_ready(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (self.w, self.h, g.unit());
+        look::draw_market(g, input.now as f32);
         ui::veil(g, 0.85);
 
         let row = [Kind::Apple, Kind::Orange, Kind::Watermelon, Kind::Lemon, Kind::Pear];
@@ -890,10 +856,12 @@ impl Game for BladeRush {
                 self.draw_ready(g, input);
             }
             Phase::Playing => {
+                look::draw_market(g, input.now as f32);
                 self.draw_world(g, input.now);
                 self.draw_hud(g, input);
             }
             Phase::Over { previous_best } => {
+                look::draw_market(g, input.now as f32);
                 self.draw_world(g, input.now);
                 self.draw_over(g, previous_best);
             }
@@ -907,7 +875,7 @@ impl Game for BladeRush {
     fn camera_brightness(&self) -> f32 {
         // The design doc dims the camera to 40% during play so fruit reads clearly.
         match self.phase {
-            Phase::Playing => 0.16,
+            Phase::Playing => 0.42,
             _ => 0.1,
         }
     }
@@ -919,12 +887,7 @@ impl Game for BladeRush {
 
 arcade_sdk::export_game!(blade_rush, BladeRush, cover);
 
-/// The picture on this game's library card.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    for (kind, dx, tilt) in [(Kind::Apple, -110.0, 0.2), (Kind::Watermelon, 0.0, -0.1), (Kind::Orange, 110.0, 0.15)] {
-        art::draw(g, kind, cx + dx * u, cy, kind.radius() * 900.0 * u * 0.72, tilt, false);
-    }
-}
+pub use look::cover;
 
 #[cfg(test)]
 mod tests {

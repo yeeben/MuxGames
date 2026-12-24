@@ -8,10 +8,10 @@ or your face, up to four at a time. It comes with seventeen games:
   without spike balls to dodge.
 - **Bubble Pop:** pop rising bubbles with any part of a hand.
 - **Volleyball:** keep balls in the air with your palms, against the clock.
-- **Catch:** catch falling fruit in a basket that follows your palm.
-- **Goalie:** block shots at goal with both hands.
+- **Catch:** catch falling fruit in a pan of jam that follows your palm.
+- **Goalie:** block penguins' shots at goal with both hands.
 - **Whack-a-Mole:** hit moles with a mallet, again and again, as they pop up
-  from the bottom of the screen.
+  out of a golf green.
 - **Pose Match:** copy the pose on screen with your arms before anyone else
   does.
 - **Dodge:** step aside from falling rocks and duck under flying bars.
@@ -72,7 +72,7 @@ Advanced.
 | Blade Rush | 1 to 4 fruit a throw; a burst of 5 to 7 every 8th throw; fruit hangs in the air about a quarter longer; a slower hand still cuts; 5 lives, and few spike balls, none in the first 15 seconds | 3 to 10 a throw; a burst of 10 to 15 every 6th; 3 lives; spike balls from 6 seconds in | 4 to 12 a throw; a burst of 12 to 16 every 4th; fruit falls sooner; more spike balls, from 4 seconds in |
 | Bubble Pop | Bigger, slower bubbles; at most 18 on screen (9 in Color match) | At most 30 (16 in Color match) | Smaller, faster bubbles; at most 40 (22 in Color match) |
 | Volleyball | A bigger palm; everything about a fifth slower; a second ball only after 25 touches, never a third | A second ball after 10 touches, a third after 30 | A smaller palm; faster from the first serve; more balls after 5 and 15 touches |
-| Catch | A basket a third wider; things fall slower and further apart; few spike balls, none in the first 18 seconds | Spike balls from 5 seconds in | A narrower basket; things fall faster and closer together; more spike balls |
+| Catch | A pan a third wider; things fall slower and further apart; few spike balls, none in the first 18 seconds | Spike balls from 5 seconds in | A narrower pan; things fall faster and closer together; more spike balls |
 | Goalie | No lives: a round is 60 seconds and the score is the number of shots blocked; a shot takes 2.3 seconds at first and never less than 1.4; never two at once; a palm reaches further | 3 goals; 1.7 seconds down to 0.75; two at once after 8 shots | 3 goals; 1.45 seconds down to 0.6; two at once after 4 shots; a palm reaches less far |
 | Whack-a-Mole | A mole stays up 3.8 seconds at first and 2.8 at the end; one at a time for the first 21 seconds, then two; a palm reaches further | 2.8 seconds down to 1.7; up to three at once | 2.1 seconds down to 1.2; two at once from the start and three from 18 seconds in; a palm reaches less far |
 | Pose Match | 20 seconds a pose; arms within 36 degrees of the figure's on average and none more than 60 out, legs within 45 and 90; held for 0.2 seconds; one leg pose a round | 15 seconds; arms within 32 and 55, legs within 38 and 75; 0.25 seconds; three leg poses | 10 seconds; arms within 23 and 38, legs within 28 and 55; 0.4 seconds; five leg poses |
@@ -273,8 +273,9 @@ smaller fruit higher. Fruit goes up 3 to 5 at a time at
 first, up to 10 by the end, and every sixth time a burst of 10 to 15 goes up
 one after another. Catch drops the same eleven.
 
-Nothing is drawn over your hand: you see it in the camera picture, and a
-glowing trail follows it as it moves. In a two-player round the trail is the
+You stand behind the counter of a fruit stall in a night market. Nothing is
+drawn over your hand: you see it in the camera picture, and a glowing trail
+follows it as it moves. In a two-player round the trail is the
 player's colour.
 
 The blade follows the middle of your palm, not a fingertip. The camera holds on
@@ -309,9 +310,11 @@ screen to pick the other one.
 
 ## Bubble Pop
 
-Bubbles drift up the screen. Touch one with any fingertip or your palm to pop
-it. The camera picture stays bright in this game, so you see yourself among the
-bubbles.
+Bubbles drift up the screen out of an overfull bath. Touch one with any
+fingertip or your palm to pop it. The camera picture stays bright in this
+game, so you see yourself among the bubbles, up to your chest in foam. The
+foam and the ducks cover about the bottom quarter of the screen, and a bubble
+behind them can be popped too.
 
 - A round lasts 60 seconds. There are no lives; a bubble you miss floats away.
 - Small bubbles are worth 15 points, medium 10 and large 5.
@@ -337,14 +340,15 @@ so they show a plain background where the camera picture would be.
 
 ## Volleyball
 
-A ball drops in from the top. Get a palm under it and it bounces back up; keep
-it off the floor. Both hands work.
+A ball drops in from the top, over a beach. Get a palm under it and it bounces
+back up; keep it off the sand, where its shadow shows how near it is. Both
+hands work.
 
 - A round lasts 60 seconds. There are no lives.
 - The first touch of a ball is worth 10 points, the second touch of the same
   ball in a row 20, the third 30, and so on up to 100 a touch. A count beside
   the ball shows how many touches it has had.
-- A ball that reaches the floor starts its count again and is served back in
+- A ball that reaches the sand starts its count again and is served back in
   from the top after a moment. Your score so far is kept.
 - A second ball joins after 10 touches and a third after 30. Each ball keeps
   its own count.
@@ -362,22 +366,25 @@ not carried over.
 
 ## Catch
 
-Fruit falls from the top and a basket follows your palm. With two hands in
-view you get two baskets.
+Fruit falls off the shelf of a jam kitchen, and a copper pan of jam follows
+your palm. Its rim is as wide as the space that catches. With two hands in
+view you get two pans.
 
 - A round lasts 60 seconds. There are no lives, which suits young players.
 - Each fruit is worth 10 points, plus one more for every catch in a row without
   a miss, up to 10 extra.
 - A gold coin is rare, falls faster and is worth 50.
-- A spike ball in the basket costs 20 points and ends the streak.
+- A spike ball in the pan costs 20 points and ends the streak.
 
 ![Catch](docs/15-catch.png)
 
 ## Goalie
 
-You stand in goal. Balls are kicked from far away, and an amber ring shows where
-each one will arrive, closing in as the ball gets nearer. Have a palm on the
-ring when the ball gets there.
+You stand in goal on a frozen lake, in a pair of knitted mittens. A penguin
+kicks balls from far away, and an amber ring shows where each one will arrive,
+closing in as the ball gets nearer. Have a palm on the ring when the ball gets
+there. The lake covers the camera picture, so you see yourself in a small
+mirror: at the top right, or at the bottom with two players.
 
 - A save is worth 10 points, plus one more for every save in a row, up to 10
   extra.
@@ -397,8 +404,8 @@ A hand that arrives up to a tenth of a second after the ball still saves it.
 
 ## Whack-a-Mole
 
-Moles pop up from the earth along the bottom of the screen, anywhere across
-it and to different heights. A mallet follows the middle of your palm. Bring
+Moles in golfing jumpers pop up out of a green along the bottom of the screen,
+anywhere across it and to different heights. A mallet follows the middle of your palm. Bring
 it onto a mole's face to hit it. Both hands work.
 
 - A mole can be hit as many times as you can manage before it ducks. To hit
@@ -408,6 +415,8 @@ it onto a mole's face to hit it. Both hands work.
   the last, up to 20. A count beside the mole shows how many it has taken.
 - A golden mole turns up rarely, ducks sooner, and every hit on it is worth
   three times as much.
+- Hit a mole within 0.9 seconds of it starting to come up and the screen says
+  "Mole in one!". It scores no more for it.
 - A round lasts 60 seconds. There are no lives.
 - Moles stay up for 2.8 seconds at the start and 1.7 by the end. They come one
   at a time for the first 9 seconds, then two at once, and three in the last
@@ -1220,8 +1229,16 @@ A few more pieces the built-in games use:
   that describes solid shapes and what they are made of. The app turns it into
   a texture once, and from then on `g.sprite(&SHEET, cell, ..)` draws a picture
   from it for the cost of one rectangle. `games/hurdles/src/farm.wgsl` is an
-  example. `arcade-check` fails if a sheet has a mistake in it and says on
+  example. A sheet made with `Art::scene` can also look at its shapes through
+  a camera, with lamps, shadows and reflections: that is how the scene behind
+  a game is made, as in `games/catch/src/kitchen.wgsl`. Two pictures that
+  overlap on a sheet do not compile. `arcade-check` fails if a sheet has a mistake in it and says on
   which line; in the app the pictures are left out and the log says so.
+- `arcade_sdk::effects` has what several games draw over a scene: `backdrop`,
+  which puts the scene there, `ribbon`, `splash` and `sparks`. `ui::callout`
+  and `ui::points` are the raised lettering, `ui::score_panel` the score, and
+  `ui::mirror` shows the players themselves when a scene covers the camera
+  picture.
 - A game that two can play says so in its manifest, with
   `players = { min = 1, max = 2 }`. The app then counts the faces in view on
   its start and results screens and hands the number of players in
@@ -1267,25 +1284,29 @@ code, lit from the upper left:
   edge, so letters stay sharp at any size and can have outlines and shadows.
 - Fruit, wood, animals and scenery are sheets of pictures: solid shapes
   described in a shader, which the graphics chip turns into a texture the first
-  time they are needed. That takes up to half a second. It is done a little at
-  a time on a thread of its own, and until it is done those pictures are
-  missing.
+  time they are needed. For a game's whole scene that takes 1 to 2 seconds,
+  while its start screen is showing. It is done a piece at a time on a thread
+  of its own. Until it is done those pictures are missing, and the screen is
+  drawn less often: one or two dozen frames take longer than a sixtieth of a
+  second, up to about 40 milliseconds.
 - The library is a cabinet of shadow boxes on shelves, with each game's own
   picture inside its box.
 
-Hurdles is the first game with a theme of its own. The others have the new
-letters, buttons, panels and fruit, and their own older drawings.
+Seven games have a theme of their own: Hurdles is on a farm, Blade Rush at a
+night market, Bubble Pop in a bath, Volleyball on a beach, Catch in a jam
+kitchen, Goalie on a frozen lake and Whack-a-Mole on a golf green. The others
+have the new letters, buttons, panels and fruit, and their own older drawings.
 
-What each of them could become is in [looks/](looks): open
+What each of those could become is in [looks/](looks): open
 [looks/index.html](looks/index.html) for a theme for every game beside how it
 looks today, with two more for Hurdles that were not built. The mockups are
 drawn by the app's own renderer, so a game can look like that. Most of them
 are a single still scene, though: whatever moves in a game would have to be
-drawn as a picture of its own. `looks/make.sh` draws them again. It needs
-ffmpeg, to write the PNGs.
+drawn as a picture of its own. `looks/make.sh` draws the ones that are not
+built again. It needs ffmpeg, to write the PNGs.
 
 A frame on a 2880 by 1800 screen takes the graphics chip of an Apple Silicon
-Mac 1.5 milliseconds at the middle of the range and 2.4 at most, of the 8.3
+Mac 1.6 milliseconds at the middle of the range and 2.8 at most, of the 8.3
 there are at 120 frames a second. That was measured on one Mac, without the
 camera picture.
 
@@ -1440,6 +1461,11 @@ of it has been played by a person yet. In particular:
   view, a hand game with body tracking added still tracked 240 of 240
   camera frames with a delay of 54 ms, against 56 ms without.
 - How much movement pops a bubble is a guess.
+- The scenes round Blade Rush, Bubble Pop, Volleyball, Catch, Goalie and
+  Whack-a-Mole have only been looked at in still pictures, most of them over a
+  plain background instead of a real room. Whether everything you play with
+  stands out from the scene and your own room while it moves, and whether the
+  small mirror in Goalie is enough to see yourself by, nobody has tried.
 - With no check before a round, nothing tells a player they are too near,
   too far or in the dark; the start screens only say how many hands or
   people are in view. Bystanders' hands are no longer told from players'
@@ -1556,8 +1582,8 @@ of it has been played by a person yet. In particular:
   `cover.png`. Nor are there texture atlases to load: a game's pictures are
   made on the GPU from shaders in its own code.
 - The design document asks for bright flat shapes. The menus, the fruit and
-  Hurdles have light, texture and depth, and the other games are flat until
-  they get a theme of their own.
+  the seven games with a theme have light, texture and depth, and the other
+  games are flat until they get a theme of their own.
 - The manifest is read by a small reader of its own that understands only the
   parts of TOML shown above.
 - The fingerprint includes a hash of the SDK's source as well as its version

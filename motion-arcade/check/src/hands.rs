@@ -533,7 +533,7 @@ pub fn volleyball(rec: &mut Recorder) -> Result<(), String> {
     })
 }
 
-/// Catch: one palm carries the basket under the lowest fruit, and steps aside
+/// Catch: one palm carries the pan under the lowest fruit, and steps aside
 /// from a spike ball about to land in it.
 pub fn catch(rec: &mut Recorder) -> Result<(), String> {
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
@@ -767,7 +767,7 @@ pub fn two_players(rec: &mut Recorder) -> Result<(), String> {
         (cursors, Vec::new())
     })?;
 
-    // Catch: each basket goes under the lowest fruit on its half.
+    // Catch: each pan goes under the lowest fruit on its half.
     let mut game = Catch::new(false, 20261220);
     let line = h * 0.74;
     let mut palms = TwoPalms::new(line, [700.0, 240.0]);

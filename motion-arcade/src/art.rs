@@ -8,23 +8,27 @@
 //! own, a piece at a time, and carries on drawing. Until a sheet is ready its
 //! pictures are left out. For pictures of the screen it is made on the spot.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use arcade_sdk::art::{Art, Cell, PRELUDE};
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const FACING: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Sheets kept made. A game uses one or two; the library's cards a few more.
-const KEPT: usize = 8;
-/// The GPU makes a sheet a piece at a time, this many texels square: small
-/// ones while the app is drawing, which may have to wait for one to finish,
-/// and smallest for scenery, which takes the most work.
+const KEPT: usize = 12;
+/// The GPU makes a sheet a piece at a time, this many texels square.
 const PIECE: u32 = 256;
-const MODEL_PIECE: u32 = 128;
-const PICTURE_PIECE: u32 = 64;
+/// While the app is drawing, a frame may have to wait for a piece to finish,
+/// so they are smaller: this many texels tall and at least as wide, and wider
+/// if the GPU still gets through one in about `PIECE_TIME`. Foam takes far
+/// more work than sky does. Much smaller pieces would hold frames up less,
+/// but mostly wait their turn: a scene then took 5 to 15 seconds to appear,
+/// where this takes 1 or 2.
+const BAND: u32 = 128;
+const PIECE_TIME: Duration = Duration::from_millis(20);
 
 /// After a sheet's own shader: one triangle pair for each cell, and what each
 /// texel of it is.
@@ -113,6 +117,7 @@ struct Sheet {
 /// library, which a thread must not lean on: the game might be closed.
 struct Plan {
     name: String,
+    kit: String,
     wgsl: String,
     size: (u32, u32),
     cells: Vec<Cell>,
@@ -120,7 +125,7 @@ struct Plan {
 
 impl Plan {
     fn of(art: &Art) -> Self {
-        Self { name: art.name.into(), wgsl: art.wgsl.into(), size: art.size, cells: art.cells.to_vec() }
+        Self { name: art.name.into(), kit: art.kit.into(), wgsl: art.wgsl.into(), size: art.size, cells: art.cells.to_vec() }
     }
 }
 
@@ -137,6 +142,9 @@ struct Maker {
     /// Waits for each piece before starting the next, so that the frames
     /// being drawn meanwhile are not kept waiting behind all of them.
     gentle: bool,
+    /// Held while a sheet is drawn, so that they are drawn one after another
+    /// and a frame never has to wait for a piece of each.
+    turn: Arc<Mutex<()>>,
 }
 
 /// The sheets made so far.
@@ -218,7 +226,7 @@ impl Sheets {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, smooth: &wgpu::Sampler) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sheet"), entries: &[texture_entry(0), texture_entry(1)] });
         let halver = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("halver"), source: wgpu::ShaderSource::Wgsl(HALVER.into()) });
-        let maker = Maker { device: device.clone(), queue: queue.clone(), layout, halver, smooth: smooth.clone(), samples: 3, gentle: false };
+        let maker = Maker { device: device.clone(), queue: queue.clone(), layout, halver, smooth: smooth.clone(), samples: 3, gentle: false, turn: Arc::default() };
         let blank = maker.group(&target(device, COLOR, (1, 1), 1), &target(device, FACING, (1, 1), 1));
         Self { maker, made: Vec::new(), making: Vec::new(), blank, frame: 0, wrong: None }
     }
@@ -309,6 +317,12 @@ impl Sheets {
     }
 }
 
+/// How wide to make the next piece, when one this wide took this long.
+fn next_width(wide: u32, took: Duration) -> u32 {
+    let k = (PIECE_TIME.as_secs_f32() / took.as_secs_f32().max(0.0001)).clamp(0.3, 1.5);
+    ((wide as f32 * k) as u32).clamp(BAND, 1024)
+}
+
 impl Maker {
     fn group(&self, color: &wgpu::Texture, facing: &wgpu::Texture) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -345,11 +359,11 @@ impl Maker {
         // The sheet's own lines come last but for ours, and ours are counted,
         // so that a mistake can be pointed to by its line in the sheet.
         let (samples, fewer) = (self.samples, self.samples.max(2) - 1);
-        let source = format!("const SAMPLES: i32 = {samples}; const FEWER: i32 = {fewer};\n{MAKER}\n{PRELUDE}\n{}", art.wgsl);
+        let source = format!("const SAMPLES: i32 = {samples}; const FEWER: i32 = {fewer};\n{MAKER}\n{PRELUDE}\n{}\n{}", art.kit, art.wgsl);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(&art.name), source: wgpu::ShaderSource::Wgsl(source.into()) });
         if pollster::block_on(scope.pop()).is_some() {
-            let ours = 2 + MAKER.lines().count() + PRELUDE.lines().count();
+            let ours = 2 + MAKER.lines().count() + PRELUDE.lines().count() + art.kit.lines().count().max(1);
             let mut wrong = format!("The pictures of \"{}\" could not be made:", art.name);
             for message in pollster::block_on(shader.get_compilation_info()).messages {
                 let line = message.location.map_or(0, |at| (at.line_number as usize).saturating_sub(ours));
@@ -361,30 +375,34 @@ impl Maker {
         let (color, facing) = (target(device, COLOR, art.size, levels), target(device, FACING, art.size, levels));
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sheet"), bind_group_layouts: &[], immediate_size: 0 });
         let (color_view, facing_view) = (level(&color, 0), level(&facing, 0));
+        let has = |model| art.cells.iter().any(|cell| cell.model == model);
+        let pipeline = |maker| pipeline(device, Some(&layout), &shader, maker, &[COLOR, FACING]);
+        let pipelines = [(true, "make_model"), (false, "make_picture")].map(|(model, maker)| (model, has(model).then(|| pipeline(maker))));
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
         let mut fresh = true;
-        for (model, maker) in [(true, "make_model"), (false, "make_picture")] {
-            if !art.cells.iter().any(|cell| cell.model == model) {
-                continue;
-            }
-            let pipeline = pipeline(device, Some(&layout), &shader, maker, &[COLOR, FACING]);
-            let piece = match (self.gentle, model) {
-                (false, _) => PIECE,
-                (true, true) => MODEL_PIECE,
-                (true, false) => PICTURE_PIECE,
-            };
+        for (model, pipeline) in pipelines {
+            let Some(pipeline) = pipeline else { continue };
+            let (tall, mut wide) = if self.gentle { (BAND, BAND) } else { (PIECE, PIECE) };
             for (index, cell) in art.cells.iter().enumerate().filter(|(_, cell)| cell.model == model) {
-                for y in (0..cell.h).step_by(piece as usize) {
-                    for x in (0..cell.w).step_by(piece as usize) {
+                for y in (0..cell.h).step_by(tall as usize) {
+                    let mut x = 0;
+                    while x < cell.w {
+                        let across = wide.min(cell.w - x);
                         let mut encoder = device.create_command_encoder(&Default::default());
                         {
                             let mut pass = pass(&mut encoder, &[onto(&color_view, fresh), onto(&facing_view, fresh)]);
                             pass.set_pipeline(&pipeline);
                             pass.set_viewport(cell.x as f32, cell.y as f32, cell.w as f32, cell.h as f32, 0.0, 1.0);
-                            pass.set_scissor_rect(cell.x + x, cell.y + y, piece.min(cell.w - x), piece.min(cell.h - y));
+                            pass.set_scissor_rect(cell.x + x, cell.y + y, across, tall.min(cell.h - y));
                             pass.draw(0..6, index as u32..index as u32 + 1);
                         }
+                        let start = Instant::now();
                         self.submit(encoder);
+                        if self.gentle {
+                            wide = next_width(across, start.elapsed());
+                        }
                         fresh = false;
+                        x += across;
                     }
                 }
             }
@@ -421,6 +439,7 @@ impl Maker {
 
 #[cfg(test)]
 mod tests {
+    use super::{BAND, PIECE_TIME, next_width};
     use crate::render::Renderer;
     use arcade_sdk::art::{Art, Cell};
     use arcade_sdk::{Shapes, rgb};
@@ -473,6 +492,15 @@ mod tests {
                 assert!(p[0] <= p[1].saturating_add(24), "{p:?} at {half}");
             }
         }
+    }
+
+    #[test]
+    fn a_piece_that_took_too_long_is_followed_by_a_narrower_one() {
+        assert!(next_width(800, PIECE_TIME * 2) <= 400);
+        assert!(next_width(400, PIECE_TIME / 4) > 400);
+        assert_eq!(next_width(BAND, PIECE_TIME * 100), BAND);
+        // Even the narrowest can grow again.
+        assert!(next_width(BAND, Duration::ZERO) > BAND);
     }
 
     #[test]

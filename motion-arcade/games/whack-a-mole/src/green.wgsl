@@ -1,5 +1,7 @@
 // Whack-a-Mole: moles have dug up the eighteenth green, and mean to finish
-// their round. Picture 1 is the croquet mallet.
+// their round. Picture 1 is the croquet mallet; 2 and 3 a mole, looking up
+// and just bopped; 4 and 5 the golden one; 6 and 7 the far and near sides of
+// the earth round a hole; and 8 a paw on its edge.
 
 const TURF = 1.0;
 const SOIL = 2.0;
@@ -21,43 +23,32 @@ const MALLET = 17.0;
 const BAND = 18.0;
 const TONGUE = 19.0;
 const PUPIL = 20.0;
-
-const HOLES = 3;
-
-fn hole(i: i32) -> vec3f {
-    return array(vec3f(-0.98, 0.33, 1.3), vec3f(-0.1, 0.33, 1.2), vec3f(0.78, 0.33, 1.32))[i];
-}
+const HOLLOW = 21.0;
 
 fn lawn(p: vec2f) -> f32 {
     return 0.33 + 0.03 * sin(p.x * 1.7 + 1.0) + 0.03 * bumps2(p * 2.0);
 }
 
-fn mole(p0: vec3f, i: i32) -> vec2f {
-    let up = array(0.06, 0.0, 0.08)[i];
-    var p = turn_y(p0 - hole(i) - vec3f(0.0, up, 0.0), array(-0.25, 0.12, 0.3)[i]);
-    if i == 1 {
-        p.y = p.y * 1.2 - 0.01;
-        p.x *= 0.88;
-    }
-    let far = length(p - vec3f(0.0, 0.2, 0.0)) - 0.62;
-    if far > 0.3 {
-        return vec2f(far, FUR);
-    }
+// A mole's picture is three times as tall as it is wide, with the face near
+// the top: `look.rs` counts on where, and on how wide the mole is. Its body
+// goes on down for as far as it comes out of the ground.
+const MOLE_SCALE = 0.3;
+
+fn in_mole(p: vec3f) -> vec3f {
+    return turn_y(p * MOLE_SCALE - vec3f(0.0, 0.34, 0.0), 0.14);
+}
+
+fn mole(p0: vec3f, bopped: bool, golden: bool) -> vec2f {
+    let p = in_mole(p0);
     let q = vec3f(abs(p.x), p.y, p.z);
-    var hit = vec2f(join(egg(p - vec3f(0.0, 0.02, 0.0), vec3f(0.21, 0.4, 0.19)), egg(p - vec3f(0.0, 0.27, 0.03), vec3f(0.17, 0.165, 0.17)), 0.08) + 0.004 * bumps3(p * vec3f(60.0, 20.0, 60.0)), FUR);
+    let trunk = min(egg(p - vec3f(0.0, 0.02, 0.0), vec3f(0.21, 0.4, 0.19)), limb(p, vec3f(0.0, 0.0, 0.0), vec3f(0.0, -2.0, 0.0), 0.2, 0.2));
+    var hit = vec2f(join(trunk, egg(p - vec3f(0.0, 0.27, 0.03), vec3f(0.17, 0.165, 0.17)), 0.08) + 0.004 * bumps3(p * vec3f(60.0, 20.0, 60.0)), FUR);
     // A long snout with a pink nose, and cheeks.
     hit = nearer(hit, vec2f(join(hit.x, egg(p - vec3f(0.0, 0.2, 0.17), vec3f(0.085, 0.07, 0.1)), 0.05), FUR));
     hit = nearer(hit, vec2f(egg(p - vec3f(0.0, 0.225, 0.275), vec3f(0.05, 0.04, 0.035)), NOSE));
     hit = nearer(hit, vec2f(block(q - vec3f(0.017, 0.125, 0.235), vec3f(0.015, 0.03, 0.008), 0.006), FANG));
-    // Digging hands, over the edge of the hole.
-    let paw = q - vec3f(0.235, 0.03 - up * 0.6, 0.13);
-    hit = nearer(hit, vec2f(egg(paw, vec3f(0.07, 0.05, 0.065)), NOSE));
-    for (var k = 0; k < 4; k++) {
-        let a = -0.045 + 0.03 * f32(k);
-        hit = nearer(hit, vec2f(limb(paw, vec3f(a, 0.01, 0.05), vec3f(a * 1.4, -0.03, 0.105), 0.013, 0.005), CLAW));
-    }
-    if i == 1 {
-        // Bopped: eyes shut tight, tongue out.
+    if bopped {
+        // Eyes shut tight, tongue out.
         hit = nearer(hit, vec2f(limb(q, vec3f(0.045, 0.33, 0.19), vec3f(0.105, 0.36, 0.165), 0.01, 0.01), PUPIL));
         hit = nearer(hit, vec2f(limb(q, vec3f(0.045, 0.33, 0.19), vec3f(0.105, 0.305, 0.17), 0.01, 0.01), PUPIL));
         hit = nearer(hit, vec2f(egg(p - vec3f(0.03, 0.09, 0.24), vec3f(0.03, 0.05, 0.02)), TONGUE));
@@ -69,50 +60,71 @@ fn mole(p0: vec3f, i: i32) -> vec2f {
         hit = nearer(hit, vec2f(egg(g - vec3f(-0.012, 0.005, 0.02), vec3f(0.02, 0.024, 0.008)), PUPIL));
         hit = nearer(hit, vec2f(limb(q, vec3f(0.0, 0.33, 0.21), vec3f(0.02, 0.33, 0.21), 0.009, 0.009), RIM));
     }
-    let h = turn_x(p - vec3f(0.0, 0.4, 0.02), -0.12);
-    if i == 2 {
+    // What it wears on its head slips when it is bopped.
+    let h = turn_z(turn_x(p - vec3f(0.0, 0.4, 0.02), -0.12), select(0.0, 0.3, bopped));
+    if golden {
         // A crown, on the one worth most.
         let a = atan2(h.z, h.x);
         let tall = 0.045 + 0.05 * abs(fract(a / 6.2831853 * 7.0) - 0.5) * 2.0;
         hit = nearer(hit, vec2f(max(abs(length(h.xz) - 0.125 - 0.15 * h.y) - 0.01, max(h.y - tall, -h.y - 0.02)) * 0.6, GOLD));
         hit = nearer(hit, vec2f(ball(vec3f(h.x, h.y - 0.02, h.z - 0.13), 0.02), NOSE));
-    } else if i == 0 {
+    } else {
         // A sun visor.
         hit = nearer(hit, vec2f(max(abs(length(h.xz) - 0.155) - 0.012, abs(h.y) - 0.035), VISOR));
         let b = h - vec3f(0.0, -0.02 - 0.35 * max(h.z - 0.14, 0.0), 0.14);
         hit = nearer(hit, vec2f(max(length(b.xz * vec2f(0.95, 0.8)) - 0.135, abs(b.y) - 0.008) * 0.8, VISOR));
     }
-    // A knitted waistcoat.
-    let vest = max(egg(p - vec3f(0.0, 0.0, 0.0), vec3f(0.222, 0.41, 0.203)), p.y - 0.12 + 0.5 * max(0.09 - q.x, 0.0) * step(0.0, p.z));
-    return vec2f(nearer(hit, vec2f(vest, SMOCK)).x * 0.85, nearer(hit, vec2f(vest, SMOCK)).y);
+    // A knitted jumper, as long as it needs to be.
+    let wool = min(egg(p, vec3f(0.222, 0.41, 0.203)), limb(p, vec3f(0.0, 0.0, 0.0), vec3f(0.0, -2.0, 0.0), 0.213, 0.213));
+    let jumper = max(wool, p.y - 0.12 + 0.5 * max(0.09 - q.x, 0.0) * step(0.0, p.z));
+    hit = nearer(hit, vec2f(jumper, SMOCK));
+    return vec2f(hit.x * 0.85 / MOLE_SCALE, hit.y);
+}
+
+// The earth thrown up round a hole, tipped towards you.
+fn mound(p: vec3f, front: bool) -> vec2f {
+    let q = turn_x(p, 0.5);
+    let lump = 0.17 + 0.13 * bumps3(q * 4.3 + 7.0) + 0.05 * bumps3(q * 13.0);
+    let heap_of = length(vec2f(length(q.xz) - 0.68, q.y * 1.1)) - lump;
+    if front {
+        return vec2f(max(heap_of, -q.z) * 0.7, SOIL);
+    }
+    return nearer(vec2f(max(heap_of, q.z - 0.02) * 0.7, SOIL), vec2f(drum(q + vec3f(0.0, 0.06, 0.0), 0.64, 0.02, 0.0), HOLLOW));
+}
+
+fn paw(p: vec3f) -> vec2f {
+    let q = p / 8.6;
+    var hit = vec2f(egg(q - vec3f(0.0, 0.03, 0.0), vec3f(0.075, 0.055, 0.065)), NOSE);
+    for (var k = 0; k < 4; k++) {
+        let a = -0.045 + 0.03 * f32(k);
+        hit = nearer(hit, vec2f(limb(q, vec3f(a, 0.02, 0.05), vec3f(a * 1.4, -0.06, 0.08), 0.014, 0.005), CLAW));
+    }
+    return vec2f(hit.x * 8.6 * 0.9, hit.y);
 }
 
 fn map(cell: i32, p: vec3f) -> vec2f {
-    if cell == 1 {
-        // Seen from the side, handle down to the right.
-        let q = turn_z(p, 0.55);
-        var hit = vec2f(drum(turn_z(q - vec3f(0.0, 0.42, 0.0), 1.5708), 0.27, 0.5, 0.03), MALLET);
-        let b = q - vec3f(0.0, 0.42, 0.0);
-        hit = nearer(hit, vec2f(drum(turn_z(vec3f(abs(b.x) - 0.38, b.yz), 1.5708), 0.28, 0.035, 0.012), BAND));
-        hit = nearer(hit, vec2f(limb(q, vec3f(0.0, 0.3, 0.0), vec3f(0.0, -0.92, 0.0), 0.06, 0.055), POLE));
-        return nearer(hit, vec2f(limb(q, vec3f(0.0, -0.6, 0.0), vec3f(0.0, -0.93, 0.0), 0.075, 0.08) + 0.006 * sin(q.y * 60.0 + 2.0 * atan2(q.z, q.x)), RIM));
+    switch cell {
+        case 1: {
+            // Seen from the side, handle down to the right.
+            let q = turn_z(p, 0.55);
+            var hit = vec2f(drum(turn_z(q - vec3f(0.0, 0.42, 0.0), 1.5708), 0.27, 0.5, 0.03), MALLET);
+            let b = q - vec3f(0.0, 0.42, 0.0);
+            hit = nearer(hit, vec2f(drum(turn_z(vec3f(abs(b.x) - 0.38, b.yz), 1.5708), 0.28, 0.035, 0.012), BAND));
+            hit = nearer(hit, vec2f(limb(q, vec3f(0.0, 0.3, 0.0), vec3f(0.0, -0.92, 0.0), 0.06, 0.055), POLE));
+            return nearer(hit, vec2f(limb(q, vec3f(0.0, -0.6, 0.0), vec3f(0.0, -0.93, 0.0), 0.075, 0.08) + 0.006 * sin(q.y * 60.0 + 2.0 * atan2(q.z, q.x)), RIM));
+        }
+        case 2, 3, 4, 5: {
+            return mole(p, cell % 2 == 1, cell > 3);
+        }
+        case 6, 7: {
+            return mound(p, cell == 7);
+        }
+        case 8: {
+            return paw(p);
+        }
+        default: {}
     }
-    var ground = (p.y - lawn(p.xz) - 0.004 * bumps2(p.xz * 90.0)) * 0.8;
-    // Holes, each with a ring of thrown-up soil.
-    var soil = 9.0;
-    for (var i = 0; i < HOLES; i++) {
-        let q = p - hole(i);
-        let r = length(q.xz);
-        ground = max(ground, -(r - 0.25));
-        let lump = 0.075 + 0.05 * bumps3(q * 11.0) + 0.02 * bumps3(q * 30.0);
-        soil = join(soil, length(vec2f(r - 0.33, (q.y - 0.0) * 1.1)) - lump, 0.05);
-        soil = min(soil, max(q.y + 0.25, r - 0.3));
-    }
-    var hit = vec2f(max(ground, 0.75 - p.z), TURF);
-    hit = nearer(hit, vec2f(soil * 0.75, SOIL));
-    for (var i = 0; i < HOLES; i++) {
-        hit = nearer(hit, mole(p, i));
-    }
+    var hit = vec2f(max((p.y - lawn(p.xz) - 0.004 * bumps2(p.xz * 90.0)) * 0.8, 0.75 - p.z), TURF);
     // A clipped hedge at each side, the flag, a ball, and daisies.
     let h = vec3f(abs(p.x) - 1.86, p.y - 0.62, p.z - 0.92);
     hit = nearer(hit, vec2f((block(h, vec3f(0.24, 0.5, 0.26), 0.08) + 0.05 * bumps3(p * 16.0)) * 0.7, HEDGE));
@@ -141,12 +153,11 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             return plain(mix(hex(0x3B8A2Au), hex(0x63B53Au), 0.45 * mown + 0.55 * blades), 0.15);
         }
         case 2: {
-            return plain(mix(hex(0x3A2214u), hex(0x8A5A34u), bumps3(p * 24.0)), 0.05);
+            return plain(mix(hex(0x3A2214u), hex(0x8A5A34u), bumps3(p * select(24.0, 8.0, cell > 5))), 0.05);
         }
         case 3: {
-            let gold = step(0.4, p.x);
-            let c = mix(hex(0x80563Au), hex(0xD9982Cu), gold);
-            return plain(c * (0.65 + 0.75 * bumps3(p * vec3f(90.0, 26.0, 90.0))), 0.35);
+            let c = select(hex(0x80563Au), hex(0xE0A02Cu), cell > 3);
+            return plain(c * (0.65 + 0.75 * bumps3(p * vec3f(27.0, 7.8, 27.0))), 0.35);
         }
         case 4: {
             return plain(hex(0xF08A92u), 0.7);
@@ -161,7 +172,8 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             return plain(hex(0x23262Eu), 0.75);
         }
         case 9: {
-            return plain(select(hex(0xF4F4EEu), hex(0xE8483Cu), p.x < -0.5), 0.3);
+            // A visor to match its jumper.
+            return Paint(vec3f(0.95), 0.3, 1.0);
         }
         case 10: {
             return plain(hex(0xE8342Eu), 0.15);
@@ -184,17 +196,22 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             return plain(hex(0xF4BC32u), 0.95);
         }
         case 16: {
-            // Argyle.
-            let u = vec2f(atan2(p.x - round(p.x / 0.88) * 0.88 + 0.1, p.z - 1.28) * 2.2, p.y * 9.0);
+            // Argyle: cream, and diamonds in the colour the mole is drawn with.
+            let q = in_mole(p);
+            let u = vec2f(atan2(q.x, q.z) * 2.2, q.y * 6.5);
             let k = step(1.0, abs(fract(u.x) - 0.5) * 2.0 + abs(fract(u.y) - 0.5) * 2.0);
-            let a = select(select(hex(0xE8C23Au), hex(0x3C7FC4u), p.x < 0.3), hex(0x2F8F5Bu), p.x < -0.5);
-            return plain(mix(a, hex(0xF7EFDCu), k) * (0.85 + 0.15 * sin(p.y * 260.0)), 0.0);
+            let knit = 0.86 + 0.14 * sin(q.y * 170.0);
+            return Paint(mix(vec3f(0.95), hex(0xF7EFDCu), k) * knit, 0.0, 1.0 - k);
         }
         case 17: {
             return plain(wood(p.xy * 1.4, hex(0x8E2A1Eu), hex(0xD9583Eu)), 0.75);
         }
         case 18: {
             return plain(hex(0xF4C64Au), 0.95);
+        }
+        case 21: {
+            // Darker the deeper it is.
+            return plain(hex(0x140A05u), 0.0);
         }
         case 19: {
             return plain(hex(0xE8506Au), 0.7);

@@ -20,6 +20,9 @@
 //! side, and z comes out of the screen. A `Cell::model` is lit each time it
 //! is drawn, from the upper left, however it is turned: right for things
 //! that spin. A `Cell::picture` does its own lighting: right for scenery.
+//!
+//! A sheet made with `Art::scene` can look at its shapes through a camera,
+//! with lamps, shadows and reflections: see `scenery.wgsl`.
 
 /// Where one picture lies in its sheet, in texels.
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +49,8 @@ impl Cell {
 #[derive(Debug)]
 pub struct Art {
     pub name: &'static str,
+    /// Shader text that goes between the prelude and the sheet's own.
+    pub kit: &'static str,
     pub wgsl: &'static str,
     /// The size of the sheet, in texels.
     pub size: (u32, u32),
@@ -57,15 +62,62 @@ pub struct Art {
 
 impl Art {
     pub const fn new(name: &'static str, wgsl: &'static str, size: (u32, u32), cells: &'static [Cell]) -> Self {
+        Self::with(name, "", wgsl, size, cells)
+    }
+
+    /// A sheet whose shader can also use what is in `scenery.wgsl`.
+    pub const fn scene(name: &'static str, wgsl: &'static str, size: (u32, u32), cells: &'static [Cell]) -> Self {
+        Self::with(name, SCENERY, wgsl, size, cells)
+    }
+
+    /// Whether each picture lies on the sheet and clear of the others. They
+    /// are best kept a few texels apart: drawn small, a picture takes in a
+    /// little of what is just outside it.
+    const fn fits(size: (u32, u32), cells: &[Cell]) -> bool {
+        let mut i = 0;
+        while i < cells.len() {
+            let a = cells[i];
+            if a.x + a.w > size.0 || a.y + a.h > size.1 {
+                return false;
+            }
+            let mut k = 0;
+            while k < i {
+                let b = cells[k];
+                if a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h {
+                    return false;
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    const fn with(name: &'static str, kit: &'static str, wgsl: &'static str, size: (u32, u32), cells: &'static [Cell]) -> Self {
+        assert!(Self::fits(size, cells), "two pictures overlap, or one is off the sheet");
         // FNV-1a over the shader's text.
         let (bytes, mut hash, mut i) = (wgsl.as_bytes(), 0xcbf29ce484222325u64, 0);
         while i < bytes.len() {
             hash = (hash ^ bytes[i] as u64).wrapping_mul(0x100000001b3);
             i += 1;
         }
-        Self { name, wgsl, size, cells, key: hash ^ (size.0 as u64) << 32 ^ size.1 as u64 ^ (cells.len() as u64) << 16 }
+        Self { name, kit, wgsl, size, cells, key: hash ^ (size.0 as u64) << 32 ^ size.1 as u64 ^ (cells.len() as u64) << 16 }
     }
 }
 
 /// What the host puts before every sheet's shader.
 pub const PRELUDE: &str = include_str!("prelude.wgsl");
+const SCENERY: &str = include_str!("scenery.wgsl");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_must_lie_on_the_sheet_and_clear_of_each_other() {
+        let fits = |cells: &[Cell]| Art::fits((100, 50), cells);
+        assert!(fits(&[Cell::picture(0, 0, 50, 50), Cell::model(50, 0, 50, 50)]));
+        assert!(!fits(&[Cell::picture(0, 0, 50, 50), Cell::model(49, 40, 10, 10)]));
+        assert!(!fits(&[Cell::picture(0, 0, 50, 51)]));
+    }
+}

@@ -1,24 +1,18 @@
 //! What is drawn over each scene.
 
-use crate::{FULL, H, Look, W, sheet};
+use crate::{FULL, H, Look, W};
 use arcade_sdk::art::{Art, Cell};
+use arcade_sdk::effects::chance;
 use arcade_sdk::fruit::{self, Kind};
 use arcade_sdk::ui::{self, AMBER, GREEN, MUTED, PAPER};
-use arcade_sdk::{Game, Input, Joint, Level, Out, Shapes, jump, mix, rgb, shade};
+use arcade_sdk::{Game, Input, Joint, Out, Shapes, jump, mix, rgb, shade};
 use hurdles::Hurdles;
-use motion_arcade::library::{Cover, Entry, Library};
 
 type Draw = fn(&mut Shapes, Option<&'static Art>);
 
 pub fn all() -> Vec<Look> {
     let look = |id, room, scene, draw: Draw| Look { id, room, scene, draw };
     vec![
-        look("library", None, None, library),
-        look("blade-rush", Some((1, Some(0.42))), Some(("market", (W, H), &[FULL])), blade_rush),
-        look("bubble-pop", Some((2, Some(0.8))), Some(("bath", (W, 1500), &BATH)), bubble_pop),
-        look("volleyball", Some((3, Some(0.95))), Some(("beach", (W, 1500), &BEACH)), volleyball),
-        look("goalie", Some((5, None)), Some(("ice", (W, 1560), &ICE)), goalie),
-        look("whack-a-mole", Some((6, Some(0.95))), Some(("moles", (W, 1560), &MOLES)), whack_a_mole),
         look("pose-match", Some((7, None)), Some(("gallery", (W, H), &[FULL])), pose_match),
         look("dodge", Some((8, Some(0.8))), Some(("temple", (W, 1560), &TEMPLE)), dodge),
         look("open-wide", Some((9, Some(0.92))), Some(("diner", (1760, 1440), &DINER)), open_wide),
@@ -32,19 +26,13 @@ pub fn all() -> Vec<Look> {
         look("hippo-chomp", Some((15, Some(0.95))), Some(("river", (W, 1560), &RIVER)), hippo_chomp),
         look("red-light", Some((16, Some(0.8))), Some(("crossing", (W, H), &[FULL])), red_light),
         look("dance-routine", Some((17, None)), Some(("record", (W, H), &[FULL])), dance_routine),
-        look("catch", Some((4, Some(0.6))), Some(("jam", (W, 1560), &JAM)), catch),
     ]
 }
 
-const BATH: [Cell; 4] = [FULL, Cell::picture(0, 1000, 500, 500), Cell::picture(500, 1000, 500, 500), Cell::picture(1000, 1000, 500, 500)];
-const BEACH: [Cell; 3] = [FULL, Cell::model(0, 1000, 500, 500), Cell::model(500, 1000, 500, 500)];
-const ICE: [Cell; 3] = [FULL, Cell::model(0, 1000, 560, 560), Cell::model(560, 1000, 560, 560)];
-const MOLES: [Cell; 2] = [FULL, Cell::model(0, 1000, 560, 560)];
 const TEMPLE: [Cell; 2] = [FULL, Cell::model(0, 1000, 560, 560)];
 const DINER: [Cell; 5] = [FULL, Cell::model(0, 1000, 440, 440), Cell::model(440, 1000, 440, 440), Cell::model(880, 1000, 440, 440), Cell::model(1320, 1000, 440, 440)];
 const RABBITS: [Cell; 2] = [FULL, Cell::model(0, 1000, 560, 560)];
 const RIVER: [Cell; 3] = [FULL, Cell::model(0, 1000, 560, 560), Cell::model(560, 1000, 560, 560)];
-const JAM: [Cell; 2] = [FULL, Cell::model(0, 1000, 560, 560)];
 
 // ---- What several of them use ----
 
@@ -75,30 +63,6 @@ fn points(g: &mut Shapes, x: f32, y: f32, px: f32, text: &str, color: u32) {
     g.title(x, y, px * u, text, mix(rgb(color, 1.0), [1.0; 4], 0.7), rgb(color, 1.0), rgb(0x1A0F14, 1.0));
 }
 
-/// A ribbon of light through `along`, widest at the end.
-fn ribbon(g: &mut Shapes, along: &[(f32, f32)], wide: f32, color: u32) {
-    let n = along.len() - 1;
-    for (glow, k) in [(true, 3.4), (false, 1.0), (false, 0.45)] {
-        for i in 0..n {
-            let (a, b) = (along[i], along[i + 1]);
-            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let long = dx.hypot(dy).max(0.01);
-            let size = |i: usize| wide * k * (i as f32 / n as f32).powf(0.8) * if i == n { 0.35 } else { 1.0 };
-            let (nx, ny) = (-dy / long, dx / long);
-            let (r0, r1) = (size(i), size(i + 1));
-            let at = [(a.0 + nx * r0, a.1 + ny * r0), (a.0 - nx * r0, a.1 - ny * r0), (b.0 + nx * r1, b.1 + ny * r1), (b.0 - nx * r1, b.1 - ny * r1)];
-            let alpha = |i: usize| (i as f32 / n as f32).powf(0.6);
-            if glow {
-                g.shine((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0, r1 * 1.3 + long * 0.6, r1 * 1.3 + long * 0.6, rgb(color, 0.16 * alpha(i)));
-            } else {
-                let c = if k == 1.0 { rgb(color, 0.75) } else { rgb(0xFFFFFF, 0.95) };
-                let fade = |i: usize| [c[0], c[1], c[2], c[3] * alpha(i)];
-                g.quad(at, [fade(i), fade(i), fade(i + 1), fade(i + 1)]);
-            }
-        }
-    }
-}
-
 /// Points on a smooth curve through four places.
 fn curve(p: [(f32, f32); 4]) -> Vec<(f32, f32)> {
     (0..=24)
@@ -108,13 +72,6 @@ fn curve(p: [(f32, f32); 4]) -> Vec<(f32, f32)> {
             (0..4).fold((0.0, 0.0), |sum, i| (sum.0 + p[i].0 * w[i], sum.1 + p[i].1 * w[i]))
         })
         .collect()
-}
-
-fn chance(n: u32) -> f32 {
-    let mut x = n.wrapping_mul(0x9E37_79B9) ^ 0x5bd1_e995;
-    x = (x ^ (x >> 15)).wrapping_mul(0x85EB_CA6B);
-    x = (x ^ (x >> 13)).wrapping_mul(0xC2B2_AE35);
-    ((x ^ (x >> 16)) & 0xFFFF) as f32 / 65535.0
 }
 
 /// Wet drops thrown out from a cut, mostly the way it went.
@@ -132,17 +89,6 @@ fn drops(g: &mut Shapes, x: f32, y: f32, reach: f32, colors: [u32; 2], seed: u32
 
 /// One fruit cut in two along `angle`, its halves `apart`.
 #[allow(clippy::too_many_arguments)]
-fn halves(g: &mut Shapes, kind: Kind, x: f32, y: f32, r: f32, angle: f32, apart: f32, spin: f32) {
-    for side in [-1.0f32, 1.0] {
-        let (nx, ny) = (-angle.sin() * side, angle.cos() * side);
-        let (cx, cy) = (x + nx * apart, y + ny * apart);
-        g.set_clip(0, cx, cy, nx, ny);
-        fruit::draw(g, kind, cx, cy, r, spin, true);
-        g.clear_clip(0);
-        // The skin's edge shows it is a solid half.
-    }
-}
-
 /// A wash of one colour over the camera picture.
 fn wash(g: &mut Shapes, top: [f32; 4], bottom: [f32; 4]) {
     let (w, h) = (g.w, g.h);
@@ -193,179 +139,6 @@ fn sparks(g: &mut Shapes, x: f32, y: f32, near: f32, far: f32, color: u32, seed:
 }
 
 // ---- The games ----
-
-fn blade_rush(g: &mut Shapes, art: Option<&'static Art>) {
-    let u = g.unit();
-    wash(g, rgb(0x101B4A, 0.42), rgb(0x3A1420, 0.35));
-    g.shine(140.0 * u, 230.0 * u, 520.0 * u, 420.0 * u, rgb(0xFF8A3C, 0.3));
-    g.shine(1300.0 * u, 230.0 * u, 520.0 * u, 420.0 * u, rgb(0xFF6A3C, 0.26));
-    for (x, y) in [(150.0, 250.0), (1290.0, 250.0)] {
-        g.shine(x * u, y * u, 190.0 * u, 170.0 * u, rgb(0xFFA24A, 0.55));
-    }
-    for i in 0..16 {
-        // Lights far off in the market.
-        let (x, y) = (chance(i * 5 + 1) * 1440.0 * u, (150.0 + 260.0 * chance(i * 5 + 2)) * u);
-        let r = (14.0 + 30.0 * chance(i * 5 + 3)) * u;
-        g.fade_ellipse(x, y, r, r, 0.0, rgb([0xFFB45C, 0xFF7A50, 0x7FB4FF][i as usize % 3], 0.16), rgb([0xFFB45C, 0xFF7A50, 0x7FB4FF][i as usize % 3], 0.26));
-    }
-    scene(g, art);
-    let r = |kind: Kind| kind.radius() * 900.0 * u * 1.12;
-    fruit::draw(g, Kind::Pineapple, 420.0 * u, 330.0 * u, r(Kind::Pineapple), -0.5, false);
-    fruit::draw(g, Kind::Orange, 1110.0 * u, 520.0 * u, r(Kind::Orange), 0.4, false);
-    fruit::draw(g, Kind::Hazard, 330.0 * u, 560.0 * u, r(Kind::Hazard), 0.3, false);
-    fruit::draw(g, Kind::Strawberry, 1050.0 * u, 250.0 * u, r(Kind::Strawberry), -0.4, false);
-    let cut = curve([(560.0 * u, 640.0 * u), (690.0 * u, 560.0 * u), (800.0 * u, 460.0 * u), (905.0 * u, 285.0 * u)]);
-    drops(g, 640.0 * u, 585.0 * u, 120.0 * u, Kind::Watermelon.juice(), 11);
-    drops(g, 800.0 * u, 440.0 * u, 100.0 * u, Kind::Kiwi.juice(), 211);
-    halves(g, Kind::Watermelon, 632.0 * u, 590.0 * u, r(Kind::Watermelon) * 1.08, -0.6, 17.0 * u, 0.5);
-    halves(g, Kind::Kiwi, 800.0 * u, 440.0 * u, r(Kind::Kiwi) * 1.05, -0.95, 13.0 * u, 0.2);
-    ribbon(g, &cut, 9.0 * u, 0x49D6FF);
-    g.shine(905.0 * u, 285.0 * u, 90.0 * u, 90.0 * u, rgb(0x9BE8FF, 0.8));
-    points(g, 545.0 * u, 470.0 * u, 5.0, "+10", 0xFFB020);
-    points(g, 893.0 * u, 440.0 * u, 5.0, "+10", 0xFFB020);
-    points(g, 720.0 * u, 215.0 * u, 9.0, "2X COMBO", 0xFF9A1E);
-    score(g, "1350", "BEST 2210");
-    ui::timer_bar(g, 35.0, 60.0);
-    ui::hearts(g, 2, 3);
-    chips(g, "1 HAND");
-}
-
-fn bubble_pop(g: &mut Shapes, art: Option<&'static Art>) {
-
-    let u = g.unit();
-    wash(g, rgb(0xCDEBF7, 0.3), rgb(0x8FD0E6, 0.22));
-    let art = art.expect("a scene");
-    let bubble = |g: &mut Shapes, cell: usize, x: f32, y: f32, r: f32| {
-        g.glow(x * u + 6.0 * u, y * u + 10.0 * u, r * 1.05 * u, r * 1.05 * u, rgb(0x10314A, 0.22));
-        g.sprite(art, cell, x * u, y * u, r / 0.9 * u, r / 0.9 * u, 0.0, [1.0; 4]);
-    };
-    for (cell, x, y, r) in [(1, 250.0, 380.0, 92.0), (2, 1030.0, 250.0, 78.0), (2, 1210.0, 470.0, 108.0), (1, 960.0, 560.0, 60.0), (1, 1120.0, 640.0, 44.0), (2, 330.0, 610.0, 66.0), (2, 120.0, 560.0, 40.0), (1, 700.0, 120.0, 34.0), (1, 1330.0, 270.0, 38.0)] {
-        bubble(g, cell, x, y, r);
-    }
-    bubble(g, 3, 512.0, 318.0, 118.0);
-    g.shine(512.0 * u, 318.0 * u, 120.0 * u, 120.0 * u, rgb(0xFFFFFF, 0.5));
-    let (w, h) = (g.w, g.h);
-    g.sprite(art, 0, w / 2.0, h / 2.0, w / 2.0, h / 2.0, 0.0, [1.0; 4]);
-    points(g, 512.0 * u, 168.0 * u, 6.4, "+21", 0x35B6FF);
-    points(g, 720.0 * u, 128.0 * u, 4.4, "CHAIN 7", 0xFFB020);
-    score(g, "607", "BEST 940");
-    ui::timer_bar(g, 40.0, 60.0);
-    chips(g, "1 HAND");
-}
-
-fn volleyball(g: &mut Shapes, art: Option<&'static Art>) {
-    let u = g.unit();
-    wash(g, rgb(0x9FE0FF, 0.16), rgb(0xFFD58A, 0.24));
-    let sheet = art.expect("a scene");
-    g.shine(200.0 * u, 0.0, 900.0 * u, 700.0 * u, rgb(0xFFE3A0, 0.35));
-    // A net down the middle, of cord.
-    let (x, top) = (720.0 * u, 250.0 * u);
-    for row in 0..18 {
-        let y = top + row as f32 * 26.0 * u;
-        g.rod(x - 13.0 * u, y, x + 13.0 * u, y + 5.0 * u, 1.6 * u, 1.6 * u, rgb(0xF6EEDC, 1.0), 0.2);
-    }
-    for side in [-13.0, 0.0, 13.0] {
-        g.rod(x + side * u, top, x + side * u, 740.0 * u, 1.6 * u, 1.6 * u, rgb(0xF6EEDC, 1.0), 0.2);
-    }
-    g.rod(x, top - 40.0 * u, x, 760.0 * u, 7.0 * u, 7.0 * u, rgb(0xF2C14E, 1.0), 0.6);
-    g.rrect(x - 17.0 * u, top - 10.0 * u, 34.0 * u, 20.0 * u, 5.0 * u, rgb(0xFFFFFF, 1.0));
-    for (cell, bx, by, r, path) in [(1, 594.0, 196.0, 62.0, [(551.0, 372.0), (556.0, 320.0), (570.0, 260.0), (594.0, 196.0)]), (2, 1030.0, 214.0, 62.0, [(1070.0, 340.0), (1067.0, 310.0), (1056.0, 268.0), (1030.0, 214.0)])] {
-        ribbon(g, &curve(path.map(|p| (p.0 * u, p.1 * u))), 22.0 * u, 0xFFF2C4);
-        g.glow(bx * u + 8.0 * u, by * u + 14.0 * u, r * 1.1 * u, r * 1.1 * u, rgb(0x20303A, 0.4));
-        g.sprite_in(sheet, cell, bx * u, by * u, r / 0.9 * u, r / 0.9 * u, 0.3, [1.0; 4], [1.1, 1.05, 0.96, 0.3]);
-    }
-    for (x, y, color) in [(549.0, 398.0, 0x4D8DFF), (1070.0, 364.0, 0xFF6FB5)] {
-        g.shine(x * u, y * u, 74.0 * u, 74.0 * u, rgb(color, 0.6));
-        g.arc(x * u, y * u, 44.0 * u, 6.0 * u, 1.0, rgb(color, 0.95));
-        g.arc(x * u, y * u, 56.0 * u, 2.5 * u, 1.0, rgb(0xFFFFFF, 0.6));
-    }
-    scene(g, art);
-    points(g, 494.0 * u, 176.0 * u, 4.4, "X7", AMBER);
-    points(g, 930.0 * u, 194.0 * u, 4.4, "X4", AMBER);
-    ui::versus_scores(g, [280, 190], None);
-    ui::timer_bar(g, 45.0, 60.0);
-    chips(g, "2 HANDS");
-}
-
-fn catch(g: &mut Shapes, art: Option<&'static Art>) {
-    let u = g.unit();
-    wash(g, rgb(0x5A2E14, 0.3), rgb(0x3A1A10, 0.38));
-    g.shine(420.0 * u, 120.0 * u, 900.0 * u, 620.0 * u, rgb(0xFFC27A, 0.24));
-    let sheet = scene(g, art);
-    let r = |kind: Kind| kind.radius() * 900.0 * u * 1.15;
-    for (kind, x, y, spin) in [(Kind::Strawberry, 640.0, 380.0, 0.5), (Kind::Peach, 480.0, 250.0, -0.3), (Kind::Plum, 1010.0, 330.0, 0.3), (Kind::Hazard, 300.0, 470.0, 0.1), (Kind::Lemon, 900.0, 505.0, 0.6)] {
-        // A streak above each shows it is falling.
-        let (x, y, size) = (x * u, y * u, r(kind));
-        let white = |a: f32| rgb(0xFFE9C4, a);
-        g.quad([(x - size * 0.5, y - size * 3.4), (x + size * 0.5, y - size * 3.4), (x - size * 0.8, y), (x + size * 0.8, y)], [white(0.0), white(0.0), white(0.2), white(0.2)]);
-        fruit::draw(g, kind, x, y, size, spin, false);
-    }
-    let (px, py) = (905.0 * u, 655.0 * u);
-    g.glow(px + 14.0 * u, py + 110.0 * u, 200.0 * u, 60.0 * u, rgb(0x1A0A04, 0.7));
-    g.sprite_in(sheet, 1, px, py, 178.0 * u, 178.0 * u, 0.0, [1.0; 4], [1.08, 1.0, 0.92, 0.4]);
-    for i in 0..5 {
-        // Steam.
-        let t = i as f32 / 5.0;
-        g.glow(px + (30.0 * (t * 9.0).sin() - 20.0) * u, py - (120.0 + 170.0 * t) * u, (60.0 + 60.0 * t) * u, (50.0 + 50.0 * t) * u, rgb(0xFFF1E0, 0.2 * (1.0 - t)));
-    }
-    drops(g, px - 20.0 * u, py - 92.0 * u, 74.0 * u, [0xE5263C, 0xFF6A78], 77);
-    points(g, px - 128.0 * u, py - 175.0 * u, 6.0, "+13", GREEN);
-    points(g, 720.0 * u, 128.0 * u, 4.4, "STREAK 4", AMBER);
-    score(g, "231", "BEST 540");
-    ui::timer_bar(g, 40.0, 60.0);
-    chips(g, "1 HAND");
-}
-
-fn goalie(g: &mut Shapes, art: Option<&'static Art>) {
-    let u = g.unit();
-    let sheet = scene(g, art);
-    for x in [509.0, 931.0] {
-        g.shine(x * u, 545.0 * u, 60.0 * u, 60.0 * u, rgb(0xFFB45C, 0.7));
-    }
-    // Where this one will arrive, and the ball on its way there.
-    let (tx, ty) = (1015.0 * u, 470.0 * u);
-    g.shine(tx, ty, 150.0 * u, 150.0 * u, rgb(0xFFB020, 0.35));
-    g.arc(tx, ty, 104.0 * u, 8.0 * u, 0.62, rgb(0xFFC23A, 1.0));
-    g.arc(tx, ty, 104.0 * u, 3.0 * u, 1.0, rgb(0xFFE9A8, 0.6));
-    let path = curve([(655.0 * u, 632.0 * u), (720.0 * u, 470.0 * u), (800.0 * u, 380.0 * u), (893.0 * u, 380.0 * u)]);
-    ribbon(g, &path, 24.0 * u, 0xBFE8FF);
-    for i in 0..22 {
-        let p = path[(i + 2) as usize];
-        let r = (2.0 + 4.0 * chance(i + 900)) * u;
-        g.ball(p.0 + (chance(i + 700) - 0.5) * 60.0 * u, p.1 + (chance(i + 800) * 70.0) * u, r, r, 0.0, rgb(0xF4FAFF, 0.95), 0.2);
-    }
-    g.sprite_in(sheet, 1, 893.0 * u, 380.0 * u, 62.0 * u, 62.0 * u, 0.4, [1.0; 4], [1.0, 1.05, 1.2, 0.3]);
-    for (x, y, flip) in [(330.0, 640.0, 1.0f32), (1130.0, 520.0, -1.0)] {
-        g.glow(x * u + 12.0 * u, y * u + 24.0 * u, 128.0 * u, 128.0 * u, rgb(0x061030, 0.5));
-        g.sprite_in(sheet, 2, x * u, y * u, flip * 138.0 * u, 138.0 * u, 0.16 * flip, [1.0; 4], [1.05, 1.08, 1.18, 0.35]);
-    }
-    for i in 0..46 {
-        // Snow.
-        let r = (1.5 + 3.6 * chance(i + 333)) * u;
-        g.glow(chance(i * 2 + 60) * 1440.0 * u, chance(i * 2 + 61) * 900.0 * u, r * 1.6, r * 1.6, rgb(0xFFFFFF, 0.85));
-    }
-    score(g, "145", "BEST 280");
-    points(g, 720.0 * u, 30.0 * u, 5.0, "10 SAVES IN A ROW", AMBER);
-    mirror(g, 1166.0 * u, 118.0 * u, 230.0 * u, 144.0 * u, 0xBFE4F7);
-    ui::hearts(g, 3, 3);
-    chips(g, "2 HANDS");
-}
-
-fn whack_a_mole(g: &mut Shapes, art: Option<&'static Art>) {
-    let u = g.unit();
-    wash(g, rgb(0xBFE6FF, 0.12), rgb(0xFFE7A0, 0.16));
-    let sheet = scene(g, art);
-    let (x, y) = (690.0 * u, 470.0 * u);
-    sparks(g, 668.0 * u, 560.0 * u, 88.0 * u, 158.0 * u, 0xFFD54A, 5);
-    g.glow(x + 26.0 * u, y + 50.0 * u, 150.0 * u, 120.0 * u, rgb(0x10200A, 0.45));
-    g.sprite_in(sheet, 1, x + 52.0 * u, y + 20.0 * u, 186.0 * u, 186.0 * u, 0.0, [1.0; 4], [1.12, 1.05, 0.92, 0.35]);
-    points(g, 520.0 * u, 430.0 * u, 7.0, "+12", 0xFFB020);
-    points(g, 884.0 * u, 590.0 * u, 4.6, "X2", AMBER);
-    points(g, 720.0 * u, 118.0 * u, 5.4, "MOLE IN ONE!", 0x7CE05A);
-    score(g, "328", "BEST 410");
-    ui::timer_bar(g, 40.0, 60.0);
-    chips(g, "1 HAND");
-}
 
 fn pose_match(g: &mut Shapes, art: Option<&'static Art>) {
     let u = g.unit();
@@ -807,72 +580,3 @@ fn dance_routine(g: &mut Shapes, art: Option<&'static Art>) {
 /// Where the big screen's picture is, and the mark on the record.
 const SCREEN: (f32, f32, f32, f32) = (436.0, 98.0, 568.0, 355.0);
 const MARK: (f32, f32) = (720.0, 755.0);
-
-// ---- The library ----
-
-/// The wide picture for a game's box, and the shapes that stand in front.
-macro_rules! boxed {
-    ($name:literal, $tall:literal, $($cell:expr),*) => {{
-        const CELLS: &[Cell] = &[Cell::picture(0, 0, 1266, 450) $(, $cell)*];
-        sheet($name, "", (1266, $tall), CELLS).expect("a sheet")
-    }};
-}
-
-fn library(g: &mut Shapes, _: Option<&'static Art>) {
-    let entry = |title: &str, tagline: &str, cover: Cover| Entry { title: title.into(), tagline: tagline.into(), scores: Vec::new(), players: (1, 2), cover: Some(cover), problem: None };
-    // A picture as wide as the inside of a box, over what is behind it.
-    let front = |g: &mut Shapes, art: &'static Art, cx: f32, cy: f32, u: f32| {
-        g.sprite(art, 0, cx, cy - 4.0 * u, 190.0 * u, 67.5 * u, 0.0, [1.0; 4]);
-    };
-    let market = boxed!("market", 450,);
-    let bath = boxed!("bath", 950, Cell::picture(0, 450, 400, 400), Cell::picture(400, 450, 400, 400), Cell::picture(800, 450, 400, 400));
-    let beach = boxed!("beach", 850, Cell::model(0, 450, 400, 400), Cell::model(400, 450, 400, 400));
-    let jam = boxed!("jam", 850, Cell::model(0, 450, 400, 400));
-    let ice = boxed!("ice", 850, Cell::model(0, 450, 400, 400), Cell::model(400, 450, 400, 400));
-    let moles = boxed!("moles", 850, Cell::model(0, 450, 400, 400));
-    let entries = vec![
-        entry("Blade Rush", "Sweep a hand through fruit", Box::new(move |g, cx, cy, u| {
-            front(g, market, cx, cy, u);
-            fruit::draw(g, Kind::Orange, cx - 78.0 * u, cy - 4.0 * u, 22.0 * u, 0.3, false);
-            halves(g, Kind::Watermelon, cx, cy + 2.0 * u, 33.0 * u, -0.6, 4.0 * u, 0.5);
-            fruit::draw(g, Kind::Strawberry, cx + 74.0 * u, cy - 6.0 * u, 20.0 * u, -0.3, false);
-            ribbon(g, &curve([(cx - 48.0 * u, cy + 34.0 * u), (cx - 14.0 * u, cy + 14.0 * u), (cx + 16.0 * u, cy - 10.0 * u), (cx + 44.0 * u, cy - 40.0 * u)]), 2.6 * u, 0x49D6FF);
-        })),
-        entry("Bubble Pop", "Pop bubbles with your hands", Box::new(move |g, cx, cy, u| {
-            for (cell, x, y, r) in [(1, -92.0, -14.0, 28.0), (2, -20.0, -26.0, 24.0), (1, 40.0, -10.0, 32.0), (2, 112.0, -28.0, 25.0)] {
-                g.sprite(bath, cell, cx + x * u, cy + y * u, r / 0.9 * u, r / 0.9 * u, 0.0, [1.0; 4]);
-            }
-            front(g, bath, cx, cy, u);
-        })),
-        entry("Volleyball", "Keep the balls up with your palms", Box::new(move |g, cx, cy, u| {
-            front(g, beach, cx, cy, u);
-            for (cell, x, y, r, spin) in [(1, -52.0, -14.0, 30.0, 0.2), (2, 22.0, -30.0, 25.0, -0.4)] {
-                g.glow(cx + (x + 3.0) * u, cy + (y + 6.0) * u, r * 1.1 * u, r * 1.1 * u, rgb(0x0A2030, 0.4));
-                g.sprite(beach, cell, cx + x * u, cy + y * u, r / 0.9 * u, r / 0.9 * u, spin, [1.0; 4]);
-            }
-        })),
-        entry("Catch", "Catch fruit in a pan", Box::new(move |g, cx, cy, u| {
-            front(g, jam, cx, cy, u);
-            fruit::draw(g, Kind::Peach, cx - 44.0 * u, cy - 14.0 * u, 18.0 * u, -0.3, false);
-            fruit::draw(g, Kind::Lemon, cx + 8.0 * u, cy - 30.0 * u, 17.0 * u, 0.5, false);
-            fruit::draw(g, Kind::Plum, cx + 56.0 * u, cy - 10.0 * u, 17.0 * u, 0.2, false);
-            g.sprite(jam, 1, cx + 4.0 * u, cy + 27.0 * u, 42.0 * u, 42.0 * u, 0.0, [1.0; 4]);
-        })),
-        entry("Goalie", "Block shots with both hands", Box::new(move |g, cx, cy, u| {
-            front(g, ice, cx, cy, u);
-            for (x, flip) in [(-104.0, 1.0f32), (104.0, -1.0)] {
-                g.glow(cx + (x + 3.0) * u, cy + 12.0 * u, 42.0 * u, 42.0 * u, rgb(0x061030, 0.5));
-                g.sprite(ice, 2, cx + x * u, cy + 4.0 * u, flip * 46.0 * u, 46.0 * u, 0.2 * flip, [1.0; 4]);
-            }
-            g.sprite(ice, 1, cx + 32.0 * u, cy - 22.0 * u, 22.0 * u, 22.0 * u, 0.3, [1.0; 4]);
-        })),
-        entry("Whack-a-Mole", "Bop the moles as they pop up", Box::new(move |g, cx, cy, u| {
-            front(g, moles, cx, cy, u);
-            g.sprite(moles, 1, cx - 6.0 * u, cy - 18.0 * u, 44.0 * u, 44.0 * u, 0.0, [1.0; 4]);
-        })),
-    ];
-    let mut library = Library::new(entries, false);
-    library.set_level(Level::Kids);
-    library.update(&Input::default(), g.w, g.h, &mut Out::default());
-    library.render(g, &Input::default(), "ON");
-}

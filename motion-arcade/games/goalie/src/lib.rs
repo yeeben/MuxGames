@@ -1,7 +1,9 @@
-//! Goalie: balls are kicked at the goal from far away and you block them with
+//! Goalie: a penguin kicks balls at you from far away and you block them with
 //! your hands. A ring shows where each one will arrive, well before it does,
 //! so the game is about getting a hand there in time, not about reflexes the
 //! camera's delay would spoil. Three goals let in and the round is over.
+
+mod look;
 
 use arcade_sdk::{Shapes, rgb};
 use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note};
@@ -13,7 +15,12 @@ const LIVES: u32 = 3;
 pub const KIDS_SECONDS: f32 = 60.0;
 /// The ball's size when it reaches the goal line.
 const BALL_RADIUS: f32 = 0.065;
-const GLOVE_SIZE: f32 = 0.07;
+/// How big it looks as it is kicked.
+const KICKED_RADIUS: f32 = 0.021;
+/// Half the size of a mitten.
+const MITTEN_SIZE: f32 = 0.115;
+/// How far back, in seconds, the streak behind a ball goes.
+const PATH_SECONDS: f32 = 0.3;
 /// A palm this close to where the ball arrives saves it.
 const REACH: f32 = 0.125;
 /// A ball waits this long on the goal line for a hand that is a touch late.
@@ -51,14 +58,26 @@ struct Shot {
 }
 
 impl Shot {
-    /// Where the ball is drawn and how big, while it is coming.
-    fn place(&self, h: f32) -> (f32, f32, f32) {
-        let p = (self.age / self.flight).min(1.0);
+    /// Where the ball is drawn and how big, `age` seconds after the kick.
+    fn place(&self, age: f32, h: f32) -> (f32, f32, f32) {
+        let p = (age / self.flight).clamp(0.0, 1.0);
         // Something coming straight at you seems to speed up as it nears.
         let near = p * p;
         let x = self.from.0 + (self.to.0 - self.from.0) * near;
         let y = self.from.1 + (self.to.1 - self.from.1) * near - 4.0 * p * (1.0 - p) * 0.09 * h;
-        (x, y, (0.012 + (BALL_RADIUS - 0.012) * near) * h)
+        (x, y, (KICKED_RADIUS + (BALL_RADIUS - KICKED_RADIUS) * near) * h)
+    }
+
+    /// Where it has just been, oldest first, as (x, y, how strong its streak is).
+    fn path(&self, h: f32) -> Vec<(f32, f32, f32)> {
+        const STEPS: usize = 8;
+        (0..=STEPS)
+            .map(|i| {
+                let k = i as f32 / STEPS as f32;
+                let (x, y, _) = self.place(self.age - PATH_SECONDS * (1.0 - k), h);
+                (x, y, k)
+            })
+            .collect()
     }
 }
 
@@ -99,7 +118,7 @@ pub struct Goalie {
     rng: Rng,
     shots: Vec<Shot>,
     popups: Popups,
-    /// How brightly each hand's glove is lit after a save, by hand id.
+    /// How brightly each hand's mitten is lit after a save, by hand id.
     glows: Vec<(u32, f32)>,
     next_in: f32,
     /// In a two-player round each player guards half of the goal, the same
@@ -117,6 +136,8 @@ pub struct Goalie {
     /// Seconds into the round.
     clock: f32,
     flash: f32,
+    /// Seconds since the game was opened, to keep the snow falling.
+    now: f32,
 }
 
 impl Goalie {
@@ -140,6 +161,7 @@ impl Goalie {
             let_in: [0; 2],
             clock: 0.0,
             flash: 0.0,
+            now: 0.0,
         }
     }
 
@@ -189,8 +211,7 @@ impl Goalie {
     fn kick(&mut self, to: (f32, f32), flight: f32, w: f32, h: f32, out: &mut Out) {
         // In a two-player round the half of the goal it is aimed at says whose it is.
         let side = if self.two && to.0 > w / 2.0 { 1 } else { 0 };
-        let (_, _, top, bottom) = mouth(w, h);
-        let from = (w / 2.0 + self.rng.range(-0.08, 0.08) * h, top + (bottom - top) * 0.45);
+        let from = (look::SPOT.0 * w, look::SPOT.1 * h);
         self.shots.push(Shot { from, to, flight, age: 0.0, state: State::Coming, since: 0.0, at: to, turn: 0.0, side });
         self.faced[side] += 1;
         out.play_at(Sfx::new(Wave::Sine, 160.0, 60.0, 0.12, 0.32), to.0, w);
@@ -241,6 +262,7 @@ impl Game for Goalie {
         if self.shell.menus(input, w, h, out) {
             self.begin(input.players);
         }
+        self.now += input.dt;
         self.popups.update(input.dt, h);
         self.flash = (self.flash - input.dt * 2.5).max(0.0);
         self.glows.iter_mut().for_each(|g| g.1 -= input.dt * 3.0);
@@ -333,42 +355,56 @@ impl Game for Goalie {
                     Some(seconds) => format!("A RING SHOWS WHERE EACH BALL WILL ARRIVE   HOW MANY CAN YOU BLOCK IN {seconds} SECONDS?"),
                     None => format!("A RING SHOWS WHERE EACH BALL WILL ARRIVE   {} GOALS AND YOU ARE OUT", t.lives),
                 };
-                let front = Front { title: "GOALIE", tagline: "BLOCK EVERY SHOT WITH YOUR HANDS.", rules: &rules };
+                let front = Front { title: "GOALIE", tagline: "THE PENGUINS SHOOT. YOUR HANDS SAVE.", rules: &rules };
+                look::draw_lake(g);
+                look::draw_kicker(g, 0.0, 0.0, self.now);
+                ui::veil(g, 0.9);
                 self.shell.draw_ready(g, input, &front);
-                draw_glove(g, w / 2.0 - 190.0 * u, 150.0 * u, 58.0 * u, 0.0);
-                draw_soccer_ball(g, w / 2.0, 140.0 * u, 62.0 * u, 0.3, 1.0);
-                draw_glove(g, w / 2.0 + 190.0 * u, 150.0 * u, 58.0 * u, 0.0);
+                look::draw_snow(g, self.now);
+                look::draw_mitten(g, w / 2.0 - 175.0 * u, 128.0 * u, 88.0 * u, true, 0.0);
+                look::draw_ball(g, w / 2.0, 124.0 * u, 62.0 * u, 0.3, 1.0);
+                look::draw_mitten(g, w / 2.0 + 175.0 * u, 128.0 * u, 88.0 * u, false, 0.0);
             }
             Phase::Playing => {
-                draw_goal(g);
-                // Balls still far away go behind the gloves; the rings go under everything.
+                look::draw_lake(g);
+                let struck = self.shots.iter().map(|shot| 1.0 - shot.age / 0.45).fold(0.0, f32::max);
+                look::draw_kicker(g, struck, (1.0 - self.next_in / 0.6).clamp(0.0, 1.0), self.now);
+                if self.next_in < 0.6 && struck == 0.0 {
+                    look::draw_ball(g, look::SPOT.0 * w, look::SPOT.1 * h, KICKED_RADIUS * h, 0.0, 1.0);
+                }
+                look::draw_snow(g, self.now);
+                if self.two {
+                    ui::divider(g);
+                }
+                look::draw_mirror(g, self.two);
+                // Balls still far away go behind the mittens; the rings go under everything.
                 for shot in self.shots.iter().filter(|s| s.state == State::Coming) {
-                    let p = (shot.age / shot.flight).min(1.0);
-                    let r = BALL_RADIUS * h;
-                    g.circle(shot.to.0, shot.to.1, r, rgb(AMBER, 0.14));
-                    g.arc(shot.to.0, shot.to.1, r * (1.0 + 1.6 * (1.0 - p)), 6.0 * u, 1.0, rgb(AMBER, 0.95));
-                    g.arc(shot.to.0, shot.to.1, r, 3.0 * u, 1.0, rgb(PAPER, 0.5));
+                    look::draw_ring(g, shot.to.0, shot.to.1, BALL_RADIUS * h, (shot.age / shot.flight).min(1.0));
                 }
                 for shot in &self.shots {
                     let fade = 1.0 - (shot.since / 0.6).clamp(0.0, 1.0);
                     match shot.state {
                         State::Coming => {
-                            let (x, y, r) = shot.place(h);
-                            draw_soccer_ball(g, x, y, r, shot.turn, 1.0);
+                            let (x, y, r) = shot.place(shot.age, h);
+                            look::draw_path(g, &shot.path(h), r, shot.to.0 as u32);
+                            look::draw_ball(g, x, y, r, shot.turn, 1.0);
                         }
-                        State::Saved { .. } => draw_soccer_ball(g, shot.at.0, shot.at.1, BALL_RADIUS * h, shot.turn, fade),
-                        // Into the net: smaller and fainter.
-                        State::In => draw_soccer_ball(g, shot.to.0, shot.to.1, BALL_RADIUS * h * (0.6 + 0.4 * fade), shot.turn, fade),
+                        State::Saved { .. } => look::draw_ball(g, shot.at.0, shot.at.1, BALL_RADIUS * h, shot.turn, fade),
+                        // Past you: smaller and fainter.
+                        State::In => look::draw_ball(g, shot.to.0, shot.to.1, BALL_RADIUS * h * (0.6 + 0.4 * fade), shot.turn, fade),
                     }
                 }
                 for c in &input.cursors {
-                    draw_glove(g, c.x, c.y, GLOVE_SIZE * h * tuning(self.level).reach / REACH, self.glow(c.id));
+                    // A player's thumbs point at each other, and a hand on its
+                    // own has its thumb towards the middle of the goal.
+                    let other = input.cursors.iter().find(|other| other.id != c.id && other.player == c.player);
+                    let left = c.x < other.map_or(w / 2.0, |other| other.x);
+                    look::draw_mitten(g, c.x, c.y, MITTEN_SIZE * h * tuning(self.level).reach / REACH, left, self.glow(c.id));
                 }
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
                 let timed = tuning(self.level).timed;
                 if self.two {
-                    ui::divider(g);
                     ui::versus_scores(g, self.score, timed.is_none().then(|| (self.lives, tuning(self.level).lives)));
                     for side in (0..2).filter(|&side| self.lives[side] == 0) {
                         g.text_centered(w * (0.25 + 0.5 * side as f32), h * 0.45, 8.0 * u, "OUT", rgb(ui::PLAYER_COLORS[side], 0.9));
@@ -387,7 +423,7 @@ impl Game for Goalie {
                     0.0
                 };
                 if self.streak[0] >= 3 && !self.two {
-                    g.text_centered(w / 2.0, top + 40.0 * u, 5.0 * u, &format!("{} SAVES IN A ROW", self.streak[0]), rgb(AMBER, 1.0));
+                    ui::callout(g, w / 2.0, top + 40.0 * u, 5.0 * u, &format!("{} SAVES IN A ROW", self.streak[0]), AMBER, 1.0);
                 } else if input.cursors.is_empty() {
                     g.text_centered(w / 2.0, top + 44.0 * u, 3.0 * u, "RAISE YOUR HANDS", rgb(AMBER, 1.0));
                 } else if self.saves == [0; 2] {
@@ -397,6 +433,9 @@ impl Game for Goalie {
                 ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
+                look::draw_lake(g);
+                look::draw_snow(g, self.now);
+                ui::veil(g, 0.5);
                 if self.two {
                     let rows = [
                         ("SAVES", self.saves.map(|n| n.to_string())),
@@ -429,67 +468,9 @@ impl Game for Goalie {
     }
 }
 
-/// The goal: a faint net, two posts, a crossbar and the goal line.
-fn draw_goal(g: &mut Shapes) {
-    let (w, h, u) = (g.w, g.h, g.unit());
-    let (left, right, top, bottom) = mouth(w, h);
-    let step = 0.085 * h;
-    let net = rgb(0xFFFFFF, 0.03);
-    let mut x = left + step;
-    while x < right - step * 0.5 {
-        g.rect(x - 1.5 * u, top, 3.0 * u, bottom - top, net);
-        x += step;
-    }
-    let mut y = top + step;
-    while y < bottom - step * 0.5 {
-        g.rect(left, y - 1.5 * u, right - left, 3.0 * u, net);
-        y += step;
-    }
-    let post = 14.0 * u;
-    let white = rgb(0xF5F7FA, 0.9);
-    g.rrect(left - post, top - post, post, bottom - top + post, post / 2.0, white);
-    g.rrect(right, top - post, post, bottom - top + post, post / 2.0, white);
-    g.rrect(left - post, top - post, right - left + post * 2.0, post, post / 2.0, white);
-    g.rect(left - post * 3.0, bottom, right - left + post * 6.0, 4.0 * u, rgb(0xF5F7FA, 0.45));
-}
-
-/// A football: white with dark patches that turn with `turn`.
-pub fn draw_soccer_ball(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32, alpha: f32) {
-    let dark = rgb(0x1B2028, alpha);
-    g.circle(x, y, r, dark);
-    g.circle(x, y, r * 0.93, rgb(0xF5F7FA, alpha));
-    g.circle(x, y, r * 0.27, dark);
-    for i in 0..5 {
-        let angle = turn + i as f32 * std::f32::consts::TAU / 5.0;
-        g.circle(x + angle.cos() * r * 0.68, y + angle.sin() * r * 0.68, r * 0.19, dark);
-    }
-}
-
-/// A goalkeeper's glove with its palm centred on (`x`, `y`). `glow` lights it after a save.
-pub fn draw_glove(g: &mut Shapes, x: f32, y: f32, s: f32, glow: f32) {
-    if glow > 0.0 {
-        g.circle(x, y - s * 0.2, s * 1.7, rgb(0xFFFFFF, 0.22 * glow));
-    }
-    let (main, pale, cuff) = (rgb(0xFFC53D, 1.0), rgb(0xFFE08A, 1.0), rgb(0xE5383B, 1.0));
-    for finger in 0..4 {
-        let fx = x + (finger as f32 - 1.5) * s * 0.42;
-        // The middle fingers are longer.
-        let length = if finger == 1 || finger == 2 { 1.0 } else { 0.86 };
-        g.rrect(fx - s * 0.18, y - s * (0.4 + 0.75 * length), s * 0.36, s * length, s * 0.18, main);
-    }
-    g.rrect(x - s * 0.84, y - s * 0.5, s * 1.68, s * 1.2, s * 0.3, main);
-    g.rrect(x - s * 0.5, y - s * 0.22, s, s * 0.62, s * 0.2, pale);
-    g.rrect(x - s * 0.7, y + s * 0.74, s * 1.4, s * 0.3, s * 0.1, cuff);
-}
-
 arcade_sdk::export_game!(goalie, Goalie, cover);
 
-/// The picture on this game's library card.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    draw_glove(g, cx - 110.0 * u, cy + 10.0 * u, 38.0 * u, 0.0);
-    draw_soccer_ball(g, cx, cy, 44.0 * u, 0.3, 1.0);
-    draw_glove(g, cx + 110.0 * u, cy + 10.0 * u, 38.0 * u, 0.0);
-}
+pub use look::cover;
 
 #[cfg(test)]
 mod tests {

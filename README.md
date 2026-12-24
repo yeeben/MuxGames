@@ -2,7 +2,7 @@
 
 A Mac app that runs games you play by moving your hands in front of the
 built-in camera: slice fruit, pop bubbles, keep a ball in the air, catch fruit
-in a basket, keep goal, and hit moles with a mallet, or dance to a song of
+in a pan of jam, keep goal, and hit moles with a mallet, or dance to a song of
 your own choosing. One or two players, and up to four in some games.
 
 ![The library screen](motion-arcade/docs/0-library.png)

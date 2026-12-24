@@ -1,5 +1,6 @@
 // Goalie: the Penguin Cup, on a frozen lake under an aurora. Picture 1 is the
-// ball, and 2 the mitten that follows each hand.
+// ball, 2 the mitten that follows each hand, and 3 and 4 the penguin who
+// takes the kicks, waiting and kicking.
 
 const ICE = 1.0;
 const SNOW = 2.0;
@@ -19,15 +20,17 @@ const TRUNK = 14.0;
 const KNIT = 20.0;
 
 const FLOCK = 6;
+const KICKING = 4;
 
 fn stands(i: i32) -> vec4f {
     return array(vec4f(-0.35, 0.0, -1.7, 0.12), vec4f(-2.7, 0.0, -3.1, 0.5), vec4f(2.55, 0.0, -2.9, -0.45), vec4f(-1.75, 0.0, -4.4, 0.25), vec4f(1.55, 0.0, -4.7, -0.2), vec4f(3.7, 0.0, -4.6, -0.5))[i];
 }
 
-fn penguin(p0: vec3f, i: i32) -> vec2f {
+// Penguin 0 takes the kicks; the others look on.
+fn penguin(p0: vec3f, i: i32, kicking: bool) -> vec2f {
     let s = stands(i);
     var p = turn_y(p0 - s.xyz, s.w);
-    if i == 0 {
+    if kicking {
         // Leaning back from the kick.
         p = turn_x(p - vec3f(0.0, 0.1, 0.0), 0.22) + vec3f(0.0, 0.1, 0.0);
     }
@@ -38,12 +41,12 @@ fn penguin(p0: vec3f, i: i32) -> vec2f {
     let q = vec3f(abs(p.x), p.y, p.z);
     let body = join(egg(p - vec3f(0.0, 0.42, 0.0), vec3f(0.29, 0.42, 0.26)), egg(p - vec3f(0.0, 0.88, 0.01), vec3f(0.19, 0.18, 0.18)), 0.14);
     var hit = vec2f(body, BLACK);
-    let wave = array(1.15, 0.5, 2.4, 0.3, 2.2, 0.6)[i];
+    let wave = select(array(0.45, 0.5, 2.4, 0.3, 2.2, 0.6)[i], 1.15, kicking);
     let w = turn_z(q - vec3f(0.24, 0.62, 0.0), wave);
     hit = nearer(hit, vec2f(join(hit.x, egg(w - vec3f(0.02, -0.18, 0.0), vec3f(0.045, 0.22, 0.1)), 0.04), BLACK));
     hit = nearer(hit, vec2f(join(egg(p - vec3f(0.0, 0.86, 0.2), vec3f(0.055, 0.028, 0.12)), egg(p - vec3f(0.0, 0.815, 0.18), vec3f(0.045, 0.022, 0.09)), 0.01), BEAK));
     var feet = egg(q - vec3f(0.13, 0.03, 0.12), vec3f(0.09, 0.035, 0.15));
-    if i == 0 {
+    if kicking {
         feet = egg(p - vec3f(-0.13, 0.03, 0.08), vec3f(0.09, 0.035, 0.15));
         feet = min(feet, egg(turn_x(p - vec3f(0.14, 0.2, 0.42), -1.0), vec3f(0.09, 0.035, 0.16)));
         feet = min(feet, limb(p, vec3f(0.12, 0.14, 0.1), vec3f(0.14, 0.17, 0.38), 0.05, 0.035));
@@ -87,12 +90,15 @@ fn map(cell: i32, p: vec3f) -> vec2f {
         hit = nearer(hit, vec2f(egg(q - vec3f(0.06, 0.14, 0.27), vec3f(0.33, 0.4, 0.09)), LEATHER));
         return hit;
     }
+    if cell > 2 {
+        return penguin(p, 0, cell == KICKING);
+    }
     var hit = vec2f(p.y + 0.002 * bumps2(p.xz * 3.0), ICE);
     // Snow at the sides, and far away.
     let bank = 0.1 + 0.55 * smoothstep(2.3, 5.5, abs(p.x) + 0.35 * bumps2(p.xz * 0.9) + 0.12 * max(-p.z - 4.0, 0.0)) + 0.5 * smoothstep(-6.5, -9.0, p.z) - 0.12 * smoothstep(3.2, 2.2, abs(p.x)) * smoothstep(-8.0, -5.5, p.z);
     hit = nearer(hit, vec2f((p.y - bank + 0.05 * bumps2(p.xz * 2.4)) * 0.6, SNOW));
-    for (var i = 0; i < FLOCK; i++) {
-        hit = nearer(hit, penguin(p, i));
+    for (var i = 1; i < FLOCK; i++) {
+        hit = nearer(hit, penguin(p, i, false));
     }
     for (var i = 0; i < 9; i++) {
         let x = array(-6.4, -5.1, -7.8, 5.6, 7.2, 6.4, -3.7, 4.2, 8.6)[i];
@@ -145,13 +151,13 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             // White in front, from the face down.
             var best = 9.0;
             var q = vec3f(0.0);
-            for (var i = 0; i < FLOCK; i++) {
+            for (var i = select(1, 0, cell > 2); i < FLOCK; i++) {
                 let s = stands(i);
                 let r = p - s.xyz;
                 if length(r.xz) < best {
                     best = length(r.xz);
                     q = turn_y(r, s.w);
-                    if i == 0 {
+                    if cell == KICKING && i == 0 {
                         q = turn_x(q - vec3f(0.0, 0.1, 0.0), 0.22) + vec3f(0.0, 0.1, 0.0);
                     }
                 }
@@ -216,6 +222,9 @@ fn lamps(cell: i32, p: vec3f, n: vec3f, eye: vec3f, color: vec3f, gloss: f32) ->
 }
 
 fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
+    if cell > 2 && at.x < 8.0 {
+        return vec4f(0.0);
+    }
     let up = way.y / length(way.xz);
     var c = mix(hex(0x274C86u), hex(0x0A1238u), smoothstep(0.0, 0.55, up));
     let round = atan2(way.x, -way.z);
@@ -242,5 +251,8 @@ fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
 }
 
 fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
-    return seen(cell, Stage(vec3f(0.0, 1.35, 4.9), vec3f(0.0, 1.18, 0.0), 0.4, vec3f(-0.6, 0.75, 0.45), hex(0xC9DBFFu) * 0.85, hex(0x5C86D0u) * 0.6, hex(0x7FA6C8u) * 0.35, 8.0, 30.0, hex(0x24487Eu), 0.012), at);
+    // The kicker is seen from the same place, but close up: `KICKER` in
+    // `look.rs` says where on the screen that is.
+    let look_at = select(vec3f(0.0, 1.18, 0.0), vec3f(-0.35, 0.55, -1.7), cell > 2);
+    return seen(cell, Stage(vec3f(0.0, 1.35, 4.9), look_at, select(0.4, 0.1132, cell > 2), vec3f(-0.6, 0.75, 0.45), hex(0xC9DBFFu) * 0.85, hex(0x5C86D0u) * 0.6, hex(0x7FA6C8u) * 0.35, 8.0, 30.0, hex(0x24487Eu), 0.012), at);
 }

@@ -1,8 +1,10 @@
-//! Whack-a-Mole: moles pop up from the earth along the bottom of the screen
+//! Whack-a-Mole: moles pop up from a golf green along the bottom of the screen
 //! and you hit them with a mallet that follows your palm. A mole can be hit
 //! again and again until it ducks: lift the mallet clear and bring it back.
 //! 60 seconds, no lives. Moles come faster and stay up for less time as the
 //! round goes on, and soon come two and three at a time.
+
+mod look;
 
 use arcade_sdk::ui::{self, AMBER, Front, MUTED, PAPER, Phase, Popups, Shell};
 use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
@@ -22,7 +24,7 @@ const RISE: f32 = 0.25;
 /// How high a mole's face comes, as a share of the screen's height from the
 /// top: the highest and the lowest.
 const RISE_TO: (f32, f32) = (0.56, 0.72);
-/// Where the earth begins, from the top.
+/// Where the moles come out of the grass, from the top.
 const GROUND: f32 = 0.9;
 /// How long a mole stays up: at the start of a round, and at the end.
 const UP: (f32, f32) = (2.8, 1.7);
@@ -37,6 +39,9 @@ const MOST_POINTS: u32 = 20;
 /// many times as much.
 const GOLD_TIMES: u32 = 3;
 const GOLD_CHANCE: f32 = 0.08;
+/// A mole hit this soon after it starts to come up is cheered. It scores no
+/// more for it.
+const QUICK: f32 = 0.9;
 /// How long a mole stays squashed after a hit.
 const DAZED: f32 = 0.25;
 
@@ -115,6 +120,8 @@ pub struct WhackAMole {
     swings: Vec<(u32, f32)>,
     time_left: f32,
     next_in: f32,
+    /// Seconds more to cheer a mole hit as soon as it was up.
+    cheer: f32,
     /// How long a mole has been due with nowhere to come up.
     stuck: f32,
     /// In a two-player round each player has their own half and the same
@@ -143,6 +150,7 @@ impl WhackAMole {
             swings: Vec::new(),
             time_left: ROUND_SECONDS,
             next_in: 0.8,
+            cheer: 0.0,
             stuck: 0.0,
             two: false,
             score: [0; 2],
@@ -157,7 +165,7 @@ impl WhackAMole {
         self.moles.clear();
         self.popups.clear();
         self.two = players == 2;
-        (self.time_left, self.next_in, self.stuck) = (ROUND_SECONDS, 0.8, 0.0);
+        (self.time_left, self.next_in, self.cheer, self.stuck) = (ROUND_SECONDS, 0.8, 0.0, 0.0);
         (self.score, self.hits, self.moles_hit) = ([0; 2], [0; 2], [0; 2]);
         (self.escaped, self.most_on_one) = ([0; 2], [0; 2]);
     }
@@ -257,6 +265,7 @@ impl Game for WhackAMole {
         let dt = input.dt.min(0.05);
         let u = h / 900.0;
 
+        self.cheer -= dt;
         let seconds_before = self.time_left.ceil();
         self.time_left -= dt;
         if self.time_left <= 0.0 {
@@ -322,6 +331,9 @@ impl Game for WhackAMole {
                 self.score[side] += points;
                 self.hits[side] += 1;
                 self.moles_hit[side] += (mole.hits == 1) as u32;
+                if mole.hits == 1 && mole.age < QUICK && !two {
+                    self.cheer = 1.2;
+                }
                 self.most_on_one[side] = self.most_on_one[side].max(mole.hits);
                 self.popups.add(fx, fy - 170.0 * u, format!("+{points}"), if mole.gold { AMBER } else { PAPER });
                 self.swings.retain(|s| s.0 != mallet.id);
@@ -348,32 +360,48 @@ impl Game for WhackAMole {
                     tagline: "HIT THE MOLES AS THEY POP UP.",
                     rules: "60 SECONDS   NO LIVES   KEEP HITTING A MOLE UNTIL IT DUCKS",
                 };
+                look::draw_green(g);
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                for (n, (dx, up, golden)) in [(-210.0, 74.0, false), (0.0, 100.0, false), (210.0, 84.0, true)].into_iter().enumerate() {
+                    let ground = 196.0 * u;
+                    look::draw_mole(g, &look::Mole { x: w / 2.0 + dx * u, face: ground - up * u, ground, half: 66.0 * u, golden, bopped: false, wool: n, heap: 1.0, paws: true });
+                }
+                look::draw_mallet(g, w / 2.0 + 84.0 * u, 62.0 * u, 62.0 * u, 0.0);
             }
             Phase::Playing => {
+                look::draw_green(g);
                 let r = MOLE_RADIUS * h;
                 for mole in &self.moles {
                     let (x, y) = mole.face(w, h);
                     // A hit squashes it down for a moment.
                     let y = y + mole.dazed * r * 0.35;
-                    draw_mole(g, x, y + r * 0.45, r, mole.gold, mole.dazed > 0.0, h);
+                    look::draw_mole(
+                        g,
+                        &look::Mole {
+                            x,
+                            face: y,
+                            ground: GROUND * h,
+                            // A mole is seven tenths as wide as its picture.
+                            half: r / 0.7,
+                            golden: mole.gold,
+                            bopped: mole.dazed > 0.0,
+                            wool: (mole.x * 97.0) as usize,
+                            heap: (mole.out() * 2.5).min(1.0),
+                            paws: mole.out() > 0.9,
+                        },
+                    );
                     if mole.dazed > 0.0 {
-                        draw_stars(g, x, y - r * 0.6, r);
+                        look::draw_stars(g, x, y, r, mole.dazed);
                     }
                     if mole.hits >= 2 && mole.out() > 0.5 {
                         // How many times it has been hit, beside it, on the
                         // side with more room.
                         let beside = if x > w / 2.0 { -1.0 } else { 1.0 };
-                        g.text_centered(x + beside * r * 1.9, y - r * 0.2, 4.0 * u, &format!("X{}", mole.hits), rgb(AMBER, 1.0));
+                        ui::callout(g, x + beside * r * 2.1, y - r * 0.2, 5.0 * u, &format!("X{}", mole.hits), AMBER, 1.0);
                     }
                 }
-                draw_ground(g, 0.0, GROUND * h, w, h - GROUND * h);
-                for mole in &self.moles {
-                    draw_mound(g, mole.face(w, h).0, GROUND * h, r);
-                }
                 for c in &input.cursors {
-                    draw_mallet(g, c.x, c.y, r * 0.8, self.swing(c.id));
+                    look::draw_mallet(g, c.x, c.y, r * 1.75, self.swing(c.id));
                 }
                 self.popups.draw(g);
                 if self.two {
@@ -383,7 +411,9 @@ impl Game for WhackAMole {
                     self.shell.draw_score(g, self.score[0]);
                 }
                 ui::timer_bar(g, self.time_left, ROUND_SECONDS);
-                if input.cursors.is_empty() {
+                if self.cheer > 0.0 {
+                    ui::callout(g, w / 2.0, 126.0 * u, 5.4 * u, "MOLE IN ONE!", 0x8FE08A, (self.cheer * 4.0).min(1.0));
+                } else if input.cursors.is_empty() {
                     g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
                 } else if self.hits == [0; 2] {
                     g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "THE MALLET FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
@@ -394,6 +424,7 @@ impl Game for WhackAMole {
                 ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
+                look::draw_green(g);
                 if self.two {
                     let rows = [
                         ("HITS", self.hits.map(|n| n.to_string())),
@@ -414,7 +445,7 @@ impl Game for WhackAMole {
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.5 } else { 0.2 }
+        if self.shell.playing() { 0.8 } else { 0.2 }
     }
 
     fn pointer(&self) -> Pointer {
@@ -426,110 +457,9 @@ impl Game for WhackAMole {
     }
 }
 
-const EARTH: u32 = 0x6B4A2F;
-
-/// A strip of earth for the moles to come up behind.
-fn draw_ground(g: &mut Shapes, x: f32, y: f32, w: f32, depth: f32) {
-    g.rect(x, y, w, depth, rgb(EARTH, 1.0));
-    g.rect(x, y, w, depth * 0.14, rgb(0x7D5839, 1.0));
-    // A few darker clods, the same every frame.
-    let mut at = x + depth * 0.9;
-    let mut i = 0;
-    while at < x + w - depth * 0.5 {
-        let down = 0.45 + 0.25 * ((i * 7 % 5) as f32 / 4.0);
-        g.ellipse(at, y + depth * down, depth * 0.3, depth * 0.09, 0.0, rgb(0x5A3D26, 1.0));
-        at += depth * (1.7 + (i * 3 % 4) as f32 * 0.5);
-        i += 1;
-    }
-}
-
-/// The earth a mole has pushed up, in front of it.
-fn draw_mound(g: &mut Shapes, x: f32, y: f32, r: f32) {
-    g.ellipse(x, y + r * 0.12, r * 1.6, r * 0.42, 0.0, rgb(EARTH, 1.0));
-    g.ellipse(x - r * 0.4, y - r * 0.02, r * 0.8, r * 0.16, 0.0, rgb(0x7D5839, 1.0));
-}
-
-/// The stars a mole sees just after a hit, around (`x`, `y`).
-fn draw_stars(g: &mut Shapes, x: f32, y: f32, r: f32) {
-    for i in 0..5 {
-        let angle = -std::f32::consts::PI * (0.1 + 0.2 * i as f32);
-        let (sx, sy) = (x + angle.cos() * r * 1.5, y + angle.sin() * r * 1.0);
-        g.bar(sx, sy, r * 0.16, r * 0.05, angle, rgb(0xFFD23F, 1.0));
-        g.bar(sx, sy, r * 0.16, r * 0.05, angle + 1.57, rgb(0xFFD23F, 1.0));
-    }
-}
-
-/// A mole, the middle of its head on (`x`, `y`) and its body running down
-/// to `body_to`.
-fn draw_mole(g: &mut Shapes, x: f32, y: f32, r: f32, gold: bool, bopped: bool, body_to: f32) {
-    let (fur, pale) = if gold { (0xF2B705, 0xFFE9A6) } else { (0x8B5E3C, 0xD9B38C) };
-    let dark = rgb(0x2B1B10, 1.0);
-    if body_to > y {
-        g.rect(x - r, y, r * 2.0, body_to - y, rgb(fur, 1.0));
-        // A paler belly.
-        g.rect(x - r * 0.55, y + r * 0.5, r * 1.1, (body_to - y - r * 0.5).max(0.0), rgb(pale, 0.55));
-        g.ellipse(x, y + r * 0.5, r * 0.55, r * 0.3, 0.0, rgb(pale, 0.55));
-    }
-    g.ellipse(x, y, r, r * 1.2, 0.0, rgb(fur, 1.0));
-    // Muzzle, nose and two front teeth.
-    g.ellipse(x, y - r * 0.38, r * 0.5, r * 0.36, 0.0, rgb(pale, 1.0));
-    g.rect(x - r * 0.15, y - r * 0.34, r * 0.13, r * 0.2, rgb(0xFFFFFF, 1.0));
-    g.rect(x + r * 0.02, y - r * 0.34, r * 0.13, r * 0.2, rgb(0xFFFFFF, 1.0));
-    g.ellipse(x, y - r * 0.5, r * 0.17, r * 0.12, 0.0, rgb(0xFF8FA3, 1.0));
-    for side in [-1.0, 1.0] {
-        let (ex, ey) = (x + side * r * 0.4, y - r * 0.78);
-        if bopped {
-            // Crossed-out eyes.
-            g.bar(ex, ey, r * 0.15, r * 0.035, 0.785, dark);
-            g.bar(ex, ey, r * 0.15, r * 0.035, -0.785, dark);
-        } else {
-            g.circle(ex, ey, r * 0.11, dark);
-            g.circle(ex + r * 0.03, ey - r * 0.03, r * 0.035, rgb(0xFFFFFF, 1.0));
-        }
-        // Whiskers.
-        g.bar(x + side * r * 0.72, y - r * 0.42, r * 0.2, r * 0.018, side * -0.15, dark);
-        g.bar(x + side * r * 0.72, y - r * 0.3, r * 0.2, r * 0.018, side * 0.15, dark);
-    }
-    if gold {
-        // A glint.
-        g.ellipse(x - r * 0.5, y - r * 0.95, r * 0.1, r * 0.22, 0.5, rgb(0xFFFFFF, 0.8));
-    }
-}
-
-/// A mallet with its head on (`x`, `y`). `swing` tips it forward just after a bop.
-fn draw_mallet(g: &mut Shapes, x: f32, y: f32, r: f32, swing: f32) {
-    let angle = -0.45 + 0.75 * swing;
-    // The handle runs away from the head, down and to the right.
-    let (dx, dy) = (-angle.sin(), angle.cos());
-    let length = r * 2.2;
-    g.bar(x + dx * (r * 0.45 + length / 2.0), y + dy * (r * 0.45 + length / 2.0), r * 0.13, length / 2.0, angle, rgb(0xC98F4E, 1.0));
-    g.bar(x, y, r * 0.95, r * 0.5, angle, rgb(0xE5383B, 1.0));
-    for end in [-1.0, 1.0] {
-        let (cx, cy) = (x + angle.cos() * end * r * 0.78, y + angle.sin() * end * r * 0.78);
-        g.bar(cx, cy, r * 0.17, r * 0.5, angle, rgb(0xFFD23F, 1.0));
-    }
-    if swing > 0.0 {
-        g.circle(x, y, r * 1.3, rgb(0xFFFFFF, 0.18 * swing));
-    }
-}
-
-/// The picture on this game's library card.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let r = 30.0 * u;
-    let ground = cy + 30.0 * u;
-    // The moles show only above the earth.
-    g.set_clip(0, cx, ground + 10.0 * u, 0.0, -1.0);
-    for (dx, up, gold) in [(-98.0, 0.35, false), (0.0, 1.0, false), (98.0, 0.7, true)] {
-        draw_mole(g, cx + dx * u, ground + r * 0.9 - up * r * 1.9, r, gold, false, ground + r * 0.5);
-    }
-    g.clear_clip(0);
-    g.rrect(cx - 150.0 * u, ground, 300.0 * u, 30.0 * u, 12.0 * u, rgb(EARTH, 1.0));
-    g.rrect(cx - 150.0 * u, ground, 300.0 * u, 9.0 * u, 4.5 * u, rgb(0x7D5839, 1.0));
-    // On the left, clear of the corner where the library card says how many can play.
-    draw_mallet(g, cx - 62.0 * u, cy - 40.0 * u, r * 0.85, 0.0);
-}
-
 arcade_sdk::export_game!(whack_a_mole, WhackAMole, cover);
+
+pub use look::cover;
 
 #[cfg(test)]
 mod tests {

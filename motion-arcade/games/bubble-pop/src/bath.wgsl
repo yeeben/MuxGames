@@ -1,4 +1,5 @@
-// Bubble Pop: over the edge of a foaming bath. Pictures 1 to 3 are bubbles.
+// Bubble Pop: over the edge of a foaming bath. Picture 1 is a blue bubble, 2 a
+// pink one, and 3 one that has just gone.
 
 const ENAMEL = 1.0;
 const FOAM = 2.0;
@@ -174,8 +175,8 @@ fn bubble(cell: i32, at: vec2f) -> vec4f {
     let rim = pow(d, 5.0);
     let tint = select(hex(0xFF5CB0u), hex(0x3C8BFFu), cell == 1);
     let swirl = film(1.6 * d * d + 0.35 * cloud2(at * 2.2 + 3.0) + 0.35 * at.y + 0.2 * at.x);
-    var c = mix(tint, swirl, 0.42) * (0.35 + 1.1 * rim);
-    var a = 0.2 + 0.62 * rim;
+    var c = mix(tint, swirl, 0.28) * (0.45 + 1.0 * rim);
+    var a = 0.34 + 0.5 * rim;
     // A window, reflected at the top left and again, upside down, at the foot.
     let w = n.xy - vec2f(-0.45, 0.45);
     let bent = vec2f(w.x + 0.35 * w.y, w.y - 0.35 * w.x);
@@ -192,5 +193,5 @@ fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
     if cell > 0 {
         return bubble(cell, at);
     }
-    return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 0.86, 0.0), 0.44, vec3f(-0.5, 0.9, 0.6), hex(0xFFF4E4u) * 1.15, hex(0xC4DCF0u) * 0.75, hex(0x9AB8C8u) * 0.6, 5.0, 8.0, vec3f(0.0), 0.0), at);
+    return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 1.27, 0.0), 0.44, vec3f(-0.5, 0.9, 0.6), hex(0xFFF4E4u) * 1.15, hex(0xC4DCF0u) * 0.75, hex(0x9AB8C8u) * 0.6, 5.0, 8.0, vec3f(0.0), 0.0), at);
 }

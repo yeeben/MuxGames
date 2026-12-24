@@ -1,5 +1,5 @@
 // Volleyball: a beach at the players' feet, with a crab to keep score.
-// Pictures 1 and 2 are the balls.
+// Pictures 1 to 3 are the balls.
 
 const SAND = 1.0;
 const SHELL = 2.0;
@@ -147,7 +147,7 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             let seam = min(abs(fract((uv.x + 1.0) * 1.5) - 0.5), 0.5);
             let rim = max(abs(uv.x), abs(uv.y));
             let gap = max(smoothstep(0.455, 0.49, seam), smoothstep(0.96, 0.99, rim));
-            let bright = array(hex(0xFFC21Eu), hex(0xF7F4EAu), hex(0x2468E0u), hex(0xF7F4EAu), hex(0xF2412Eu), hex(0xFFC21Eu))[(i32(strip) + i32(face)) % 3 + select(0, 3, cell == 2)];
+            let bright = array(hex(0xFFC21Eu), hex(0xF7F4EAu), hex(0x2468E0u), hex(0xF7F4EAu), hex(0xF2412Eu), hex(0xFFC21Eu), hex(0x14A06Au), hex(0xFF8A2Eu), hex(0xF7F4EAu))[(i32(strip) + i32(face)) % 3 + 3 * (cell - 1)];
             let pores = 0.93 + 0.1 * bumps3(p * 70.0);
             return plain(bright * pores * (1.0 - 0.75 * gap), 0.5 * (1.0 - gap));
         }

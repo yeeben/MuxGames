@@ -7,6 +7,8 @@
 //! up at a set speed, steered by where on the palm it landed, so the game
 //! stays playable with a camera that sees the hand a tenth of a second late.
 
+mod look;
+
 use arcade_sdk::{Shapes, rgb};
 use arcade_sdk::{Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, distance_to_stretch, note};
 use arcade_sdk::ui::{self, AMBER, CYAN, Front, MUTED, PAPER, Phase, Popups, Shell};
@@ -30,8 +32,8 @@ const MORE_BALLS_AFTER: [u32; 2] = [10, 30];
 /// Everything runs this much faster by the time `FASTEST_AFTER` bounces are made.
 const FASTEST: f32 = 1.25;
 const FASTEST_AFTER: u32 = 80;
-/// Each ball's panel colours.
-const COLORS: [(u32, u32); 3] = [(0x2F6BFF, 0xFFC531), (0xE5383B, 0x2F6BFF), (0x1FB57A, 0xFFC531)];
+/// How far back, in seconds, the streak behind a ball goes.
+const PATH_SECONDS: f32 = 0.22;
 
 struct Ball {
     x: f32,
@@ -43,6 +45,8 @@ struct Ball {
     wait: f32,
     /// Seconds until a palm can bounce it again.
     rest: f32,
+    /// Seconds since it was last bounced or served.
+    since: f32,
     color: usize,
     /// Whose it is: 0, or 1 for player 2's in a two-player round.
     side: usize,
@@ -201,6 +205,20 @@ impl Volleyball {
         self.hands = hands;
     }
 
+    /// Where a ball has just been, oldest first, back to its last bounce.
+    fn path(&self, ball: &Ball, h: f32) -> Vec<(f32, f32, f32)> {
+        const STEPS: usize = 10;
+        let gravity = GRAVITY * h * self.pace(ball.side) * self.pace(ball.side);
+        let long = ball.since.min(PATH_SECONDS);
+        (0..=STEPS)
+            .map(|i| {
+                let k = i as f32 / STEPS as f32;
+                let ago = long * (1.0 - k);
+                (ball.x - ball.vx * ago, ball.y - ball.vy * ago + gravity * ago * ago / 2.0, k)
+            })
+            .collect()
+    }
+
     fn add_ball(&mut self, side: usize, w: f32, h: f32, out: &mut Out) {
         let (left, right) = self.walls(side, w);
         let x = left + (right - left) * self.rng.range(0.3, 0.7);
@@ -212,6 +230,7 @@ impl Volleyball {
             turn: 0.0,
             wait: 1.0,
             rest: 0.0,
+            since: 0.0,
             color: self.colors_used,
             side,
             touches: 0,
@@ -263,18 +282,19 @@ impl Game for Volleyball {
             let side = ball.side;
             let (gravity, up) = (GRAVITY * h * pace[side] * pace[side], BOUNCE * h * pace[side]);
             let (left, right) = walls[side];
+            ball.since += dt;
             ball.vy += gravity * dt;
             ball.x += ball.vx * dt;
             ball.y += ball.vy * dt;
             ball.turn += ball.vx / ball_r * dt;
             // The side walls and the ceiling send it back.
             if ball.x < left + ball_r {
-                (ball.x, ball.vx) = (left + ball_r, ball.vx.abs() * 0.85);
+                (ball.x, ball.vx, ball.since) = (left + ball_r, ball.vx.abs() * 0.85, 0.0);
             } else if ball.x > right - ball_r {
-                (ball.x, ball.vx) = (right - ball_r, -ball.vx.abs() * 0.85);
+                (ball.x, ball.vx, ball.since) = (right - ball_r, -ball.vx.abs() * 0.85, 0.0);
             }
             if ball.y < ball_r && ball.vy < 0.0 {
-                (ball.y, ball.vy) = (ball_r, -ball.vy * 0.5);
+                (ball.y, ball.vy, ball.since) = (ball_r, -ball.vy * 0.5, 0.0);
             }
             ball.rest -= dt;
             if ball.rest > 0.0 {
@@ -295,7 +315,7 @@ impl Game for Volleyball {
             let off_centre = ((ball.x - hand.x) / reach).clamp(-1.0, 1.0);
             ball.vx = (off_centre * 0.3 * h * pace[side] + hand.vx * 0.3).clamp(-0.8 * h, 0.8 * h);
             ball.vy = -(up + (-hand.vy).clamp(0.0, h) * 0.3);
-            ball.rest = 0.3;
+            (ball.rest, ball.since) = (0.3, 0.0);
             hand.glow = 1.0;
 
             self.bounces[side] += 1;
@@ -324,7 +344,7 @@ impl Game for Volleyball {
             out.play_at(Sfx::new(Wave::Triangle, 220.0, 70.0, 0.45, 0.3), x, w);
             ball.x = left + (right - left) * self.rng.range(0.3, 0.7);
             (ball.y, ball.vx, ball.vy) = (-BALL_RADIUS * h, self.rng.range(-0.08, 0.08) * h, 0.0);
-            (ball.wait, ball.rest, ball.touches) = (SERVE_WAIT, 0.0, 0);
+            (ball.wait, ball.rest, ball.since, ball.touches) = (SERVE_WAIT, 0.0, 0.0, 0);
         }
 
         for side in 0..sides {
@@ -346,42 +366,49 @@ impl Game for Volleyball {
                     tagline: "KEEP THE BALLS UP WITH YOUR PALMS.",
                     rules: "60 SECONDS   EACH TOUCH IN A ROW IS WORTH MORE   A DROP STARTS THE COUNT AGAIN",
                 };
+                look::draw_beach(g);
                 self.shell.draw_ready(g, input, &front);
                 for (i, (dx, dy)) in [(-170.0, 150.0), (0.0, 120.0), (170.0, 160.0)].into_iter().enumerate() {
-                    draw_ball(g, w / 2.0 + dx * u, dy * u, 52.0 * u, 0.4 * i as f32, i);
+                    look::draw_ball(g, w / 2.0 + dx * u, dy * u, 56.0 * u, 0.4 * i as f32, i);
                 }
             }
             Phase::Playing => {
+                look::draw_beach(g);
+                if self.two {
+                    look::draw_net(g, w / 2.0, h * 0.28);
+                }
+                for ball in self.balls.iter().filter(|ball| ball.wait <= 0.0) {
+                    look::draw_shadow(g, ball.x, ball.y, BALL_RADIUS * h);
+                }
                 for ball in &self.balls {
                     if ball.wait > 0.0 {
                         // Where the next ball will drop in.
                         let pulse = 0.5 + 0.5 * (ball.wait * 12.0).sin();
-                        let (main, _) = COLORS[ball.color % COLORS.len()];
+                        let main = look::COLORS[ball.color % look::COLORS.len()];
+                        g.shine(ball.x, 70.0 * u, 2.0 * BALL_RADIUS * h, 2.0 * BALL_RADIUS * h, rgb(0xFFFFFF, 0.2 + 0.4 * pulse));
+                        g.circle(ball.x, 70.0 * u, BALL_RADIUS * h, rgb(0xFFFFFF, 0.55));
                         g.arc(ball.x, 70.0 * u, BALL_RADIUS * h, 5.0 * u, 1.0, rgb(main, 0.35 + 0.5 * pulse));
                         g.line(ball.x - 16.0 * u, 62.0 * u, ball.x, 80.0 * u, 6.0 * u, rgb(main, 1.0));
                         g.line(ball.x + 16.0 * u, 62.0 * u, ball.x, 80.0 * u, 6.0 * u, rgb(main, 1.0));
                     } else {
-                        draw_ball(g, ball.x, ball.y, BALL_RADIUS * h, ball.turn, ball.color);
+                        look::draw_path(g, &self.path(ball, h), BALL_RADIUS * h);
+                        look::draw_ball(g, ball.x, ball.y, BALL_RADIUS * h, ball.turn, ball.color);
                         if ball.touches >= 2 {
                             // Its count so far, beside it.
                             let beside = if ball.x > w - 160.0 * u { -1.0 } else { 1.0 };
                             let x = ball.x + beside * (BALL_RADIUS * h + 40.0 * u);
                             let color = if ball.touches >= 3 { AMBER } else { PAPER };
-                            g.text_centered(x, ball.y - 14.0 * u, 3.0 * u, &format!("X{}", ball.touches), rgb(color, 1.0));
+                            ui::callout(g, x, ball.y - 14.0 * u, 4.0 * u, &format!("X{}", ball.touches), color, 1.0);
                         }
                     }
                 }
                 for hand in &self.hands {
-                    let r = tuning(self.level).pad * h;
                     let color = if self.two { ui::PLAYER_COLORS[hand.player] } else { CYAN };
-                    g.circle(hand.x, hand.y, r, rgb(color, 0.16 + 0.3 * hand.glow));
-                    g.arc(hand.x, hand.y, r, 6.0 * u, 1.0, rgb(color, 0.95));
-                    g.circle(hand.x, hand.y, 7.0 * u, rgb(PAPER, 1.0));
+                    look::draw_palm(g, hand.x, hand.y, tuning(self.level).pad * h, color, hand.glow);
                 }
                 ui::hurt_flash(g, self.flash);
                 self.popups.draw(g);
                 if self.two {
-                    draw_net(g, w / 2.0, h * 0.18, h);
                     ui::versus_scores(g, self.score, None);
                 } else {
                     self.shell.draw_score(g, self.score[0]);
@@ -398,6 +425,7 @@ impl Game for Volleyball {
                 ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
+                look::draw_beach(g);
                 if self.two {
                     let rows = [
                         ("TOUCHES", self.bounces.map(|n| n.to_string())),
@@ -418,7 +446,7 @@ impl Game for Volleyball {
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.6 } else { 0.2 }
+        if self.shell.playing() { 0.9 } else { 0.2 }
     }
 
     fn pointer(&self) -> Pointer {
@@ -430,71 +458,9 @@ impl Game for Volleyball {
     }
 }
 
-/// A volleyball: white, with three curved bands of panels in two colours
-/// swirling out from the middle. `turn` spins it; `color` picks one of
-/// three colour pairs.
-pub fn draw_ball(g: &mut Shapes, x: f32, y: f32, r: f32, turn: f32, color: usize) {
-    let (first, second) = COLORS[color % COLORS.len()];
-    g.circle(x, y, r, rgb(0xF7F7F2, 1.0));
-    for k in 0..3 {
-        let a = turn + k as f32 * std::f32::consts::TAU / 3.0;
-        // Each band follows a circle whose middle is off to one side of the ball.
-        let (cx, cy) = (x + a.cos() * r * 1.05, y + a.sin() * r * 1.05);
-        let panel = if k == 1 { second } else { first };
-        for (radius, width, tint) in [(r * 1.02, r * 0.3, panel), (r * 0.7, r * 0.26, if k == 1 { first } else { second })] {
-            curve_in_ball(g, (x, y), r * 0.97, (cx, cy), radius, a, width, rgb(tint, 1.0));
-        }
-    }
-    // A shine, and a soft rim.
-    g.arc(x, y, r, r * 0.05, 1.0, rgb(0x2A3340, 0.4));
-    g.ellipse(x - r * 0.4, y - r * 0.52, r * 0.2, r * 0.1, -0.6, rgb(0xFFFFFF, 0.7));
-}
-
-/// Part of a circle of `radius` around `centre`, the part inside the ball
-/// of radius `inside` around `ball`, drawn as a thick line. `facing` is the
-/// direction from the ball to `centre`.
-#[allow(clippy::too_many_arguments)]
-fn curve_in_ball(g: &mut Shapes, ball: (f32, f32), inside: f32, centre: (f32, f32), radius: f32, facing: f32, width: f32, color: [f32; 4]) {
-    let steps = 28;
-    let point = |i: usize| {
-        // Sweep the half of the circle that faces the ball.
-        let t = facing + std::f32::consts::PI + (i as f32 / steps as f32 - 0.5) * std::f32::consts::PI;
-        (centre.0 + radius * t.cos(), centre.1 + radius * t.sin())
-    };
-    let within = |p: (f32, f32)| (p.0 - ball.0).hypot(p.1 - ball.1) <= inside - width * 0.45;
-    for i in 0..steps {
-        let (p, q) = (point(i), point(i + 1));
-        if within(p) && within(q) {
-            g.line(p.0, p.1, q.0, q.1, width, color);
-        }
-    }
-}
-
-/// The net between the two players' sides, from `top` to the bottom of the screen.
-fn draw_net(g: &mut Shapes, x: f32, top: f32, h: f32) {
-    let u = h / 900.0;
-    let half = 14.0 * u;
-    // The mesh.
-    let mut y = top;
-    while y < h {
-        g.line(x - half, y, x + half, y, 1.5 * u, rgb(0xFFFFFF, 0.35));
-        y += 22.0 * u;
-    }
-    for dx in [-half, 0.0, half] {
-        g.line(x + dx, top, x + dx, h, 1.5 * u, rgb(0xFFFFFF, 0.35));
-    }
-    // The white band along the top.
-    g.rect(x - half - 4.0 * u, top - 8.0 * u, half * 2.0 + 8.0 * u, 12.0 * u, rgb(0xFFFFFF, 0.9));
-}
-
 arcade_sdk::export_game!(volleyball, Volleyball, cover);
 
-/// The picture on this game's library card.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    for (n, (dx, dy)) in [(-100.0, 10.0), (0.0, -8.0), (100.0, 14.0)].into_iter().enumerate() {
-        draw_ball(g, cx + dx * u, cy + dy * u, 40.0 * u, 0.4 * n as f32, n);
-    }
-}
+pub use look::cover;
 
 #[cfg(test)]
 mod tests {

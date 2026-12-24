@@ -2,7 +2,9 @@
 //! renderer: the solid things are shapes in `scenes/*.wgsl`, made into
 //! pictures the way a game's sheets are (`arcade_sdk::art`), and the numbers,
 //! bars, glows and letters over them are ordinary `Shapes` calls. So nothing
-//! here is beyond what a game could draw.
+//! here is beyond what a game could draw. A theme that has been built is gone
+//! from here: its scene is in the game's own folder now. The pictures of those
+//! in `new` are the mockups they were built from.
 //!
 //! Where a game shows the camera picture, `scenes/room.wgsl` stands in for it
 //! and goes through the same path as the real one. Run it from this folder
@@ -36,7 +38,7 @@ pub const FULL: Cell = Cell::picture(0, 0, W, H);
 pub fn sheet(name: &'static str, first: &str, size: (u32, u32), cells: &'static [Cell]) -> Result<&'static Art, String> {
     let read = |name: &str| std::fs::read_to_string(format!("scenes/{name}.wgsl")).map_err(|e| format!("scenes/{name}.wgsl: {e}"));
     let text: &'static str = Box::leak(format!("{first}\n{}\n{}", read("common")?, read(name)?).into_boxed_str());
-    Ok(Box::leak(Box::new(Art::new(name, text, size, cells))))
+    Ok(Box::leak(Box::new(Art::scene(name, text, size, cells))))
 }
 
 fn render(renderer: &mut Renderer, look: &Look) -> Result<Vec<u8>, String> {

@@ -6,11 +6,13 @@
 //!   Zen          any touch pops.
 //!   Color match  a pinch pops blue bubbles, an open palm pops pink ones.
 
+mod look;
+
 use std::collections::HashMap;
 
 use arcade_sdk::{Shapes, rgb};
 use arcade_sdk::{Button, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, distance_to_stretch, note};
-use arcade_sdk::ui::{self, DIM, INK, MUTED, PANEL, PAPER, Phase, Scores};
+use arcade_sdk::ui::{self, AMBER, INK, MUTED, PANEL, PAPER, Phase, Scores};
 
 const ROUND_SECONDS: f32 = 60.0;
 /// Pops this close together, in seconds, build a chain.
@@ -141,6 +143,7 @@ struct Popup {
     x: f32,
     y: f32,
     text: String,
+    color: u32,
     age: f32,
 }
 
@@ -330,7 +333,7 @@ impl BubblePop {
         }
         self.popped += 1;
         self.bursts.push(Burst { x, y, r: bubble.r, tint: bubble.tint, age: 0.0 });
-        self.popups.push(Popup { x, y: y - bubble.r * 0.4, text: format!("+{points}"), age: 0.0 });
+        self.popups.push(Popup { x, y: y - bubble.r * 0.4, text: format!("+{points}"), color: bubble.tint.colors().1, age: 0.0 });
 
         // A rising "bloop" with a click on top. Each pop in a chain steps up a
         // five-note scale, so a run of quick pops plays a little tune.
@@ -462,27 +465,19 @@ impl BubblePop {
     }
 
     fn draw_bubbles(&self, g: &mut Shapes) {
-        let u = g.unit();
         for bubble in &self.bubbles {
             let (x, y) = bubble.center();
-            draw_bubble(g, x, y, bubble.r, bubble.tint, bubble.wobble / 0.3 * (bubble.age * 38.0).sin());
+            look::draw_bubble(g, x, y, bubble.r, bubble.tint, bubble.wobble / 0.3 * (bubble.age * 38.0).sin());
         }
         for burst in &self.bursts {
-            let k = burst.age / 0.35;
-            let color = rgb(burst.tint.colors().1, 1.0 - k);
-            for i in 0..8 {
-                let angle = i as f32 * std::f32::consts::FRAC_PI_4;
-                let (inner, outer) = (burst.r * (0.75 + 0.5 * k), burst.r * (1.0 + 0.9 * k));
-                let (c, s) = (angle.cos(), angle.sin());
-                g.line(burst.x + c * inner, burst.y + s * inner, burst.x + c * outer, burst.y + s * outer, 5.0 * u, color);
-            }
+            look::draw_burst(g, burst.x, burst.y, burst.r, burst.tint, burst.age / 0.35);
         }
+    }
+
+    fn draw_popups(&self, g: &mut Shapes) {
+        let u = g.unit();
         for popup in &self.popups {
-            let alpha = (0.8 - popup.age).clamp(0.0, 0.3) / 0.3;
-            let px = 4.0 * u;
-            let width = Shapes::text_width(px, &popup.text) + 20.0 * u;
-            g.rrect(popup.x - width / 2.0, popup.y - 8.0 * u, width, 7.0 * px + 16.0 * u, 10.0 * u, rgb(PANEL, 0.7 * alpha));
-            g.text_centered(popup.x, popup.y, px, &popup.text, rgb(PAPER, alpha));
+            ui::points(g, popup.x, popup.y, 5.6 * u, &popup.text, popup.color, popup.age, 0.8);
         }
     }
 
@@ -514,45 +509,27 @@ impl BubblePop {
     fn draw_hud(&self, g: &mut Shapes, input: &Input) {
         let (w, u) = (self.w, g.unit());
 
-        // The camera picture is bright in this game, so the score sits on a panel.
         if self.mode == Mode::TwoPlayers {
             ui::divider(g);
             ui::versus_scores(g, self.versus, None);
         } else {
-            let score = self.score.to_string();
-            let score_w = Shapes::text_width(10.0 * u, &score).max(150.0 * u);
-            g.rrect(28.0 * u, 24.0 * u, score_w + 40.0 * u, 134.0 * u, 20.0 * u, rgb(PANEL, 0.72));
-            g.text(48.0 * u, 40.0 * u, 10.0 * u, &score, rgb(PAPER, 1.0));
-            let best = self.scores().best().map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
-            g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
+            ui::score_panel(g, self.score, self.scores().best());
         }
-
-        // Mode and time left.
-        let (pill_w, pill_h) = (460.0 * u, 70.0 * u);
-        let (px0, py0) = (w / 2.0 - pill_w / 2.0, 36.0 * u);
-        g.rrect(px0, py0, pill_w, pill_h, 22.0 * u, rgb(PANEL, 0.8));
-        g.text(px0 + 26.0 * u, py0 + 18.0 * u, 3.0 * u, self.mode.name(), rgb(PAPER, 1.0));
-        let seconds = self.time_left.ceil() as u32;
-        g.text_right(px0 + pill_w - 26.0 * u, py0 + 18.0 * u, 3.0 * u, &format!("{}:{:02}", seconds / 60, seconds % 60), rgb(PAPER, 1.0));
-        let (bar_x, bar_w, bar_h) = (px0 + 26.0 * u, pill_w - 52.0 * u, 8.0 * u);
-        let left = (self.time_left / ROUND_SECONDS).clamp(0.0, 1.0);
-        g.rrect(bar_x, py0 + 50.0 * u, bar_w, bar_h, bar_h / 2.0, rgb(0xFFFFFF, 0.1));
-        let color = if self.time_left < 10.0 { 0xFF6B81 } else { 0x3DD9FF };
-        g.rrect(bar_x, py0 + 50.0 * u, (bar_w * left).max(bar_h), bar_h, bar_h / 2.0, rgb(color, 1.0));
+        ui::timer_bar(g, self.time_left, ROUND_SECONDS);
 
         if self.mode != Mode::TwoPlayers && self.chain >= 3 && input.now - self.chain_time < CHAIN_GAP {
-            g.text_centered(w / 2.0, py0 + pill_h + 16.0 * u, 3.0 * u, &format!("CHAIN {}", self.chain), rgb(0xFFD47A, 1.0));
+            ui::callout(g, w / 2.0, 126.0 * u, 4.4 * u, &format!("CHAIN {}", self.chain), AMBER, 1.0);
         }
 
         if self.mode == Mode::ColorMatch {
-            let (kw, kh) = (300.0 * u, 128.0 * u);
-            let kx = w - 48.0 * u - kw;
-            g.rrect(kx, 36.0 * u, kw, kh, 20.0 * u, rgb(PANEL, 0.8));
-            g.text(kx + 20.0 * u, 54.0 * u, 2.0 * u, "GESTURE KEY", rgb(DIM, 1.0));
-            for (i, (color, text)) in [(BLUE, "PINCH POPS BLUE"), (PINK, "OPEN PALM POPS PINK")].into_iter().enumerate() {
-                let y = 90.0 * u + i as f32 * 34.0 * u;
-                g.circle(kx + 30.0 * u, y + 7.0 * u, 9.0 * u, rgb(color, 1.0));
-                g.text(kx + 50.0 * u, y, 2.0 * u, text, rgb(PAPER, 1.0));
+            let (kw, kh) = (320.0 * u, 134.0 * u);
+            let kx = w - 28.0 * u - kw;
+            ui::panel(g, kx, 24.0 * u, kw, kh, 20.0 * u, 0.86);
+            g.text(kx + 20.0 * u, 42.0 * u, 2.2 * u, self.mode.name(), rgb(MUTED, 1.0));
+            for (i, (tint, text)) in [(Tint::Blue, "PINCH POPS BLUE"), (Tint::Pink, "OPEN PALM POPS PINK")].into_iter().enumerate() {
+                let y = 84.0 * u + i as f32 * 36.0 * u;
+                g.ball(kx + 32.0 * u, y + 7.0 * u, 12.0 * u, 12.0 * u, 0.0, rgb(tint.colors().0, 1.0), 0.9);
+                g.text(kx + 56.0 * u, y, 2.1 * u, text, rgb(PAPER, 1.0));
             }
         }
 
@@ -562,7 +539,9 @@ impl BubblePop {
 
     fn draw_ready(&self, g: &mut Shapes, input: &Input) {
         let (w, u) = (self.w, g.unit());
-        ui::veil(g, 0.85);
+        look::draw_steam(g);
+        look::draw_bath(g);
+        ui::veil(g, 1.0);
 
         for (i, (dx, dy, r, tint)) in [
             (-330.0, 150.0, 46.0, Tint::Pink),
@@ -575,7 +554,7 @@ impl BubblePop {
         .enumerate()
         {
             let bob = (input.now as f32 * 1.3 + i as f32 * 1.7).sin() * 8.0;
-            draw_bubble(g, w / 2.0 + dx * u, (dy + bob) * u, r * u, tint, 0.0);
+            look::draw_bubble(g, w / 2.0 + dx * u, (dy + bob) * u, r * u, tint, 0.0);
         }
         ui::game_name(g, "BUBBLE POP");
         g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "POP BUBBLES WITH ANY PART OF YOUR HAND.", rgb(PAPER, 1.0));
@@ -631,25 +610,6 @@ impl BubblePop {
         self.again.draw(g, "PLAY AGAIN", 0x3DD9FF, INK);
         ui::draw_back(g, &self.modes, "MODES");
     }
-}
-
-/// One bubble: a see-through disc with a bright rim and a glint. `wobble`
-/// from -1 to 1 squashes it, for a bubble that was touched but did not pop.
-pub fn draw_bubble(g: &mut Shapes, x: f32, y: f32, r: f32, tint: Tint, wobble: f32) {
-    let (fill, edge) = tint.colors();
-    let (rx, ry) = (r * (1.0 + 0.09 * wobble), r * (1.0 - 0.09 * wobble));
-    g.ellipse(x, y, rx, ry, 0.0, rgb(fill, 0.5));
-    // The rim, as a ring of short strokes that follow the squash.
-    let steps = 40;
-    let point = |i: usize| {
-        let a = i as f32 / steps as f32 * std::f32::consts::TAU;
-        (x + rx * a.cos(), y + ry * a.sin())
-    };
-    for i in 0..steps {
-        let (a, b) = (point(i), point(i + 1));
-        g.line(a.0, a.1, b.0, b.1, (r * 0.055).max(2.0), rgb(edge, 1.0));
-    }
-    g.ellipse(x - 0.36 * r, y - 0.44 * r, 0.24 * r, 0.14 * r, -0.5, rgb(0xFFFFFF, 0.7));
 }
 
 impl Game for BubblePop {
@@ -712,12 +672,18 @@ impl Game for BubblePop {
                 self.draw_ready(g, input);
             }
             Phase::Playing => {
+                look::draw_steam(g);
                 self.draw_bubbles(g);
+                // The bubbles rise from behind the foam.
+                look::draw_bath(g);
                 self.draw_hands(g, &input.hands);
+                self.draw_popups(g);
                 self.draw_hud(g, input);
             }
             Phase::Over { previous_best } => {
+                look::draw_steam(g);
                 self.draw_bubbles(g);
+                look::draw_bath(g);
                 self.draw_over(g, previous_best);
             }
         }
@@ -743,12 +709,7 @@ impl Game for BubblePop {
 
 arcade_sdk::export_game!(bubble_pop, BubblePop, cover);
 
-/// The picture on this game's library card.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    for (dx, dy, r, tint) in [(-110.0, 8.0, 40.0, Tint::Blue), (-4.0, -6.0, 50.0, Tint::Pink), (104.0, 12.0, 36.0, Tint::Blue)] {
-        draw_bubble(g, cx + dx * u, cy + dy * u, r * u, tint, 0.0);
-    }
-}
+pub use look::cover;
 
 #[cfg(test)]
 mod tests {

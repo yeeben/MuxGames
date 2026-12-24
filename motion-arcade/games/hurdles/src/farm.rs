@@ -6,6 +6,7 @@
 //! everything solid, which the host makes into pictures once.
 
 use arcade_sdk::art::{Art, Cell};
+use arcade_sdk::effects;
 use arcade_sdk::party::{self, Spot};
 use arcade_sdk::{Grain, Shapes, mix, rgb, shade};
 
@@ -116,12 +117,8 @@ impl View {
     }
 }
 
-/// A number from 0 to 1 that is always the same for the same `n`.
 fn chance(n: i32) -> f32 {
-    let mut x = (n as u32).wrapping_mul(0x9E37_79B9) ^ 0x5bd1_e995;
-    x = (x ^ (x >> 15)).wrapping_mul(0x85EB_CA6B);
-    x = (x ^ (x >> 13)).wrapping_mul(0xC2B2_AE35);
-    ((x ^ (x >> 16)) & 0xFFFF) as f32 / 65535.0
+    effects::chance(n as u32)
 }
 
 /// How much of the evening haze lies over something at `scale`.
