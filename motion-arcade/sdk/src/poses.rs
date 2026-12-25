@@ -55,7 +55,10 @@ const fn body(name: &'static str, arms: [f32; 4], legs: [f32; 4]) -> Pose {
     Pose { name, arms, legs: Some(legs) }
 }
 
-pub const POSES: [Pose; 24] = [
+/// How many of the poses use only the arms. They come first.
+pub const ARM_POSES: usize = 19;
+
+pub const POSES: [Pose; 36] = [
     arms("ARMS UP", [95.0, 95.0, 85.0, 85.0]),
     arms("LETTER Y", [135.0, 135.0, 45.0, 45.0]),
     arms("LETTER T", [180.0, 180.0, 0.0, 0.0]),
@@ -74,6 +77,14 @@ pub const POSES: [Pose; 24] = [
     arms("LETTER M", [150.0, 330.0, 30.0, 210.0]),
     // One arm curled over the head, the other held out low on the same side.
     arms("LETTER C", [100.0, 20.0, 335.0, 335.0]),
+    // One elbow out and the hand up, the other arm hanging.
+    arms("WAVE HELLO", [180.0, 100.0, 275.0, 270.0]),
+    // Fingertips to the forehead, the other arm hanging.
+    arms("SALUTE", [265.0, 270.0, 20.0, 150.0]),
+    // A hand on the hip for a handle, the other arm up for a spout.
+    arms("TEAPOT", [225.0, 300.0, 20.0, 65.0]),
+    // Elbows out low, hands up and out.
+    arms("JAZZ HANDS", [225.0, 130.0, 315.0, 50.0]),
     // Arms up like a Y, feet wide apart.
     body("LETTER X", [135.0, 135.0, 45.0, 45.0], [235.0, 235.0, 305.0, 305.0]),
     body("STAR", [180.0, 180.0, 0.0, 0.0], [235.0, 235.0, 305.0, 305.0]),
@@ -91,6 +102,22 @@ pub const POSES: [Pose; 24] = [
     body("LETTER A", [68.0, 68.0, 112.0, 112.0], [232.0, 232.0, 308.0, 308.0]),
     // Arms out for balance, one knee lifted out to the side.
     body("FLAMINGO", [180.0, 180.0, 0.0, 0.0], [268.0, 268.0, 345.0, 270.0]),
+    // Hands on hips, feet wide apart.
+    body("SUPERHERO", [225.0, 300.0, 315.0, 240.0], [240.0, 240.0, 300.0, 300.0]),
+    // One hand pointing up, the other arm out low, feet wide apart.
+    body("SUPERSTAR", [175.0, 90.0, 315.0, 310.0], [238.0, 238.0, 302.0, 302.0]),
+    // Hands on top of the head, elbows out, feet wide apart.
+    body("CROWN", [150.0, 24.0, 30.0, 156.0], [240.0, 240.0, 300.0, 300.0]),
+    // One arm out, one hand on the hip, one foot against the other knee.
+    body("STORK", [182.0, 180.0, 315.0, 240.0], [268.0, 268.0, 330.0, 200.0]),
+    // Arms straight and tipped to one side, the leg on the high side out.
+    body("AIRPLANE", [205.0, 205.0, 25.0, 25.0], [268.0, 268.0, 320.0, 320.0]),
+    // Arms in a ring over the head, one toe pointed out to the side.
+    body("BALLERINA", [110.0, 20.0, 70.0, 160.0], [268.0, 268.0, 305.0, 305.0]),
+    // One hand up high, the other up low, feet apart.
+    body("CHARLESTON", [190.0, 95.0, 305.0, 50.0], [245.0, 245.0, 295.0, 295.0]),
+    // One arm hanging, the other showing the way, and a step towards it.
+    body("THIS WAY", [258.0, 265.0, 315.0, 20.0], [268.0, 268.0, 303.0, 303.0]),
 ];
 
 /// The pose with this name. There must be one.
@@ -479,6 +506,15 @@ mod tests {
     }
 
     #[test]
+    fn the_arm_poses_come_first_and_no_two_poses_share_a_name() {
+        assert!(POSES[..ARM_POSES].iter().all(|pose| pose.legs.is_none()));
+        assert!(POSES[ARM_POSES..].iter().all(|pose| pose.legs.is_some()));
+        for (i, pose) in POSES.iter().enumerate() {
+            assert!(POSES[..i].iter().all(|other| other.name != pose.name), "{}", pose.name);
+        }
+    }
+
+    #[test]
     fn a_leg_pose_needs_the_legs_and_an_arm_pose_does_not() {
         let (star, t) = (named("STAR"), named("LETTER T"));
         let body = standing(star.limbs());
@@ -605,7 +641,7 @@ mod tests {
 
     #[test]
     fn a_knee_lifted_forwards_is_on_one_leg_too() {
-        for name in ["ON ONE LEG", "FLAMINGO", "TREE"] {
+        for name in ["ON ONE LEG", "FLAMINGO", "TREE", "STORK", "AIRPLANE"] {
             let pose = named(name);
             let mut limbs = pose.limbs();
             limbs[4..].copy_from_slice(&LEGS_AT_REST);

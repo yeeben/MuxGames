@@ -436,18 +436,21 @@ plays, up to four.
 The round starts with whoever is in view when the 3-second count runs out,
 numbered from the left, and someone who walks in later joins.
 
-- There are 24 poses. 15 use only the arms: Arms up, the letters Y, T, L, O,
+- There are 36 poses. 19 use only the arms: Arms up, the letters Y, T, L, O,
   M and C, Muscles, Robot, Disco both ways, One out one up, Hands on head,
-  Hands on hips and Penguin. 9 use the legs too: the letters X, K and A,
-  Star, Tree, On one leg, Flamingo, Side lunge and Side kick.
+  Hands on hips, Penguin, Wave hello, Salute, Teapot and Jazz hands. 17 use
+  the legs too: the letters X, K and A, Star, Tree, On one leg, Flamingo, Side
+  lunge, Side kick, Superhero, Superstar, Crown, Stork, Airplane, Ballerina,
+  Charleston and This way.
 - The letters are made with the whole body. M is elbows out and up with your
   fingertips on your shoulders. C is one arm curled over your head and the
   other held out low on the same side. K is one arm straight up, the other up
   and out, and the leg under it out to the side. A is straight arms meeting
   in a point over your head, with your feet wide apart.
-- Four poses are balanced on one leg: Tree (a foot against the other knee),
-  On one leg (arms up, a knee lifted to the side), Flamingo (arms out, a knee
-  lifted to the side) and the letter K.
+- Six poses are balanced on one leg: Tree (a foot against the other knee),
+  Stork (the same, one arm out and a hand on the hip), On one leg (arms up, a
+  knee lifted to the side), Flamingo (arms out, a knee lifted to the side),
+  Airplane (arms out and tipped, a leg out to the side) and the letter K.
 - A round is 8 poses, none twice. If the camera saw everyone's feet for most
   of the 3-second count, 3 of them use the legs; if not, all 8 are arm poses.
   The count says which it will be, and a leg pose is marked LEGS TOO. Each
@@ -463,8 +466,9 @@ numbered from the left, and someone who walks in later joins.
   out. In an arm pose the legs do not matter.
 - Standing still never counts. Your arms must be nearer the pose than they
   are to hanging at your sides, and each arm must have gone at least a
-  quarter of the way. That matters for Hands on hips and Penguin, which are
-  only about 40 degrees from standing at rest. In a leg pose your legs must
+  quarter of the way. An arm that the pose leaves hanging may hang. That
+  matters for Hands on hips and Penguin, which are only about 40 degrees from
+  standing at rest. In a leg pose your legs must
   have gone nearly half way.
 - In the poses on one leg and in Side kick, a foot clearly off the ground is
   enough, however the knee is bent: lifted forwards is as good as out to the
@@ -1254,7 +1258,7 @@ A few more pieces the built-in games use:
   `Roster::seat_bodies` seats the bodies in view, and `people_line` tells the
   start screen how many people the camera sees.
 - `ui::count_down` runs the count of three before a round, ticks included.
-- `arcade_sdk::poses` has the 24 whole-body poses, `judge`, which says how
+- `arcade_sdk::poses` has the 36 whole-body poses, `judge`, which says how
   close a body is to one and whether it matches at a difficulty level, and the
   stick figure that shows a pose.
 - `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
@@ -1433,20 +1437,28 @@ of it has been played by a person yet. In particular:
   no child has tried it since. Its limits were set with a made-up child: one
   who copies every pose with two limbs 35 to 45 degrees out and the rest up
   to 30 out, sways, jitters and loses a wrist now and then. Before, that
-  child got 1 pose in 100 on Kids and none on Normal; now it gets 97 in 100
-  on Kids, 93 on Normal and 5 on Advanced. A real child may be out in other
+  child got 1 pose in 100 on Kids and none on Normal; now it gets 96 in 100
+  on Kids, 91 on Normal and 4 on Advanced. A real child may be out in other
   ways.
 - Standing with arms at the sides, or held up to 20 degrees out, matched
-  nothing in 100 tries at each pose on each level. Hands on hips and Penguin
-  are so near to it, though, that they ask for more than the rest: an arm
-  left hanging fails them, and the made-up child gets them only two times in
-  three and three times in four on Kids. Somebody waiting with their hands on
-  their hips and elbows wide is now and then given Robot, mostly on Kids.
+  nothing in 100 tries at each pose on each level. Hands on hips,
+  Superhero and Penguin are so near to it, though, that they ask for more than
+  the rest: an arm left hanging fails them, and on Kids the made-up child gets
+  the first two only two times in three and Penguin three times in four.
+  Somebody waiting with their hands on their hips and elbows wide is now and
+  then given Robot, Wave hello or Teapot, mostly on Kids.
+  Somebody scratching their head with an elbow out is given Wave hello about
+  one time in three on Kids and one in five on Normal, and Salute, which it is.
 - Some poses in Pose Match accept each other, since only the one on screen
   is judged. An arm pose is matched by the same arms over any legs: a Star
   is a letter T. On Kids and Normal, Hands on head also counts as the letters
   O and M, and either letter as Hands on head, and leg poses whose arms are
   the same or nearly so, such as Star and Side lunge, can count as each other.
+- Twelve of the poses were taken from a chart of people's stances: Wave hello,
+  Salute, Teapot, Jazz hands, Superhero, Superstar, Crown, Stork, Airplane,
+  Ballerina, Charleston and This way. Only stand-in bodies have struck them.
+  Crossed legs and sitting were left out: from the front the camera easily
+  takes one crossed leg for the other, and players may have no chair.
 - The letters M, C, K and A and Flamingo in Pose Match were added without
   anyone striking them. C and M ask for bent arms that a flat picture may
   read badly, K and Flamingo are balances, and A's arms are only 27 degrees
@@ -1528,8 +1540,8 @@ of it has been played by a person yet. In particular:
   seconds late give or take 0.4, and whom the camera sees trembling and now
   and then without a wrist, got all of 102 poses on Kids.
 - Somebody going from one real pose to another at random, taking no notice of
-  the board, was given 12 poses in 100 on Kids, 7 on Normal and 5 on Advanced.
-  Waving the arms round and round got none, and flapping them up and down 4 in
+  the board, was given 7 poses in 100 on Kids and 4 on Normal and Advanced.
+  Waving the arms round and round got none, and flapping them up and down 5 in
   100 or fewer.
 - Whether the music, the clicks and the pictures agree on a real screen with
   real speakers has not been heard or seen by anyone. Neither has the app's

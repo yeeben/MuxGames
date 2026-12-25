@@ -3,7 +3,7 @@
 
 use arcade_sdk::Joint;
 use arcade_sdk::music::{BUILT_IN, BeatMap, Music, SongLine};
-use arcade_sdk::poses::{AT_REST, POSES, body_in_pose};
+use arcade_sdk::poses::{ARM_POSES, AT_REST, POSES, body_in_pose};
 use arcade_sdk::Rng;
 
 use super::*;
@@ -231,7 +231,7 @@ fn waving_your_arms_about_collects_hardly_any_poses() {
                         }
                         Waving::Stopping => {
                             if at > started + moving + stop {
-                                (from, to, started) = (to, POSES[rng.below(15)].limbs(), at);
+                                (from, to, started) = (to, POSES[rng.below(ARM_POSES)].limbs(), at);
                                 (moving, stop) = (rng.range(0.3, 0.8) as f64, rng.range(0.0, 0.6) as f64);
                             }
                             let through = ((at - started) / moving).clamp(0.0, 1.0) as f32;

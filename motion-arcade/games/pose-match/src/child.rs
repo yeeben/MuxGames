@@ -125,7 +125,7 @@ fn attempt(rng: &mut Rng, pose: &Pose, how: Copying) -> Limbs {
 
 /// Whether a pose is balanced on one leg.
 fn on_one_leg(pose: &Pose) -> bool {
-    ["TREE", "ON ONE LEG", "SIDE KICK", "LETTER K", "FLAMINGO"].contains(&pose.name)
+    ["TREE", "ON ONE LEG", "SIDE KICK", "LETTER K", "FLAMINGO", "STORK", "AIRPLANE"].contains(&pose.name)
 }
 
 /// A game with this pose up and nobody but one person in view.
@@ -190,7 +190,8 @@ enum Idle {
     ArmsOut,
     /// Both hands at the waist. Not tried against HANDS ON HIPS, which it is.
     AtTheWaist,
-    /// One hand at the head, now and then, the other arm down.
+    /// One hand at the head, now and then, the other arm down. Not tried
+    /// against SALUTE, which it is.
     Scratching,
     /// Walking to and fro, arms and legs swinging.
     Walking,
@@ -205,7 +206,7 @@ const IDLERS: [Idle; 6] = [Idle::Still, Idle::ArmsOut, Idle::AtTheWaist, Idle::S
 /// whole time that it was up. `None` if this kind of person is not tried
 /// against this pose.
 fn idler_gets(level: Level, pose: usize, who: Idle, rng: &mut Rng) -> Option<bool> {
-    if who == Idle::AtTheWaist && POSES[pose].name == "HANDS ON HIPS" {
+    if [(Idle::AtTheWaist, "HANDS ON HIPS"), (Idle::Scratching, "SALUTE")].contains(&(who, POSES[pose].name)) {
         return None;
     }
     let mut stance = AT_REST;

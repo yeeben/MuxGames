@@ -25,17 +25,30 @@ const FADE: f64 = 3.0;
 const LIVELY: f32 = 0.55;
 
 /// Poses made with the arms, the plainest first.
-const ARMS: [&str; 10] = ["ARMS UP", "LETTER T", "LETTER Y", "MUSCLES", "DISCO", "LETTER L", "HANDS ON HEAD", "DISCO, OTHER WAY", "ONE OUT, ONE UP", "LETTER O"];
+const ARMS: [&str; 12] = [
+    "ARMS UP",
+    "LETTER T",
+    "LETTER Y",
+    "MUSCLES",
+    "DISCO",
+    "JAZZ HANDS",
+    "LETTER L",
+    "HANDS ON HEAD",
+    "DISCO, OTHER WAY",
+    "WAVE HELLO",
+    "ONE OUT, ONE UP",
+    "LETTER O",
+];
 /// Poses that take a little more looking at.
-const MORE_ARMS: [&str; 3] = ["ROBOT", "LETTER M", "LETTER C"];
+const MORE_ARMS: [&str; 5] = ["ROBOT", "SALUTE", "TEAPOT", "LETTER M", "LETTER C"];
 /// Close to standing still, so clumsy children are often not given them.
 const CLOSE_TO_REST: [&str; 2] = ["HANDS ON HIPS", "PENGUIN"];
 /// Feet wide apart: a jump out and in.
-const FEET_WIDE: [&str; 2] = ["STAR", "LETTER X"];
+const FEET_WIDE: [&str; 4] = ["STAR", "LETTER X", "SUPERSTAR", "CROWN"];
 /// A step or a lean.
-const STEPS: [&str; 5] = ["SIDE LUNGE", "LETTER A", "LETTER K", "ON ONE LEG", "FLAMINGO"];
+const STEPS: [&str; 9] = ["SIDE LUNGE", "THIS WAY", "CHARLESTON", "BALLERINA", "LETTER A", "LETTER K", "ON ONE LEG", "FLAMINGO", "AIRPLANE"];
 /// Balances that are hard to land on a beat.
-const BALANCES: [&str; 2] = ["TREE", "SIDE KICK"];
+const BALANCES: [&str; 3] = ["TREE", "STORK", "SIDE KICK"];
 
 /// What is called out as a phrase begins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
