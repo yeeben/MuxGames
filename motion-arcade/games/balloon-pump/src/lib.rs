@@ -1,17 +1,19 @@
 //! Balloon Pump: run on the spot, and every step pumps up your balloon.
 //!
 //! The host tracks every body the camera can see, and everyone in view
-//! plays, up to four. Each player has a foot pump and a balloon with their
-//! own face on it. Every step they run on the spot is one push of the pump,
+//! plays, up to four. Each player has a foot pump and a hot-air balloon with
+//! their own face on it. Every step they run on the spot is one push of the pump,
 //! and the balloon grows a little. The first to fill their balloon wins. If
 //! nobody has by the time the clock runs out, the fullest balloon wins.
 //!
 //! Steps are read from the knees when the camera sees them, and from the
 //! bounce of the shoulders when it does not (see `arcade_sdk::steps`).
 
+mod look;
+
 use arcade_sdk::party::{self, Roster, Seat, Spot};
 use arcade_sdk::steps::Stepper;
-use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Shell, Standing};
+use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, PAPER, Phase, Shell, Standing};
 use arcade_sdk::{Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, note, rgb};
 
 /// How many steps fill a balloon, and how long a round may last.
@@ -185,17 +187,22 @@ impl Game for BalloonPump {
 
     fn render(&self, g: &mut Shapes, input: &Input) {
         let (w, u) = (g.w, g.unit());
+        let now = (input.now % 3600.0) as f32;
         let t = tuning(input.level);
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_canyon(g);
+                look::dim(g);
                 let rules = format!("{} STEPS FILL A BALLOON   THE FIRST ONE FULL WINS   UP TO {} SECONDS", t.pumps, t.seconds);
                 let front = Front { title: "BALLOON PUMP", tagline: "RUN ON THE SPOT. EVERY STEP PUMPS UP YOUR BALLOON.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                look::draw_emblem(g, w / 2.0, 226.0 * u, u, now);
                 party::people_line(g, input.bodies.len(), "GETS A BALLOON", "STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS.");
             }
-            Phase::Playing => self.render_round(g, input),
+            Phase::Playing => self.render_round(g, input, now),
             Phase::Over { .. } => {
+                look::draw_canyon(g);
+                look::dim(g);
                 let needed = tuning(self.level).pumps;
                 if self.players.len() >= 2 {
                     // Ranked by who filled theirs first; the number shown is the steps.
@@ -245,56 +252,19 @@ impl Game for BalloonPump {
     }
 }
 
-/// A balloon centred on (`x`, `y`), `r` across its middle, with its knot
-/// underneath, and the player's face on it.
-fn draw_balloon(g: &mut Shapes, x: f32, y: f32, r: f32, color: u32, face: Option<Option<Spot>>) {
-    g.ellipse(x, y, r, r * 1.14, 0.0, rgb(color, 1.0));
-    g.ellipse(x, y + r * 1.16, r * 0.14, r * 0.1, 0.0, rgb(color, 1.0));
-    // A shine, top left.
-    g.ellipse(x - r * 0.42, y - r * 0.55, r * 0.16, r * 0.28, 0.6, rgb(0xFFFFFF, 0.45));
-    if let Some(face) = face {
-        party::portrait(g, x, y + r * 0.08, r * 0.52, color, face);
-    }
-}
-
-/// A foot pump standing on the ground at (`x`, `ground`), `size` tall, with
-/// its handle pushed `down` (0 to 1).
-fn draw_pump(g: &mut Shapes, x: f32, ground: f32, size: f32, down: f32, color: u32) {
-    let barrel = (size * 0.3, size * 0.62);
-    let rod = ground - barrel.1 - size * 0.34 * (1.0 - 0.75 * down);
-    g.rect(x - size * 0.03, rod, size * 0.06, ground - barrel.1 - rod + 4.0, rgb(0xC9D1DC, 1.0));
-    g.rrect(x - size * 0.3, rod - size * 0.07, size * 0.6, size * 0.1, size * 0.05, rgb(0x2B2F38, 1.0));
-    g.rrect(x - barrel.0 / 2.0, ground - barrel.1, barrel.0, barrel.1, size * 0.05, rgb(color, 1.0));
-    g.rect(x - barrel.0 / 2.0, ground - barrel.1 * 0.62, barrel.0, size * 0.05, rgb(0xFFFFFF, 0.3));
-    g.rrect(x - size * 0.36, ground - size * 0.07, size * 0.72, size * 0.07, size * 0.03, rgb(0x2B2F38, 1.0));
-}
-
 impl BalloonPump {
-    fn render_round(&self, g: &mut Shapes, input: &Input) {
+    fn render_round(&self, g: &mut Shapes, input: &Input, now: f32) {
         let (w, h, u) = (g.w, g.h, g.unit());
         let t = tuning(self.level);
 
-        // The players in the camera picture, tagged so each knows their balloon.
-        for body in &input.bodies {
-            if !self.players.seats.iter().any(|seat| seat.id == Some(body.id)) {
-                if let Some(head) = party::head_of(body) {
-                    g.arc(head.0, head.1, head.2, 4.0 * u, 1.0, rgb(DIM, 0.6));
-                }
-            }
-        }
-        for seat in &self.players.seats {
-            if let Some(head) = seat.data.head.filter(|_| seat.in_view()) {
-                let color = if seat.data.push > 0.0 { GREEN } else { seat.color() };
-                party::head_tag(g, head, &seat.tag(), color, 1.0);
-            }
-        }
+        look::draw_canyon(g);
 
-        // A column for each player, the first on the left: their pump at the
-        // bottom, and their balloon above it on the end of the hose.
+        // A place for each player, the first on the left: their balloon, and
+        // the pump that fills it.
         let lanes = self.players.len().max(1);
-        let lane_w = (0.94 * w / lanes as f32).min(380.0 * u);
-        let ground = h - 176.0 * u;
-        let most = (lane_w * 0.36).min(128.0 * u);
+        let lane_w = (0.94 * w / lanes as f32).min(470.0 * u);
+        let ground = h - 172.0 * u;
+        let most = (lane_w * 0.44).min(206.0 * u);
         for lane in 0..lanes {
             let x = w / 2.0 + (lane as f32 - (lanes as f32 - 1.0) / 2.0) * lane_w;
             let seat = self.players.seats.get(lane);
@@ -302,83 +272,57 @@ impl BalloonPump {
             let (pumps, push) = seat.map_or((0, 0.0), |seat| (seat.data.pumps, seat.data.push));
             let full = (pumps as f32 / t.pumps as f32).min(1.0);
             let done = seat.is_some_and(|seat| seat.data.full_at.is_some());
-            g.rrect(x - lane_w * 0.46, ground - 470.0 * u, lane_w * 0.92, 546.0 * u, 22.0 * u, rgb(PANEL, 0.5));
-
-            let pump_x = x - lane_w * 0.24;
-            let pump = 150.0 * u;
             // A balloon grows from a little thing to its full size, and puffs
             // out for a moment with each step. A full one lifts off.
-            let r = most * (0.3 + 0.7 * full.sqrt()) * (1.0 + 0.05 * push);
-            let rise = if done { self.done_for.unwrap_or(0.0).min(1.0) * 40.0 * u } else { 0.0 };
-            let balloon = (x + lane_w * 0.08, ground - 200.0 * u - r * 1.16 - rise);
-            // The hose, from the foot of the pump to the balloon's knot.
-            let knot = (balloon.0, balloon.1 + r * 1.22);
-            let foot = (pump_x + pump * 0.15, ground - 14.0 * u);
-            let bend = (balloon.0, ground - 14.0 * u);
-            if !done {
-                g.line(foot.0, foot.1, bend.0, bend.1, 6.0 * u, rgb(0x2B2F38, 1.0));
-                g.line(bend.0, bend.1, knot.0, knot.1, 6.0 * u, rgb(0x2B2F38, 1.0));
-            } else {
-                g.line(knot.0, knot.1, knot.0 - 8.0 * u, knot.1 + 70.0 * u, 2.0 * u, rgb(PAPER, 0.8));
-            }
-            draw_pump(g, pump_x, ground, pump, push, color);
-            draw_balloon(g, balloon.0, balloon.1, r, color, seat.map(|seat| seat.data.head.filter(|_| seat.in_view())));
+            let r = most * (0.3 + 0.7 * full.sqrt()) * (1.0 + 0.03 * push);
+            let up = if done { 130.0 * u * (self.done_for.unwrap_or(0.0) / FLOURISH).min(1.0).powi(2) } else { 0.0 };
+            let face = seat.map(|seat| seat.data.head.filter(|_| seat.in_view()));
+            let rig = look::Rig { x: x - 0.12 * 250.0 * u, ground, size: 250.0 * u, r, color, face, push, up };
+            look::draw_rig(g, &rig, now);
 
             // Their tag, their steps, and how full the balloon is.
             let Some(seat) = seat else { continue };
-            let (bar_w, bar_h) = (lane_w * 0.76, 16.0 * u);
-            let top = ground + 18.0 * u;
-            g.rrect(x - bar_w / 2.0, top, bar_w, bar_h, bar_h / 2.0, rgb(0xFFFFFF, 0.14));
-            g.rrect(x - bar_w / 2.0, top, (bar_w * full).max(bar_h), bar_h, bar_h / 2.0, rgb(color, 1.0));
-            g.text(x - bar_w / 2.0, top + 26.0 * u, 2.6 * u, &seat.tag(), rgb(color, 1.0));
-            g.text_right(x + bar_w / 2.0, top + 26.0 * u, 2.6 * u, &format!("{} OF {}", pumps, t.pumps), rgb(PAPER, 1.0));
+            let wide = (lane_w * 0.8).min(280.0 * u);
+            let top = ground + 28.0 * u;
+            ui::panel(g, x - wide / 2.0, top, wide, 62.0 * u, 16.0 * u, 0.86);
+            ui::meter(g, x - wide / 2.0 + 16.0 * u, top + 12.0 * u, wide - 32.0 * u, 15.0 * u, full, color);
+            g.text(x - wide / 2.0 + 18.0 * u, top + 35.0 * u, 3.0 * u, &seat.tag(), rgb(color, 1.0));
+            g.text_right(x + wide / 2.0 - 18.0 * u, top + 35.0 * u, 3.0 * u, &format!("{} OF {}", pumps, t.pumps), rgb(PAPER, 1.0));
             if done {
-                g.text_centered(balloon.0, balloon.1 - r * 1.14 - 44.0 * u, 4.4 * u, "FULL!", rgb(GREEN, 1.0));
+                ui::callout(g, x, ground - up - 330.0 * u, 8.0 * u, "FULL!", GREEN, 1.0);
             } else if seat.unseen > 1.0 {
-                g.text_centered(x, ground - 440.0 * u, 2.4 * u, "OUT OF VIEW", rgb(AMBER, 1.0));
+                ui::callout(g, x, ground - 270.0 * u, 3.4 * u, "OUT OF VIEW", AMBER, 1.0);
             }
         }
 
         ui::timer_bar(g, if self.countdown > 0.0 { t.seconds } else { t.seconds - self.clock }, t.seconds);
+        ui::mirror(g, w - 274.0 * u, 34.0 * u, 230.0 * u, 144.0 * u, 0xC8743A);
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b} STEPS A MINUTE"));
-            g.text(48.0 * u, 60.0 * u, 2.4 * u, &best, rgb(MUTED, 1.0));
+            ui::panel(g, 28.0 * u, 34.0 * u, Shapes::text_width(2.4 * u, &best) + 40.0 * u, 50.0 * u, 16.0 * u, 0.86);
+            g.text(48.0 * u, 50.0 * u, 2.4 * u, &best, rgb(PAPER, 1.0));
         }
         if self.countdown > 0.0 {
-            g.circle(w / 2.0, 250.0 * u, 96.0 * u, rgb(PANEL, 0.88));
-            g.text_centered(w / 2.0, 250.0 * u - 56.0 * u, 16.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
+            ui::callout(g, w / 2.0, 220.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
         }
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS", AMBER))
         } else if self.countdown > 0.0 {
-            Some(("GET READY TO RUN ON THE SPOT", MUTED))
+            Some(("GET READY TO RUN ON THE SPOT", PAPER))
         } else if self.clock < 4.0 {
-            Some(("RUN ON THE SPOT! LIFT YOUR KNEES!", PAPER))
+            Some(("RUN ON THE SPOT! LIFT YOUR KNEES!", 0xFFB45C))
         } else {
             None
         };
         if let Some((text, color)) = hint {
-            let width = Shapes::text_width(2.8 * u, text) + 40.0 * u;
-            g.rrect(w / 2.0 - width / 2.0, 124.0 * u, width, 44.0 * u, 14.0 * u, rgb(PANEL, 0.8));
-            g.text_centered(w / 2.0, 136.0 * u, 2.8 * u, text, rgb(color, 1.0));
+            ui::callout(g, w / 2.0, 130.0 * u, 3.8 * u, text, color, 1.0);
         }
         ui::tracking_chip(g, input);
         ui::chip(g, true, "ESC = PAUSE", None);
     }
 }
 
-/// The picture on this game's library card: a pump, and three balloons of
-/// different sizes.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let ground = cy + 52.0 * u;
-    draw_pump(g, cx - 120.0 * u, ground, 84.0 * u, 0.3, party::COLORS[0]);
-    g.line(cx - 104.0 * u, ground - 6.0 * u, cx - 30.0 * u, ground - 6.0 * u, 4.0 * u, rgb(0x2B2F38, 1.0));
-    g.line(cx - 30.0 * u, ground - 6.0 * u, cx - 30.0 * u, cy + 6.0 * u, 4.0 * u, rgb(0x2B2F38, 1.0));
-    draw_balloon(g, cx - 30.0 * u, cy - 34.0 * u, 34.0 * u, party::COLORS[0], None);
-    draw_balloon(g, cx + 52.0 * u, cy - 12.0 * u, 24.0 * u, party::COLORS[1], None);
-    draw_balloon(g, cx + 122.0 * u, cy + 8.0 * u, 16.0 * u, party::COLORS[3], None);
-}
-
+pub use look::cover;
 arcade_sdk::export_game!(balloon_pump, BalloonPump, cover);
 
 #[cfg(test)]

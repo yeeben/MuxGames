@@ -1,5 +1,7 @@
-// Chop Chop: the kitchen counter of a restaurant for rabbits, who have been
-// waiting. Picture 1 is the cleaver.
+// The kitchen counter of a restaurant for rabbits, who have been waiting.
+// Picture 0 is the kitchen. What goes on the counter is on its own: 1 is a
+// cleaver, 2 a chopping board, 3 a whole carrot, 4 its leaves, 5 a slice, 6 a
+// bowl of carrots and 7 a pot of soup.
 
 const BENCH = 1.0;
 const SLAB = 2.0;
@@ -88,6 +90,13 @@ fn carrot(p: vec3f, long: f32, thick: f32) -> f32 {
     return (length(vec3f(p.x - clamp(p.x, 0.0, long), p.y, p.z)) - r + 0.004 * smoothstep(0.8, 1.0, sin(p.x * 60.0 + 3.0 * sin(p.x * 17.0)))) * 0.8;
 }
 
+// The same, but only a little thinner at its far end, for chopping.
+fn thick_carrot(p: vec3f) -> f32 {
+    let along = clamp(p.x, 0.0, 1.19);
+    let r = 0.115 * (1.0 - 0.6 * along / 1.19);
+    return (length(vec3f(p.x - along, p.y, p.z)) - r + 0.004 * smoothstep(0.8, 1.0, sin(p.x * 60.0 + 3.0 * sin(p.x * 17.0)))) * 0.8;
+}
+
 fn tops(p: vec3f) -> f32 {
     var d = 9.0;
     for (var i = 0; i < 6; i++) {
@@ -103,55 +112,107 @@ fn slice(p: vec3f, r: f32) -> f32 {
     return drum(p, r, 0.014, 0.006);
 }
 
-fn map(cell: i32, p: vec3f) -> vec2f {
-    if cell == 1 {
-        // A cleaver, edge down, handle to the right.
-        let q = turn_z(p, -0.12);
-        var blade = block(q - vec3f(-0.22, -0.05, 0.0), vec3f(0.56, 0.34, 0.02), 0.012);
-        blade = max(blade, abs(q.z) - 0.022 * smoothstep(-0.4, -0.12, q.y) - 0.002);
-        blade = max(blade, -(length(q.xy - vec2f(-0.63, 0.16)) - 0.055));
-        var hit = vec2f(blade * 0.8, BLADE);
-        hit = nearer(hit, vec2f(limb(q, vec3f(0.33, 0.16, 0.0), vec3f(0.92, 0.18, 0.0), 0.075, 0.09), GRIP));
-        let v = q - vec3f(clamp(round(q.x / 0.17) * 0.17, 0.42, 0.83), 0.17, 0.075);
-        return nearer(hit, vec2f(ball(v, 0.024), RIVET));
+fn cleaver(p: vec3f) -> vec2f {
+    // A cleaver, edge down, handle to the right.
+    let q = turn_z(p, -0.12);
+    var blade = block(q - vec3f(-0.22, -0.05, 0.0), vec3f(0.56, 0.34, 0.02), 0.012);
+    blade = max(blade, abs(q.z) - 0.022 * smoothstep(-0.4, -0.12, q.y) - 0.002);
+    blade = max(blade, -(length(q.xy - vec2f(-0.63, 0.16)) - 0.055));
+    var hit = vec2f(blade * 0.8, BLADE);
+    hit = nearer(hit, vec2f(limb(q, vec3f(0.33, 0.16, 0.0), vec3f(0.92, 0.18, 0.0), 0.075, 0.09), GRIP));
+    let v = q - vec3f(clamp(round(q.x / 0.17) * 0.17, 0.42, 0.83), 0.17, 0.075);
+    return nearer(hit, vec2f(ball(v, 0.024), RIVET));
+}
+
+fn bowl(w: vec3f) -> vec2f {
+    var hit = vec2f(9.0, BOWL);
+    hit = nearer(hit, vec2f(max(abs(length((w - vec3f(0.0, 0.13, 0.0)) * vec3f(1.0, 1.1, 1.0)) - 0.27) - 0.012, w.y - 0.07), BOWL));
+    for (var i = 0; i < 5; i++) {
+        let h = f32(i);
+        let q = turn_y(turn_z(w - vec3f(0.1 - 0.05 * h, 0.08 + 0.028 * h, 0.13 - 0.065 * h), 0.55 + 0.12 * h), 0.5 * (h - 2.0));
+        hit = nearer(hit, vec2f(carrot(q * vec3f(-1.0, 1.0, 1.0) + vec3f(0.25, 0.0, 0.0), 0.5, 0.062), CARROT));
     }
+    return hit;
+}
+
+fn pot(t: vec3f) -> vec2f {
+    var hit = vec2f(9.0, POT);
+    hit = nearer(hit, vec2f(max(drum(t, 0.27, 0.19, 0.03), -drum(t - vec3f(0.0, 0.1, 0.0), 0.245, 0.2, 0.0)), POT));
+    hit = nearer(hit, vec2f(drum(t - vec3f(0.0, 0.1, 0.0), 0.245, 0.02, 0.0) + 0.012 * bumps3(t * 17.0), SOUP));
+    hit = nearer(hit, vec2f(ring(t - vec3f(0.0, 0.19, 0.0), 0.262, 0.018), BRIM));
+    hit = nearer(hit, vec2f(limb(t, vec3f(0.05, 0.1, 0.0), vec3f(-0.24, 0.52, -0.1), 0.02, 0.02), GRIP));
+    return hit;
+}
+
+// How each thing on the counter is fitted into its picture: where the middle
+// of the picture is, and how much smaller the thing is than that.
+fn fitted(cell: i32, p: vec3f) -> vec4f {
+    let k = array(1.0, 1.0, 0.167, 0.1237, 0.17, 0.085, 0.4, 0.42, 1.0)[clamp(cell, 0, 8)];
+    var q = p * k;
+    switch cell {
+        case 2: {
+            q = turn_x(q, 0.3);
+        }
+        case 3: {
+            q.x += 5.0 * k;
+        }
+        case 4: {
+            q += vec3f(-0.19, 0.02, 0.0);
+        }
+        case 5: {
+            q = turn_x(q, 1.5708);
+        }
+        case 6: {
+            q = turn_x(q + vec3f(0.02, 0.08, 0.0), 0.3);
+        }
+        case 7: {
+            q = turn_x(q + vec3f(0.0, 0.17, 0.0), 0.3);
+        }
+        default: {}
+    }
+    return vec4f(q, k);
+}
+
+fn things(cell: i32, p: vec3f) -> vec2f {
+    switch cell {
+        case 1: {
+            return cleaver(p);
+        }
+        case 2: {
+            return vec2f(block(p, vec3f(0.82, 0.045, 0.36), 0.03), SLAB);
+        }
+        case 3: {
+            return vec2f(thick_carrot(p), CARROT);
+        }
+        case 4: {
+            return vec2f(tops(p), TOPS);
+        }
+        case 5: {
+            return vec2f(slice(p, 0.075), DISC);
+        }
+        case 6: {
+            return bowl(p);
+        }
+        case 7: {
+            return pot(p);
+        }
+        default: {
+            return kitchen(p);
+        }
+    }
+}
+
+fn map(cell: i32, p: vec3f) -> vec2f {
+    let q = fitted(cell, p);
+    let hit = things(cell, q.xyz);
+    return vec2f(hit.x / q.w, hit.y);
+}
+
+fn kitchen(p: vec3f) -> vec2f {
     var hit = vec2f(block(p - vec3f(0.0, 0.42, 1.3), vec3f(3.0, 0.06, 1.05), 0.02), BENCH);
     hit = nearer(hit, vec2f(p.z + 1.6, TILES));
     for (var i = 0; i < 3; i++) {
         hit = nearer(hit, rabbit(p, i));
-    }
-    // The board, the carrot being cut, and what has been cut off it.
-    let b = p - vec3f(0.0, 0.525, 1.12);
-    hit = nearer(hit, vec2f(block(b, vec3f(0.82, 0.045, 0.36), 0.03), SLAB));
-    let c = p - vec3f(-0.52, 0.665, 1.04);
-    hit = nearer(hit, vec2f(max(carrot(c, 1.55, 0.115), c.x - 0.78), CARROT));
-    hit = nearer(hit, vec2f(drum(turn_z(c - vec3f(0.783, 0.0, 0.0), 1.5708), 0.083, 0.003, 0.0), DISC));
-    hit = nearer(hit, vec2f(tops(c - vec3f(-0.07, 0.03, 0.0)), TOPS));
-    for (var i = 0; i < 9; i++) {
-        let h = f32(i);
-        let at = vec3f(0.4 + 0.075 * h - 0.33 * floor(h / 5.0), 0.585 + 0.012 * (h % 3.0), 1.02 + 0.09 * sin(h * 2.3) + 0.2 * floor(h / 5.0));
-        let q = turn_x(turn_z(p - at, 0.5 * sin(h * 1.7)), 0.35 * cos(h * 2.9));
-        hit = nearer(hit, vec2f(slice(q, 0.075 - 0.003 * h), DISC));
-    }
-    // Two in the air.
-    hit = nearer(hit, vec2f(slice(turn_z(turn_x(p - vec3f(0.42, 0.93, 1.05), 0.9), 0.7), 0.075), DISC));
-    hit = nearer(hit, vec2f(slice(turn_z(turn_x(p - vec3f(0.55, 1.12, 0.95), 0.4), -0.9), 0.072), DISC));
-    // More where that came from, in a bowl, and a pot of soup.
-    let w = p - vec3f(-1.22, 0.6, 1.2);
-    if length(w) < 0.9 {
-        hit = nearer(hit, vec2f(max(abs(length((w - vec3f(0.0, 0.13, 0.0)) * vec3f(1.0, 1.1, 1.0)) - 0.27) - 0.012, w.y - 0.07), BOWL));
-        for (var i = 0; i < 5; i++) {
-            let h = f32(i);
-            let q = turn_y(turn_z(w - vec3f(0.1 - 0.05 * h, 0.08 + 0.028 * h, 0.13 - 0.065 * h), 0.55 + 0.12 * h), 0.5 * (h - 2.0));
-            hit = nearer(hit, vec2f(carrot(q * vec3f(-1.0, 1.0, 1.0) + vec3f(0.25, 0.0, 0.0), 0.5, 0.062), CARROT));
-        }
-    }
-    let t = p - vec3f(1.24, 0.66, 1.0);
-    if length(t) < 0.8 {
-        hit = nearer(hit, vec2f(max(drum(t, 0.27, 0.19, 0.03), -drum(t - vec3f(0.0, 0.1, 0.0), 0.245, 0.2, 0.0)), POT));
-        hit = nearer(hit, vec2f(drum(t - vec3f(0.0, 0.1, 0.0), 0.245, 0.02, 0.0) + 0.012 * bumps3(p * 17.0), SOUP));
-        hit = nearer(hit, vec2f(ring(t - vec3f(0.0, 0.19, 0.0), 0.262, 0.018), BRIM));
-        hit = nearer(hit, vec2f(limb(t, vec3f(0.05, 0.1, 0.0), vec3f(-0.24, 0.52, -0.1), 0.02, 0.02), GRIP));
     }
     // The menu on the wall, and lamps over the counter.
     let m = p - vec3f(-0.02, 1.78, -1.58);
@@ -166,7 +227,8 @@ fn map(cell: i32, p: vec3f) -> vec2f {
     return hit;
 }
 
-fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
+fn paint(cell: i32, what: f32, at: vec3f, n: vec3f) -> Paint {
+    let p = fitted(cell, at).xyz;
     if what >= FUR {
         let i = i32(what - FUR + 0.5);
         let q = turn_y(p - sits(i), array(-0.3, 0.0, 0.3)[i]);
@@ -193,7 +255,11 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             return plain(mix(hex(0x2F7A22u), hex(0x8CCB3Eu), bumps3(p * 26.0)), 0.3);
         }
         case 5: {
-            return plain(hex(0xFFA43Au), 0.6);
+            // Paler in the middle, with lines running out from there.
+            let r = length(p.xz) / 0.075;
+            let lines = 0.5 + 0.5 * sin(atan2(p.z, p.x) * 11.0);
+            let core = mix(hex(0xFFC468u), hex(0xFFA43Au), smoothstep(0.32, 0.4, r));
+            return plain(mix(core * (0.94 + 0.08 * lines), hex(0xF5781Au), smoothstep(0.84, 0.94, r)), 0.6);
         }
         case 6: {
             let u = vec2f(p.x * 3.4, p.y * 6.8);
@@ -270,5 +336,7 @@ fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
 }
 
 fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
-    return seen(cell, Stage(vec3f(0.0, 1.72, 3.35), vec3f(0.0, 0.98, 0.0), 0.42, vec3f(-0.5, 0.9, 0.8), hex(0xFFEBCCu) * 0.9, hex(0xA8C4D8u) * 0.5, hex(0xA87A50u) * 0.4, 6.0, 9.0, vec3f(0.0), 0.0), at);
+    // The library card is wider, and closer to the rabbits.
+    let wide = select(0.42, 0.24, aspect > 2.0);
+    return seen(cell, Stage(vec3f(0.0, 1.72, 3.35), vec3f(0.0, 0.98, 0.0), wide, vec3f(-0.5, 0.9, 0.8), hex(0xFFEBCCu) * 0.9, hex(0xA8C4D8u) * 0.5, hex(0xA87A50u) * 0.4, 6.0, 9.0, vec3f(0.0), 0.0), at);
 }

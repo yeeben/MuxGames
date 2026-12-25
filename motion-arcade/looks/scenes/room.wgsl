@@ -35,16 +35,9 @@ fn legs(k0: Kid, lf: vec3f, lk: vec3f, rf: vec3f, rk: vec3f) -> Kid {
     return k;
 }
 
-fn jumping(k0: Kid) -> Kid {
-    return legs(k0, vec3f(-0.22, -0.66, -0.2), vec3f(-0.2, -0.36, 0.16), vec3f(0.22, -0.66, -0.2), vec3f(0.2, -0.36, 0.16));
-}
-
 fn people() -> i32 {
     switch SCENE {
-        case 8, 9: {
-            return 2;
-        }
-        case 7, 10, 14, 15, 16: {
+        case 7, 14: {
             return 3;
         }
         case 17: {
@@ -60,16 +53,6 @@ fn person(i: i32) -> Kid {
     let side = f32(i);
     var k = standing(vec3f(0.0, 0.55, 0.0), 0.62, i);
     switch SCENE {
-        case 4: {
-            k.at.x = 0.1;
-            k.mouth = 0.45;
-            return arms(k, vec3f(-0.42, -0.02, 0.2), vec3f(-0.42, 0.2, 0.0), vec3f(0.5, 0.36, 0.45), vec3f(0.42, 0.18, 0.2));
-        }
-        case 5: {
-            k.mouth = 0.5;
-            k = legs(k, vec3f(-0.34, -0.84, 0.05), vec3f(-0.3, -0.42, 0.12), vec3f(0.34, -0.84, 0.05), vec3f(0.3, -0.42, 0.12));
-            return arms(k, vec3f(-0.6, 0.7, 0.3), vec3f(-0.52, 0.4, 0.15), vec3f(0.66, 0.52, 0.3), vec3f(0.52, 0.3, 0.15));
-        }
         case 7: {
             // On one leg with arms out: two of them have it.
             k.at.x = -1.35 + 1.05 * side;
@@ -83,40 +66,6 @@ fn person(i: i32) -> Kid {
             k = legs(k, vec3f(-0.07, -0.88, 0.05), vec3f(-0.09, -0.45, 0.03), vec3f(0.12, -0.42, 0.1), vec3f(0.36, -0.2, 0.26));
             return arms(k, vec3f(-0.74, 0.46, 0.0), vec3f(-0.49, 0.45, 0.0), vec3f(0.74, 0.46, 0.0), vec3f(0.49, 0.45, 0.0));
         }
-        case 8: {
-            if i == 0 {
-                // Down under the log.
-                k.at = vec3f(-0.75, 0.3, 0.1);
-                k.mouth = 0.65;
-                k = legs(k, vec3f(-0.3, -0.48, 0.05), vec3f(-0.36, -0.12, 0.3), vec3f(0.3, -0.48, 0.05), vec3f(0.36, -0.12, 0.3));
-                return arms(k, vec3f(-0.3, 0.72, 0.3), vec3f(-0.5, 0.42, 0.15), vec3f(0.3, 0.72, 0.3), vec3f(0.5, 0.42, 0.15));
-            }
-            k.at.x = 0.72;
-            k.lean = 0.3;
-            k.tilt = -0.2;
-            k.mouth = 0.9;
-            k = legs(k, vec3f(-0.5, -0.82, 0.0), vec3f(-0.3, -0.45, 0.08), vec3f(0.22, -0.88, 0.05), vec3f(0.24, -0.44, 0.1));
-            return arms(k, vec3f(-0.6, 0.7, 0.1), vec3f(-0.48, 0.5, 0.0), vec3f(0.7, 0.35, 0.1), vec3f(0.5, 0.3, 0.05));
-        }
-        case 9: {
-            k.at = vec3f(-0.6 + 1.2 * side, 0.4, 1.3);
-            k.size = 0.66;
-            k.mouth = 1.35;
-            k.tilt = 0.16 - 0.32 * side;
-            return k;
-        }
-        case 10: {
-            k.at = vec3f(-0.95 + 0.95 * side, 0.55, 0.0);
-            k.mouth = 0.6;
-            if i != 1 {
-                k = jumping(k);
-                k.at.y = 0.76;
-                return arms(k, vec3f(-0.6, 0.42, 0.1), vec3f(-0.46, 0.22, 0.0), vec3f(0.6, 0.42, 0.1), vec3f(0.46, 0.22, 0.0));
-            }
-            k = jumping(k);
-            k.at.y = 0.72;
-            return arms(k, vec3f(-0.46, 0.9, 0.1), vec3f(-0.44, 0.6, 0.0), vec3f(0.46, 0.9, 0.1), vec3f(0.44, 0.6, 0.0));
-        }
         case 14: {
             // Running on the spot.
             k.at.x = -0.95 + 0.95 * side;
@@ -124,32 +73,6 @@ fn person(i: i32) -> Kid {
             let s = select(1.0, -1.0, i == 1);
             k = legs(k, vec3f(-0.14, -0.88 + 0.36 * max(s, 0.0), 0.05 - 0.2 * max(s, 0.0)), vec3f(-0.14, -0.45 + 0.12 * max(s, 0.0), 0.04 + 0.26 * max(s, 0.0)), vec3f(0.14, -0.88 + 0.36 * max(-s, 0.0), 0.05 - 0.2 * max(-s, 0.0)), vec3f(0.14, -0.45 + 0.12 * max(-s, 0.0), 0.04 + 0.26 * max(-s, 0.0)));
             return arms(k, vec3f(-0.36, 0.3 + 0.18 * s, 0.34), vec3f(-0.42, 0.14, 0.02), vec3f(0.36, 0.3 - 0.18 * s, 0.34), vec3f(0.42, 0.14, 0.02));
-        }
-        case 15: {
-            // Arms out to one side as the jaws of a hippo.
-            k.at.x = -1.15 + 1.15 * side;
-            k.mouth = 0.6;
-            let wide = array(0.34, 0.1, 0.4)[i];
-            return arms(k, vec3f(0.42, 0.42 + wide, 0.42), vec3f(0.05, 0.4 + 0.6 * wide, 0.34), vec3f(0.62, 0.36 - wide, 0.4), vec3f(0.42, 0.3 - 0.5 * wide, 0.2));
-        }
-        case 16: {
-            // Stopped dead, however they were.
-            k.at.x = -1.3 + 0.88 * side;
-            if i == 0 {
-                k.lean = -0.18;
-                k.mouth = 0.5;
-                return arms(k, vec3f(-0.6, 0.75, 0.1), vec3f(-0.5, 0.45, 0.0), vec3f(0.62, 0.05, 0.1), vec3f(0.48, 0.25, 0.0));
-            }
-            if i == 1 {
-                k.at.y = 0.5;
-                k.lean = 0.2;
-                k.mouth = 1.0;
-                k = legs(k, vec3f(-0.34, -0.8, 0.05), vec3f(-0.34, -0.38, 0.14), vec3f(0.3, -0.8, 0.05), vec3f(0.32, -0.38, 0.14));
-                return arms(k, vec3f(-0.66, 0.3, 0.2), vec3f(-0.5, 0.42, 0.0), vec3f(0.6, 0.86, 0.1), vec3f(0.5, 0.55, 0.0));
-            }
-            k = legs(k, vec3f(-0.1, -0.88, 0.05), vec3f(-0.1, -0.45, 0.03), vec3f(0.42, -0.62, -0.12), vec3f(0.26, -0.36, 0.14));
-            k.mouth = 0.05;
-            return arms(k, vec3f(-0.3, 1.0, 0.1), vec3f(-0.44, 0.65, 0.0), vec3f(0.3, 1.0, 0.1), vec3f(0.44, 0.65, 0.0));
         }
         case 17: {
             k.at.x = -1.45 + 0.97 * side;

@@ -560,18 +560,21 @@ impl Game for RedLight {
 
     fn render(&self, g: &mut Shapes, input: &Input) {
         let (w, u) = (g.w, g.unit());
+        let now = (input.now % 3600.0) as f32;
         let t = tuning(input.level);
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_quiet(g, now);
                 let last = if t.knock_out { "LOSE THEM ALL AND YOU ARE OUT".to_string() } else { format!("HEARTS YOU KEEP PAY {KEPT} EACH") };
                 let rules = format!("{:.0} SECONDS   MOVE ON RED AND LOSE 1 OF {} HEARTS   {last}", t.seconds, t.hearts);
                 let front = Front { title: "RED LIGHT GREEN LIGHT", tagline: "SHAKE ON GREEN TO SCORE. FREEZE ON RED.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                look::draw_emblem(g, w / 2.0, 206.0 * u, u);
                 party::people_line(g, input.bodies.len(), "PLAYS", "STAND BACK SO THE CAMERA SEES YOU.");
             }
             Phase::Playing => look::round(g, self, input),
             Phase::Over { .. } => {
+                look::draw_quiet(g, now);
                 let percent = |player: &Shaker| format!("{:.0}%", player.hardest * 100.0);
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
@@ -609,7 +612,7 @@ impl Game for RedLight {
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.65 } else { 0.3 }
+        if self.shell.playing() { 0.92 } else { 0.3 }
     }
 
     fn pointer(&self) -> Pointer {

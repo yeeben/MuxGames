@@ -147,7 +147,10 @@ fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&st
     input.bodies = bodies(people);
     game.update(&input, w, h, &mut Out::default());
     settle(&mut game, &mut input, w, h);
-    rec.shoot(names[0], 0x1B222C, |g| game.render(g, &input))?;
+    rec.shoot(names[0], 0x2A313C, |g| {
+                input.bodies.iter().for_each(|body| draw_body(g, body));
+                game.render(g, &input)
+            })?;
     input.confirm = true;
     game.update(&input, w, h, &mut Out::default());
 
@@ -169,7 +172,10 @@ fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&st
         let bar = game.obstacles().iter().any(|o| o.kind == Kind::Bar && o.warning == 0.0 && o.moving > o.crossing * 0.35);
         if bar && game.obstacles().len() >= 2 && !shot && game.clock() > 15.0 {
             shot = true;
-            rec.shoot(names[1], 0x1B222C, |g| game.render(g, &input))?;
+            rec.shoot(names[1], 0x2A313C, |g| {
+                input.bodies.iter().for_each(|body| draw_body(g, body));
+                game.render(g, &input)
+            })?;
         }
     }
     if !shot && strict() {
@@ -924,7 +930,34 @@ fn levels(rec: &mut Recorder) -> Result<(), String> {
     played
 }
 
-fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
+type Round = fn(&mut Recorder) -> Result<(), String>;
+
+/// Each game's scripted round, by the game's id.
+const ROUNDS: [(&str, Round); 18] = [
+    ("blade-rush", blade_rush),
+    ("bubble-pop", bubble_pop),
+    ("volleyball", volleyball),
+    ("catch", catch),
+    ("goalie", goalie),
+    ("whack-a-mole", whack_a_mole),
+    ("just-fruit", just_fruit),
+    ("pose-match", pose_match),
+    ("dodge", dodge),
+    ("open-wide", open_wide),
+    ("jump-rope", jump_rope),
+    ("hurdles", hurdles),
+    ("chop-chop", chop_chop),
+    ("drum-roll", drum_roll),
+    ("balloon-pump", balloon_pump),
+    ("hippo-chomp", hippo_chomp),
+    ("red-light", red_light),
+    ("dance-routine", dance_routine),
+];
+
+/// What else `--only` can name.
+const OTHERS: [(&str, Round); 2] = [("library", library), ("two-players", two_players)];
+
+fn run(dir: &Path, packed: Option<&Path>, only: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mut rec = Recorder {
         dir,
@@ -935,27 +968,21 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
         pictures: 0,
         quiet: false,
     };
+    if let Some(only) = only {
+        // Quick looks at a few games while working on them. This is no check.
+        for id in only.split(',') {
+            let (_, play) = ROUNDS.iter().chain(&OTHERS).find(|round| round.0 == id).ok_or(format!("There is no game called {id}."))?;
+            play(&mut rec)?;
+        }
+        println!("{} pictures in {}. Nothing else was checked.", rec.pictures, dir.display());
+        return Ok(());
+    }
     library(&mut rec)?;
     rec.samples.clear();
     rec.sounds = 0;
-    blade_rush(&mut rec)?;
-    bubble_pop(&mut rec)?;
-    volleyball(&mut rec)?;
-    catch(&mut rec)?;
-    goalie(&mut rec)?;
-    whack_a_mole(&mut rec)?;
-    just_fruit(&mut rec)?;
-    pose_match(&mut rec)?;
-    dodge(&mut rec)?;
-    open_wide(&mut rec)?;
-    jump_rope(&mut rec)?;
-    hurdles(&mut rec)?;
-    chop_chop(&mut rec)?;
-    drum_roll(&mut rec)?;
-    balloon_pump(&mut rec)?;
-    hippo_chomp(&mut rec)?;
-    red_light(&mut rec)?;
-    dance_routine(&mut rec)?;
+    for (_, play) in ROUNDS {
+        play(&mut rec)?;
+    }
     fruit_sheet(&mut rec)?;
     host_screens(&mut rec)?;
     two_players(&mut rec)?;
@@ -971,15 +998,16 @@ fn run(dir: &Path, packed: Option<&Path>) -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (dir, packed) = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [dir] => (PathBuf::from(dir), None),
-        [dir, "--packages", folder] => (PathBuf::from(dir), Some(PathBuf::from(folder))),
+    let (dir, packed, only) = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [dir] => (PathBuf::from(dir), None, None),
+        [dir, "--packages", folder] => (PathBuf::from(dir), Some(PathBuf::from(folder)), None),
+        [dir, "--only", ids] => (PathBuf::from(dir), None, Some(ids.to_string())),
         _ => {
-            eprintln!("arcade-check DIR [--packages FOLDER]\n  Plays scripted rounds of the built-in games and saves pictures and sound to DIR.\n  With --packages, also loads and tries every game package in FOLDER.");
+            eprintln!("arcade-check DIR [--packages FOLDER | --only GAME,GAME]\n  Plays scripted rounds of the built-in games and saves pictures and sound to DIR.\n  With --packages, also loads and tries every game package in FOLDER.\n  With --only, plays only the rounds of those games, by their ids.");
             std::process::exit(2);
         }
     };
-    if let Err(e) = run(&dir, packed.as_deref()) {
+    if let Err(e) = run(&dir, packed.as_deref(), only.as_deref()) {
         eprintln!("Check failed: {e}");
         std::process::exit(1);
     }

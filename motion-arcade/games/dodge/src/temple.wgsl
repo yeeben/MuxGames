@@ -1,18 +1,17 @@
-// Dodge: a temple full of traps. Picture 1 is a stone head on its way down.
+// A temple full of traps. Picture 0 is the temple, with nothing where the
+// camera picture shows; 1 is a stone head on its way down, and 2 a log that
+// swings across, its front end to the right.
 
 const STONE = 1.0;
 const EYES = 2.0;
 const LOG = 3.0;
 const CUT = 4.0;
-const ROPE = 5.0;
 const LEAFY = 6.0;
 const IRON = 7.0;
 const FLOOR = 8.0;
 const FANG = 9.0;
 const FROG = 10.0;
 const PUPIL = 11.0;
-const HEAD = 12.0;
-const FLAME = 13.0;
 
 // A grumpy carved face, about 1 across.
 fn mask(p: vec3f) -> vec2f {
@@ -43,7 +42,24 @@ fn vine(p: vec3f, long: f32, seed: f32) -> f32 {
     return min(d, leaf(turn_y(turn_z(p - at, 0.7 * s), 0.5 * s))) * 0.8;
 }
 
+// A log on its iron bands, about 11.4 long and 1.6 thick.
+fn log_of(p0: vec3f) -> vec2f {
+    // Turned a little, so that its cut end shows.
+    let p = turn_y(p0, 0.2);
+    let bark = limb(p, vec3f(-4.95, 0.0, 0.0), vec3f(6.0, 0.0, 0.0), 0.7, 0.78);
+    let grooves = 0.075 * abs(sin(atan2(p.y, p.z) * 9.0 + 3.0 * bumps2(vec2f(p.x * 0.55, 1.0))));
+    var hit = vec2f(max(bark + grooves, p.x - 5.35) * 0.8, LOG);
+    hit = nearer(hit, vec2f(drum(turn_z(p - vec3f(5.35, 0.0, 0.0), 1.5708), 0.71, 0.03, 0.0), CUT));
+    for (var i = 0; i < 2; i++) {
+        hit = nearer(hit, vec2f(drum(turn_z(p - vec3f(4.1 - 7.3 * f32(i), 0.0, 0.0), 1.5708), 0.86, 0.2, 0.05), IRON));
+    }
+    return hit;
+}
+
 fn map(cell: i32, p: vec3f) -> vec2f {
+    if cell == 2 {
+        return log_of(p);
+    }
     if cell == 1 {
         let m = mask(p / 1.45);
         var hit = vec2f(m.x * 1.45, m.y);
@@ -51,7 +67,7 @@ fn map(cell: i32, p: vec3f) -> vec2f {
         return nearer(hit, vec2f((egg(p - vec3f(0.0, 0.62, -0.02), vec3f(0.55, 0.13, 0.27)) + 0.07 * bumps3(p * 13.0)) * 0.7, LEAFY));
     }
     // Pillars of blocks, and a lintel with faces.
-    let side = vec3f(abs(p.x) - 1.42, p.y, p.z - 1.15);
+    let side = vec3f(abs(p.x) - 1.55, p.y, p.z - 1.15);
     let row = (fract(p.y / 0.31) - 0.5) * 0.31;
     let id = floor(p.y / 0.31);
     var stone = block(vec3f(side.x + 0.02 * (hash2(vec2f(id, sign(p.x))) - 0.5), row, side.z), vec3f(0.19, 0.147, 0.19), 0.02);
@@ -70,7 +86,7 @@ fn map(cell: i32, p: vec3f) -> vec2f {
     }
     // Vines.
     for (var i = 0; i < 9; i++) {
-        let x = array(-1.3, -1.12, -1.21, -0.66, -0.28, 0.44, 0.74, 1.13, 1.28)[i];
+        let x = array(-1.42, -1.26, -1.34, -0.66, -0.28, 0.44, 0.74, 1.26, 1.41)[i];
         let long = array(0.95, 0.42, 0.62, 0.24, 0.16, 0.2, 0.3, 0.55, 1.05)[i];
         hit = nearer(hit, vec2f(vine(p - vec3f(x, 1.76, 1.4), long, f32(i)), LEAFY));
     }
@@ -79,19 +95,8 @@ fn map(cell: i32, p: vec3f) -> vec2f {
     let slab = vec2f((fract(f.x / 0.52) - 0.5) * 0.52, f.y);
     hit = nearer(hit, vec2f(block(vec3f(slab.x, p.y - 0.1 - 0.02 * hash1(floor(f.x / 0.52)), p.z - 1.32), vec3f(0.245, 0.09, 0.32), 0.03) + 0.01 * bumps3(p * 11.0), FLOOR));
     hit = nearer(hit, vec2f(max(p.y - 0.13 + 0.05 * bumps3(p * 26.0), max(1.0 - p.z, p.z - 1.66)) * 0.7, LEAFY));
-    // The log, on its ropes.
-    let l = p - vec3f(0.0, 1.21, 0.42);
-    let bark = limb(l, vec3f(-3.0, 0.03, 0.0), vec3f(-0.12, 0.0, 0.0), 0.135, 0.135);
-    let grooves = 0.012 * abs(sin(atan2(l.y, l.z) * 9.0 + 3.0 * bumps2(vec2f(l.x * 3.0, 1.0))));
-    hit = nearer(hit, vec2f(max(bark + grooves, l.x + 0.1) * 0.8, LOG));
-    hit = nearer(hit, vec2f(drum(turn_z(l - vec3f(-0.1, 0.0, 0.0), 1.5708), 0.122, 0.006, 0.0), CUT));
-    for (var i = 0; i < 2; i++) {
-        let x = -0.36 - 1.05 * f32(i);
-        hit = nearer(hit, vec2f(drum(turn_z(l - vec3f(x, 0.0, 0.0), 1.5708), 0.15, 0.035, 0.01), IRON));
-        hit = nearer(hit, vec2f(limb(l, vec3f(x, 0.13, 0.0), vec3f(x - 0.3, 1.4, -0.1), 0.017, 0.017) + 0.003 * sin(l.y * 130.0), ROPE));
-    }
     // Torches, and a frog who has seen it all before.
-    let t = vec3f(abs(p.x) - 1.2, p.y - 0.95, p.z - 1.38);
+    let t = vec3f(abs(p.x) - 1.27, p.y - 0.95, p.z - 1.38);
     hit = nearer(hit, vec2f(limb(t, vec3f(0.04, -0.13, -0.05), vec3f(0.0, 0.04, 0.0), 0.017, 0.028), LOG));
     hit = nearer(hit, vec2f(drum(t - vec3f(0.0, 0.05, 0.0), 0.037, 0.022, 0.006), IRON));
     let g = turn_y(p - vec3f(0.66, 0.27, 1.4), 0.2);
@@ -115,14 +120,13 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             return plain(select(hex(0xFFB02Eu), hex(0xF4EDD8u), cell == 1), select(3.6, 0.6, cell == 1));
         }
         case 3: {
-            return plain(mix(hex(0x6A4226u), hex(0xC48E56u), bumps3(p * vec3f(5.0, 30.0, 30.0))), 0.08);
+            // The log, and what the torches are made of, which is smaller.
+            let fine = select(vec3f(5.0, 30.0, 30.0), vec3f(1.0, 6.0, 6.0), cell == 2);
+            return plain(mix(hex(0x6A4226u), hex(0xC48E56u), bumps3(p * fine)), 0.08);
         }
         case 4: {
-            let r = length(p.yz - vec2f(1.21, 0.42));
-            return plain(mix(hex(0xE8BE84u), hex(0xB07A42u), smoothstep(0.2, 0.8, fract(r * 36.0 + 0.3 * bumps2(p.yz * 20.0)))), 0.1);
-        }
-        case 5: {
-            return plain(hex(0xC2A26Au), 0.05);
+            let q = turn_y(p, 0.2);
+            return plain(mix(hex(0xE8BE84u), hex(0xB07A42u), smoothstep(0.2, 0.8, fract(length(q.yz) * 6.0 + 0.3 * bumps2(q.yz * 3.5)))), 0.1);
         }
         case 6: {
             return plain(mix(hex(0x2B6A22u), hex(0x8CC043u), bumps3(p * 21.0)), 0.35);
@@ -143,7 +147,7 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
 }
 
 fn lamps(cell: i32, p: vec3f, n: vec3f, eye: vec3f, color: vec3f, gloss: f32) -> vec3f {
-    return lamp(p, n, eye, color, gloss, vec3f(-1.12, 1.1, 1.62), hex(0xFF9A3Cu) * 1.7, 0.4) + lamp(p, n, eye, color, gloss, vec3f(1.12, 1.1, 1.62), hex(0xFF9A3Cu) * 1.7, 0.4);
+    return lamp(p, n, eye, color, gloss, vec3f(-1.19, 1.1, 1.62), hex(0xFF9A3Cu) * 1.7, 0.4) + lamp(p, n, eye, color, gloss, vec3f(1.19, 1.1, 1.62), hex(0xFF9A3Cu) * 1.7, 0.4);
 }
 
 fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
@@ -151,5 +155,9 @@ fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
 }
 
 fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
+    if aspect > 2.0 {
+        // On the library card: nearer, so that the pillars are at its ends.
+        return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 1.42, 0.0), 0.28, vec3f(-0.35, 0.8, 0.95), hex(0xFFF0C8u) * 1.45, hex(0x9CC8B0u) * 0.7, hex(0x8A8A4Au) * 0.4, 7.0, 8.0, vec3f(0.0), 0.0), at);
+    }
     return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 0.86, 0.0), 0.44, vec3f(-0.35, 0.8, 0.95), hex(0xFFF0C8u) * 1.45, hex(0x9CC8B0u) * 0.7, hex(0x8A8A4Au) * 0.4, 7.0, 8.0, vec3f(0.0), 0.0), at);
 }

@@ -9,9 +9,11 @@
 //! lose points, so shut your mouth or move away. A round lasts 45 seconds,
 //! and things fall faster and more often as it goes.
 
+mod look;
+
 use arcade_sdk::fruit;
 use arcade_sdk::party::{self, Roster, Seat};
-use arcade_sdk::ui::{self, AMBER, Front, GREEN, MUTED, PAPER, Phase, Popups, Shell, Standing};
+use arcade_sdk::ui::{self, AMBER, Front, GREEN, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Face, Game, Input, Level, Out, Rng, Sfx, Shapes, Wave, distance_to_stretch, note, rgb};
 
 pub const ROUND_SECONDS: f32 = 45.0;
@@ -40,7 +42,7 @@ pub const GROSS: (f32, f32) = (0.2, 0.3);
 /// How far to either side of a player's mouth their things fall, in face radii.
 pub const SPREAD: f32 = 3.0;
 const RED: u32 = 0xFF4D5E;
-const SICK: u32 = 0x8BC34A;
+const SICK: u32 = 0xA6D83A;
 
 /// The numbers that differ between the difficulty levels. Pairs are the
 /// value at the start and at the end of the round.
@@ -72,7 +74,9 @@ fn lerp(range: (f32, f32), k: f32) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Fruit(fruit::Kind),
+    Burger,
     Donut,
+    Fries,
     Cookie,
     Sock,
     FishBone,
@@ -86,13 +90,12 @@ impl Kind {
         Kind::GROSS.contains(&self)
     }
 
-    /// Something good to eat: one of the eleven fruit, a donut or a cookie.
+    /// What the diner cooks.
+    pub const COOKED: [Kind; 4] = [Kind::Burger, Kind::Donut, Kind::Fries, Kind::Cookie];
+
+    /// Something good to eat: as often off the menu as one of the eleven fruit.
     fn food(rng: &mut Rng) -> Kind {
-        match rng.below(fruit::Kind::FRUIT.len() + 4) {
-            i if i < fruit::Kind::FRUIT.len() => Kind::Fruit(fruit::Kind::FRUIT[i]),
-            i if (i - fruit::Kind::FRUIT.len()) % 2 == 0 => Kind::Donut,
-            _ => Kind::Cookie,
-        }
+        if rng.below(2) == 0 { Kind::COOKED[rng.below(Kind::COOKED.len())] } else { Kind::Fruit(fruit::Kind::FRUIT[rng.below(fruit::Kind::FRUIT.len())]) }
     }
 }
 
@@ -292,6 +295,9 @@ impl OpenWide {
                 (eater.eaten, eater.streak, eater.chomp) = (eater.eaten + 1, eater.streak + 1, 1.0);
                 eater.best_streak = eater.best_streak.max(eater.streak);
                 self.popups.add(face.center.0, above, format!("+{points}"), GREEN);
+                if eater.streak >= 3 {
+                    self.popups.add(face.center.0, above + 52.0 * u, format!("{} IN A ROW", eater.streak), AMBER);
+                }
                 let step = eater.streak.min(10) as f32;
                 out.play_at(Sfx::new(Wave::Noise, 1800.0, 600.0, 0.07, 0.3), thing.x, w);
                 out.play_at(Sfx::new(Wave::Triangle, note(3.0 + step), note(3.0 + step), 0.12, 0.25).after(0.04), thing.x, w);
@@ -343,8 +349,11 @@ impl Game for OpenWide {
 
     fn render(&self, g: &mut Shapes, input: &Input) {
         let (w, u) = (g.w, g.unit());
+        let now = (input.now % 3600.0) as f32;
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_light(g);
+                look::draw_diner(g, now, 0.0);
                 let t = tuning(input.level);
                 let tagline = if t.must_open {
                     "OPEN WIDE UNDER THE FOOD. SHUT YOUR MOUTH FOR ANYTHING GROSS."
@@ -353,7 +362,7 @@ impl Game for OpenWide {
                 };
                 let rules = format!("45 SECONDS   EVERY BITE IN A ROW SCORES MORE   GROSS THINGS COST {GROSS_COST} POINTS");
                 self.shell.draw_ready(g, input, &Front { title: "OPEN WIDE", tagline, rules: &rules });
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                look::draw_emblem(g, w / 2.0, 146.0 * u, u, now);
                 let people = match input.faces.len() {
                     0 => ("NO FACE IN VIEW YET. COME NEAR ENOUGH FOR THE CAMERA TO SEE YOUR MOUTH.".to_string(), AMBER),
                     1 => ("1 FACE IN VIEW. EVERYONE IN VIEW PLAYS, UP TO 4.".to_string(), GREEN),
@@ -361,8 +370,10 @@ impl Game for OpenWide {
                 };
                 g.text_centered(w / 2.0, 552.0 * u, 2.4 * u, &people.0, rgb(people.1, 1.0));
             }
-            Phase::Playing => self.render_round(g, input),
+            Phase::Playing => self.render_round(g, input, now),
             Phase::Over { .. } => {
+                look::draw_light(g);
+                look::draw_diner(g, now, 0.0);
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
                         .players
@@ -391,7 +402,7 @@ impl Game for OpenWide {
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.85 } else { 0.3 }
+        if self.shell.playing() { 0.92 } else { 0.3 }
     }
 
     fn in_play(&self) -> bool {
@@ -404,9 +415,11 @@ impl Game for OpenWide {
 }
 
 impl OpenWide {
-    fn render_round(&self, g: &mut Shapes, input: &Input) {
+    fn render_round(&self, g: &mut Shapes, input: &Input, now: f32) {
         let (w, h, u) = (g.w, g.h, g.unit());
         let t = tuning(self.level);
+        look::draw_light(g);
+        look::draw_diner(g, now, self.players.seats.iter().map(|seat| seat.data.chomp).fold(0.0, f32::max));
 
         // A face that is not a player's, ringed in grey.
         for face in &input.faces {
@@ -415,23 +428,22 @@ impl OpenWide {
             }
         }
         // Each player: their tag over their head, and a ring round their mouth
-        // that is green while it will eat.
+        // that glows while it will eat.
         for seat in &self.players.seats {
             let (eater, Some(face)) = (&seat.data, seat.data.face) else { continue };
             party::head_tag(g, (face.center.0, face.center.1, face.radius * 1.15), &seat.tag(), seat.color(), 1.0);
             if eater.sick > 0.0 {
-                g.circle(face.center.0, face.center.1, face.radius * 1.15, rgb(SICK, 0.38 * eater.sick));
+                look::draw_sick(g, face.center.0, face.center.1, face.radius * 1.15, eater.sick);
             }
             let reach = eater.reach(&t);
-            let (color, alpha) = if eater.open { (GREEN, 1.0) } else { (PAPER, 0.55) };
-            g.arc(face.mouth.0, face.mouth.1, reach * (1.0 + 0.25 * eater.chomp), (4.0 + 4.0 * eater.chomp) * u, 1.0, rgb(color, alpha));
+            look::draw_mouth(g, face.mouth.0, face.mouth.1, reach, seat.color(), eater.open, eater.chomp);
             if t.must_open && !eater.open && self.countdown <= 0.0 && self.clock < 8.0 {
-                g.text_centered(face.mouth.0, face.mouth.1 + reach + 10.0 * u, 2.2 * u, "OPEN WIDE", rgb(PAPER, 0.9));
+                ui::callout(g, face.mouth.0, face.mouth.1 + reach + 10.0 * u, 2.6 * u, "OPEN WIDE", PAPER, 1.0);
             }
         }
 
         for thing in &self.things {
-            draw_thing(g, thing.kind, thing.x, thing.y, thing.r, thing.rot);
+            look::draw_thing(g, thing.kind, thing.x, thing.y, thing.r, thing.rot, now);
         }
 
         ui::timer_bar(g, if self.countdown > 0.0 { ROUND_SECONDS } else { ROUND_SECONDS - self.clock }, ROUND_SECONDS);
@@ -441,14 +453,14 @@ impl OpenWide {
         }
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(MUTED, 1.0));
+            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
         }
         self.popups.draw(g);
 
         if self.countdown > 0.0 {
-            g.text_centered(w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
+            ui::callout(g, w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
             let how = if t.must_open { "OPEN WIDE FOR FOOD.   SHUT YOUR MOUTH FOR ANYTHING GROSS." } else { "CATCH THE FOOD IN YOUR MOUTH.   KEEP AWAY FROM ANYTHING GROSS." };
-            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, how, rgb(MUTED, 1.0));
+            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, how, rgb(PAPER, 1.0));
         }
         if input.faces.is_empty() {
             g.text_centered(w / 2.0, h - 120.0 * u, 3.0 * u, "COME NEAR ENOUGH FOR THE CAMERA TO SEE YOUR FACE", rgb(AMBER, 1.0));
@@ -458,117 +470,7 @@ impl OpenWide {
     }
 }
 
-/// Wavy green lines rising from something that smells.
-fn stink(g: &mut Shapes, x: f32, y: f32, r: f32) {
-    g.circle(x, y, r * 1.25, rgb(SICK, 0.22));
-    for side in [-0.55, 0.0, 0.55] {
-        let mut from = (x + side * r, y - r * 0.75);
-        for step in 1..=4 {
-            let k = step as f32;
-            let to = (x + side * r + (k * 1.7).sin() * r * 0.16, y - r * (0.75 + 0.2 * k));
-            g.line(from.0, from.1, to.0, to.1, r * 0.09, rgb(SICK, 0.85 - 0.15 * k));
-            from = to;
-        }
-    }
-}
-
-/// Draws one falling thing, centred on (`x`, `y`) with radius `r`.
-pub fn draw_thing(g: &mut Shapes, kind: Kind, x: f32, y: f32, r: f32, rot: f32) {
-    // A point in the thing's own space, where 1.0 is its radius.
-    let (sin, cos) = rot.sin_cos();
-    let at = |dx: f32, dy: f32| (x + (dx * cos - dy * sin) * r, y + (dx * sin + dy * cos) * r);
-    match kind {
-        Kind::Fruit(kind) => fruit::draw(g, kind, x, y, r, rot, false),
-        Kind::Donut => {
-            g.arc(x, y, r * 0.62, r * 0.76, 1.0, rgb(0xC98B4B, 1.0));
-            g.arc(x, y, r * 0.62, r * 0.5, 1.0, rgb(0xFF8FC7, 1.0));
-            let sprinkles = [(0.0, -0.62, 0x4D8DFF), (0.55, -0.3, 0xFFF3A6), (0.5, 0.4, 0x7BD88F), (-0.1, 0.64, 0xFFFFFF), (-0.6, 0.2, 0x4D8DFF), (-0.45, -0.45, 0xFFF3A6)];
-            for (i, (dx, dy, color)) in sprinkles.into_iter().enumerate() {
-                let p = at(dx, dy);
-                g.bar(p.0, p.1, r * 0.1, r * 0.04, rot + i as f32 * 1.1, rgb(color, 1.0));
-            }
-        }
-        Kind::Cookie => {
-            g.circle(x, y, r, rgb(0xB9783A, 1.0));
-            g.circle(x, y, r * 0.9, rgb(0xD9A05B, 1.0));
-            for (dx, dy, size) in [(-0.4, -0.3, 0.16), (0.3, -0.45, 0.13), (0.45, 0.2, 0.17), (-0.15, 0.4, 0.14), (-0.55, 0.25, 0.1), (0.05, -0.05, 0.12)] {
-                let p = at(dx, dy);
-                g.circle(p.0, p.1, r * size, rgb(0x5A3418, 1.0));
-            }
-        }
-        Kind::Sock => {
-            stink(g, x, y, r);
-            // The leg, the heel and the foot, with a striped cuff.
-            let (top, heel, toe) = (at(-0.25, -0.85), at(-0.25, 0.35), at(0.55, 0.55));
-            g.line(top.0, top.1, heel.0, heel.1, r * 0.62, rgb(0xB8B59A, 1.0));
-            g.circle(top.0, top.1, r * 0.31, rgb(0xB8B59A, 1.0));
-            g.line(heel.0, heel.1, toe.0, toe.1, r * 0.62, rgb(0xB8B59A, 1.0));
-            g.circle(heel.0, heel.1, r * 0.31, rgb(0x8E8B70, 1.0));
-            for dy in [-0.8, -0.58] {
-                let p = at(-0.25, dy);
-                g.bar(p.0, p.1, r * 0.31, r * 0.06, rot, rgb(0xD9534F, 1.0));
-            }
-            let stain = at(0.2, 0.48);
-            g.circle(stain.0, stain.1, r * 0.13, rgb(0x7A8450, 1.0));
-        }
-        Kind::FishBone => {
-            stink(g, x, y, r);
-            let bone = rgb(0xEDE8D8, 1.0);
-            let (head, tail) = (at(-0.6, 0.0), at(0.6, 0.0));
-            g.line(head.0, head.1, tail.0, tail.1, r * 0.1, bone);
-            for (i, dx) in [-0.2, 0.05, 0.3].into_iter().enumerate() {
-                let long = 0.42 - 0.08 * i as f32;
-                let (a, b) = (at(dx, -long), at(dx + 0.1, long));
-                g.line(a.0, a.1, b.0, b.1, r * 0.08, bone);
-            }
-            g.circle(head.0, head.1, r * 0.3, bone);
-            let eye = at(-0.66, -0.06);
-            g.circle(eye.0, eye.1, r * 0.08, rgb(0x2B2B33, 1.0));
-            let (up, down) = (at(0.92, -0.36), at(0.92, 0.36));
-            g.line(tail.0, tail.1, up.0, up.1, r * 0.1, bone);
-            g.line(tail.0, tail.1, down.0, down.1, r * 0.1, bone);
-        }
-        Kind::Bug => {
-            stink(g, x, y, r);
-            let dark = rgb(0x2B2B33, 1.0);
-            for dy in [-0.3, 0.05, 0.4] {
-                let (a, b) = (at(-0.85, dy - 0.15), at(0.85, dy - 0.15));
-                let (ka, kb) = (at(-0.55, dy), at(0.55, dy));
-                g.line(a.0, a.1, ka.0, ka.1, r * 0.07, dark);
-                g.line(ka.0, ka.1, kb.0, kb.1, r * 0.07, dark);
-                g.line(kb.0, kb.1, b.0, b.1, r * 0.07, dark);
-            }
-            let (body, head) = (at(0.0, 0.12), at(0.0, -0.6));
-            g.ellipse(body.0, body.1, r * 0.5, r * 0.64, rot, rgb(0x5B3A1E, 1.0));
-            g.ellipse(body.0, body.1, r * 0.04, r * 0.6, rot, dark);
-            g.circle(head.0, head.1, r * 0.26, dark);
-            for side in [-1.0, 1.0] {
-                let (a, b) = (at(side * 0.1, -0.8), at(side * 0.4, -1.05));
-                g.line(a.0, a.1, b.0, b.1, r * 0.05, dark);
-                let shine = at(side * 0.22, -0.05);
-                g.ellipse(shine.0, shine.1, r * 0.1, r * 0.2, rot, rgb(0x8A5A30, 1.0));
-            }
-        }
-    }
-}
-
-/// The picture on this game's library card: a face with its mouth open
-/// under falling food, and a smelly sock to one side.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let color = party::COLORS[0];
-    let (x, y, r) = (cx - 10.0 * u, cy + 14.0 * u, 44.0 * u);
-    g.circle(x, y, r, rgb(color, 1.0));
-    for side in [-1.0, 1.0] {
-        g.circle(x + side * r * 0.36, y - r * 0.28, r * 0.12, rgb(0x0E1116, 1.0));
-    }
-    g.ellipse(x, y + r * 0.34, r * 0.34, r * 0.4, 0.0, rgb(0x0E1116, 1.0));
-    g.ellipse(x, y + r * 0.52, r * 0.2, r * 0.16, 0.0, rgb(0xFF6B81, 1.0));
-    draw_thing(g, Kind::Fruit(fruit::Kind::Strawberry), x + 2.0 * u, cy - 44.0 * u, 16.0 * u, 0.2);
-    draw_thing(g, Kind::Donut, cx - 110.0 * u, cy - 26.0 * u, 22.0 * u, 0.4);
-    draw_thing(g, Kind::Cookie, cx + 78.0 * u, cy - 38.0 * u, 19.0 * u, 0.0);
-    draw_thing(g, Kind::Sock, cx + 132.0 * u, cy + 22.0 * u, 24.0 * u, -0.2);
-}
-
+pub use look::cover;
 arcade_sdk::export_game!(open_wide, OpenWide, cover);
 
 /// A face in the middle of the picture at (`x`, `y`), `radius` from its
@@ -835,10 +737,11 @@ mod tests {
     fn every_kind_of_thing_can_be_drawn_and_only_three_are_gross() {
         let mut g = Shapes::new(W, H);
         let mut kinds: Vec<Kind> = fruit::Kind::FRUIT.iter().map(|&f| Kind::Fruit(f)).collect();
-        kinds.extend([Kind::Donut, Kind::Cookie, Kind::Sock, Kind::FishBone, Kind::Bug]);
+        kinds.extend(Kind::COOKED);
+        kinds.extend(Kind::GROSS);
         for kind in &kinds {
             let before = g.len();
-            draw_thing(&mut g, *kind, 200.0, 200.0, 40.0, 0.3);
+            look::draw_thing(&mut g, *kind, 200.0, 200.0, 40.0, 0.3, 0.0);
             assert!(g.len() > before, "{kind:?} draws nothing");
         }
         assert_eq!(kinds.iter().filter(|k| k.is_gross()).count(), 3);

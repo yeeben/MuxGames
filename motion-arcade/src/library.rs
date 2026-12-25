@@ -206,9 +206,12 @@ impl Library {
         let card_w = 400.0 * u * self.scale;
         let shown = self.on_page();
         let count = shown.len();
-        for (i, index) in shown.clone().enumerate() {
-            let (row, column) = (i / 3, i % 3);
-            let in_row = (count - row * 3).min(3);
+        // The cards on the other pages too, so that a page is in order on the
+        // frame that it is turned to.
+        let all = self.cards.len();
+        for index in 0..all {
+            let (row, column) = (index % PER_PAGE / 3, index % 3);
+            let in_row = (all - (index - column)).min(3);
             let row_w = in_row as f32 * card_w + (in_row - 1) as f32 * gap;
             self.cards[index].place(w / 2.0 - row_w / 2.0 + column as f32 * (card_w + gap), top + row as f32 * (card_h + gap), card_w, card_h);
         }

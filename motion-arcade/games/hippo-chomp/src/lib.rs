@@ -13,9 +13,11 @@
 //! Everything is measured in the player's own shoulder widths, so a small
 //! child far from the camera and an adult close to it open just as wide.
 
-use arcade_sdk::fruit::{self, Kind};
+mod look;
+
+use arcade_sdk::fruit::Kind;
 use arcade_sdk::party::{self, Roster, Spot};
-use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
+use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
 pub const ROUND_SECONDS: f32 = 60.0;
@@ -305,7 +307,7 @@ impl HippoChomp {
             }
             hippo.eaten += bitten;
             hippo.most = hippo.most.max(bitten);
-            let text = if bitten > 1 { format!("+{bitten}!") } else { "+1".to_string() };
+            let text = if bitten > 1 { format!("CHOMP! +{bitten}!") } else { "CHOMP! +1".to_string() };
             self.popups.add(mouth.0, mouth.1 - reach - 30.0 * h / 900.0, text, GREEN);
             out.play_at(Sfx::new(Wave::Square, 150.0, 70.0, 0.12, 0.3), mouth.0, w);
             for bite in 0..bitten.min(4) {
@@ -342,14 +344,18 @@ impl Game for HippoChomp {
         let t = tuning(input.level);
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_light(g);
+                look::draw_river(g);
                 let rules = format!("{:.0} SECONDS   HOLD YOUR HANDS APART, THEN CLAP THEM SHUT ON THE FRUIT", t.seconds);
                 let front = Front { title: "HIPPO CHOMP", tagline: "YOUR ARMS ARE THE JAWS OF A HIPPO. CHOMP THE MOST FRUIT.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                look::draw_emblem(g, w / 2.0, 118.0 * u, u);
                 party::people_line(g, input.bodies.len(), "GETS A HIPPO", "STAND BACK SO THE CAMERA SEES YOUR ARMS.");
             }
             Phase::Playing => self.render_round(g, input),
             Phase::Over { .. } => {
+                look::draw_light(g);
+                look::draw_river(g);
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
                         .players
@@ -378,7 +384,7 @@ impl Game for HippoChomp {
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.6 } else { 0.3 }
+        if self.shell.playing() { 0.92 } else { 0.3 }
     }
 
     fn pointer(&self) -> Pointer {
@@ -394,73 +400,17 @@ impl Game for HippoChomp {
     }
 }
 
-/// A colour mixed towards black: `keep` 1 leaves it as it is.
-fn shade(color: u32, keep: f32) -> u32 {
-    let part = |shift: u32| (((color >> shift) & 0xFF) as f32 * keep) as u32;
-    (part(16) << 16) | (part(8) << 8) | part(0)
-}
-
-const MOUTH: u32 = 0xB5304F;
-const TONGUE: u32 = 0xF08AA0;
-const TOOTH: u32 = 0xFFF8E7;
-
-/// A hippo's head as two jaws: the top one on `top` and the bottom one on
-/// `bottom`, each `size` across the player's shoulders, with `axis` the way
-/// from the bottom jaw to the top one. With the two together it is a whole
-/// head; apart, the mouth is open between them. `inside` draws the mouth
-/// itself, to go behind the fruit, and the rest goes in front of it.
-fn draw_jaws(g: &mut Shapes, top: (f32, f32), bottom: (f32, f32), axis: (f32, f32), size: f32, color: u32, inside: bool) {
-    let (rx, ry) = (0.62 * size, 0.5 * size);
-    let across = (-axis.1, axis.0);
-    let rot = across.1.atan2(across.0);
-    // A point `a` head-widths across and `b` head-heights out from a jaw.
-    let at = |from: (f32, f32), a: f32, b: f32| (from.0 + across.0 * a * rx + axis.0 * b * ry, from.1 + across.1 * a * rx + axis.1 * b * ry);
-    if inside {
-        let gap = (top.0 - bottom.0).hypot(top.1 - bottom.1);
-        if gap > 0.1 * size {
-            g.bar((top.0 + bottom.0) / 2.0, (top.1 + bottom.1) / 2.0, rx * 0.86, gap / 2.0, rot, rgb(MOUTH, 0.5));
-        }
-        return;
-    }
-    let dark = shade(color, 0.62);
-
-    // The bottom jaw: tusks and a tongue, then the chin over them.
-    for side in [-1.0, 1.0] {
-        let tusk = at(bottom, side * 0.56, 0.24);
-        g.bar(tusk.0, tusk.1, rx * 0.09, ry * 0.3, rot, rgb(TOOTH, 1.0));
-    }
-    let tongue = at(bottom, 0.0, 0.04);
-    g.ellipse(tongue.0, tongue.1, rx * 0.5, ry * 0.2, rot, rgb(TONGUE, 1.0));
-    g.set_clip(0, bottom.0, bottom.1, -axis.0, -axis.1);
-    g.ellipse(bottom.0, bottom.1, rx * 0.94, ry * 0.72, rot, rgb(shade(color, 0.82), 1.0));
-    g.clear_clip(0);
-
-    // The top jaw: ears and eye bumps behind, two teeth, then the snout.
-    for side in [-1.0, 1.0] {
-        let ear = at(top, side * 0.8, 0.9);
-        g.circle(ear.0, ear.1, rx * 0.19, rgb(dark, 1.0));
-        g.circle(ear.0, ear.1, rx * 0.1, rgb(TONGUE, 1.0));
-        let bump = at(top, side * 0.42, 0.9);
-        g.circle(bump.0, bump.1, rx * 0.25, rgb(color, 1.0));
-        let tooth = at(top, side * 0.46, -0.14);
-        g.bar(tooth.0, tooth.1, rx * 0.1, ry * 0.18, rot, rgb(TOOTH, 1.0));
-    }
-    g.set_clip(0, top.0, top.1, axis.0, axis.1);
-    g.ellipse(top.0, top.1, rx, ry, rot, rgb(color, 1.0));
-    g.clear_clip(0);
-    for side in [-1.0, 1.0] {
-        let nostril = at(top, side * 0.3, 0.4);
-        g.ellipse(nostril.0, nostril.1, rx * 0.11, ry * 0.09, rot, rgb(dark, 1.0));
-        let eye = at(top, side * 0.42, 0.96);
-        g.circle(eye.0, eye.1, rx * 0.14, rgb(0xFFFFFF, 1.0));
-        g.circle(eye.0, eye.1, rx * 0.07, rgb(0x10131A, 1.0));
-    }
+/// Where a player's hippo is on the screen, while their hands can be seen.
+fn head(hippo: &Hippo, color: u32) -> Option<look::Head> {
+    let [top, bottom] = hippo.jaws.at?;
+    Some(look::Head { top, bottom, axis: hippo.jaws.axis, size: hippo.jaws.size, color })
 }
 
 impl HippoChomp {
     fn render_round(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (g.w, g.h, g.unit());
         let t = tuning(self.level);
+        look::draw_light(g);
 
         // Someone in view who is not a player, ringed in grey.
         for body in &input.bodies {
@@ -477,29 +427,29 @@ impl HippoChomp {
             if let Some(head) = hippo.head.filter(|_| seat.in_view()) {
                 party::head_tag(g, head, &seat.tag(), seat.color(), 1.0);
                 if hippo.jaws.at.is_none() {
-                    g.text_centered(head.0, head.1 + head.2 + 14.0 * u, 2.2 * u, "SHOW BOTH HANDS", rgb(AMBER, 1.0));
+                    ui::callout(g, head.0, head.1 + head.2 + 14.0 * u, 2.8 * u, "SHOW BOTH HANDS", AMBER, 1.0);
                 }
             }
-            if let Some([top, bottom]) = hippo.jaws.at {
-                draw_jaws(g, top, bottom, hippo.jaws.axis, hippo.jaws.size, seat.color(), true);
+            if let Some(head) = head(hippo, seat.color()) {
+                look::draw_mouth(g, &head);
             }
         }
         for fruit in &self.fruit {
-            fruit::draw(g, fruit.kind, fruit.x, fruit.y, fruit.r, fruit.rot, false);
+            look::draw_fruit(g, fruit.kind, fruit.x, fruit.y, fruit.r, fruit.rot, fruit.vx.signum());
         }
         // The jaws, in front of the fruit, and a ring round what a chomp
         // would eat: green once the hands have been held far enough apart.
         for seat in &self.players.seats {
             let hippo = &seat.data;
-            let (Some([top, bottom]), Some(mouth)) = (hippo.jaws.at, hippo.jaws.mouth()) else { continue };
+            let (Some(head), Some(mouth)) = (head(hippo, seat.color()), hippo.jaws.mouth()) else { continue };
             let reach = t.bite * hippo.jaws.size;
-            let (ring, alpha) = if hippo.bite > 0.0 { (PAPER, hippo.bite) } else if hippo.jaws.ready { (GREEN, 0.9) } else { (PAPER, 0.35) };
-            g.arc(mouth.0, mouth.1, reach * (1.0 - 0.2 * hippo.bite), (4.0 + 5.0 * hippo.bite) * u, 1.0, rgb(ring, alpha));
-            draw_jaws(g, top, bottom, hippo.jaws.axis, hippo.jaws.size, seat.color(), false);
+            look::draw_reach(g, mouth.0, mouth.1, reach, hippo.jaws.ready, hippo.bite);
+            look::draw_jaws(g, &head);
             if !hippo.jaws.ready && hippo.bite == 0.0 && self.clock < 12.0 {
-                g.text_centered(mouth.0, mouth.1 + reach + 12.0 * u, 2.2 * u, "HANDS APART", rgb(PAPER, 0.9));
+                ui::callout(g, mouth.0, mouth.1 + reach + 12.0 * u, 2.8 * u, "HANDS APART", PAPER, 1.0);
             }
         }
+        look::draw_river(g);
 
         ui::timer_bar(g, if self.countdown > 0.0 { t.seconds } else { t.seconds - self.clock }, t.seconds);
         for (row, seat) in self.players.seats.iter().enumerate() {
@@ -508,45 +458,31 @@ impl HippoChomp {
         }
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(MUTED, 1.0));
+            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
         }
         self.popups.draw(g);
 
         if self.countdown > 0.0 {
-            g.circle(w / 2.0, 250.0 * u, 96.0 * u, rgb(PANEL, 0.88));
-            g.text_centered(w / 2.0, 250.0 * u - 56.0 * u, 16.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
+            ui::callout(g, w / 2.0, 200.0 * u, 18.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
         }
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR ARMS", AMBER))
         } else if self.countdown > 0.0 {
-            Some(("HOLD YOUR HANDS APART, ONE HIGH AND ONE LOW", MUTED))
+            Some(("HOLD YOUR HANDS APART, ONE HIGH AND ONE LOW", PAPER))
         } else if self.clock < 5.0 {
             Some(("CLAP YOUR HANDS SHUT ON THE FRUIT!", PAPER))
         } else {
             None
         };
         if let Some((text, color)) = hint {
-            let width = Shapes::text_width(2.8 * u, text) + 40.0 * u;
-            g.rrect(w / 2.0 - width / 2.0, h - 150.0 * u, width, 44.0 * u, 14.0 * u, rgb(PANEL, 0.8));
-            g.text_centered(w / 2.0, h - 138.0 * u, 2.8 * u, text, rgb(color, 1.0));
+            ui::callout(g, w / 2.0, h - 146.0 * u, 3.8 * u, text, color, 1.0);
         }
         ui::tracking_chip(g, input);
         ui::chip(g, true, "ESC = PAUSE", None);
     }
 }
 
-/// The picture on this game's library card: a hippo with its mouth open on
-/// a watermelon, and more fruit floating its way.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let (x, size) = (cx - 62.0 * u, 66.0 * u);
-    let (top, bottom) = ((x, cy - 20.0 * u), (x, cy + 30.0 * u));
-    draw_jaws(g, top, bottom, (0.0, -1.0), size, 0x9B8AC4, true);
-    fruit::draw(g, Kind::Watermelon, x, cy + 5.0 * u, 17.0 * u, 0.3, false);
-    draw_jaws(g, top, bottom, (0.0, -1.0), size, 0x9B8AC4, false);
-    fruit::draw(g, Kind::Orange, cx + 36.0 * u, cy - 6.0 * u, 16.0 * u, 0.0, false);
-    fruit::draw(g, Kind::Apple, cx + 88.0 * u, cy + 14.0 * u, 16.0 * u, -0.2, false);
-    fruit::draw(g, Kind::Pear, cx + 138.0 * u, cy - 12.0 * u, 16.0 * u, 0.2, false);
-}
+pub use look::cover;
 
 /// A stand-in player, for tests and the scripted checks: someone standing
 /// with their neck at (`x`, `y`), `size` pixels from neck to hips, who moves

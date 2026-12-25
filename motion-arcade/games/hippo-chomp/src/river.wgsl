@@ -1,5 +1,7 @@
-// Hippo Chomp: a watering hole. Pictures 1 and 2 are the top and the bottom
-// of a hippo's head, which follow a player's two hands.
+// A watering hole. Picture 0 is the water and what grows round it, with
+// nothing where the camera picture shows. 1 and 2 are the top and the bottom
+// of a hippo's head, which follow a player's two hands. The hide takes a
+// little of the colour it is drawn in, and the bathing cap takes all of it.
 
 const WATER = 1.0;
 const PAD = 2.0;
@@ -151,7 +153,7 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             let pink = select(0.0, 1.0, cell > 0) * smoothstep(0.55, 0.2, length(vec2f(p.x, p.y + 0.2)));
             let c = mix(hex(0x8F86A0u), hex(0xE0A6A8u), 0.25 + 0.55 * pink);
             let spots = smoothstep(0.62, 0.75, bumps3(p * 5.0 + 2.0));
-            return plain(mix(c, hex(0x6A6078u), spots * 0.35) * (0.88 + 0.2 * bumps3(p * 26.0)), 0.6);
+            return Paint(mix(c, hex(0x6A6078u), spots * 0.35) * (0.94 + 0.2 * bumps3(p * 26.0)), 0.6, select(0.0, 0.3, cell > 0));
         }
         case 8: {
             return plain(vec3f(0.95), 0.95);
@@ -178,9 +180,9 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             return plain(mix(hex(0xF27A8Cu), hex(0xD84A66u), smoothstep(0.03, 0.0, abs(p.x))), 0.8);
         }
         case 18: {
-            // White, so that it takes all of the player's colour.
+            // White spots on the player's own colour.
             let q = cells2(vec2f(atan2(p.x, p.z + 0.1) * 3.0, p.y * 9.0));
-            return plain(mix(vec3f(0.97), hex(0xFF9AB8u), smoothstep(0.3, 0.24, q.x)), 0.85);
+            return Paint(vec3f(0.97), 0.85, 1.0 - smoothstep(0.3, 0.24, q.x));
         }
         default: {
             return plain(hex(0x2A2020u), 0.4);
@@ -203,5 +205,9 @@ fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
 }
 
 fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
-    return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 0.86, 0.0), 0.44, vec3f(-0.5, 0.85, 0.7), hex(0xFFEEC8u) * 1.8, hex(0xA9D4E8u) * 0.75, hex(0x5A8A5Au) * 0.4, 8.0, 8.0, vec3f(0.0), 0.0), at);
+    // The library card is wider, and nearer to the water.
+    let card = aspect > 2.0;
+    let wide = select(0.44, 0.26, card);
+    let look = select(0.86, 0.5, card);
+    return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, look, 0.0), wide, vec3f(-0.5, 0.85, 0.7), hex(0xFFEEC8u) * 1.8, hex(0xA9D4E8u) * 0.75, hex(0x5A8A5Au) * 0.4, 8.0, 8.0, vec3f(0.0), 0.0), at);
 }

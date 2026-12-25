@@ -44,6 +44,9 @@ enum State {
 }
 
 pub struct Pauser {
+    /// The game is played with the hands alone. It may still ask for bodies,
+    /// to show the players' faces, but only hands keep its round going.
+    pub hands_only: bool,
     state: State,
     /// Seconds since each player's hands were last seen.
     away: [f32; 2],
@@ -55,6 +58,7 @@ pub struct Pauser {
 impl Pauser {
     pub fn new() -> Self {
         Self {
+            hands_only: false,
             state: State::Off,
             away: [0.0; 2],
             was_in_play: false,
@@ -82,7 +86,7 @@ impl Pauser {
         let here = |player: usize| {
             input.cursors.iter().any(|c| c.player as usize == player)
                 || input.hands.iter().any(|hand| hand.player as usize == player)
-                || (player == 0 && !(input.bodies.is_empty() && input.faces.is_empty()))
+                || (player == 0 && !self.hands_only && !(input.bodies.is_empty() && input.faces.is_empty()))
         };
         let everyone_here = (0..players).all(here);
 
@@ -247,6 +251,16 @@ mod tests {
         let back = frame(vec![hand(0, 700.0, Gesture::None)], 1);
         assert_eq!(run(&mut pauser, &back, true, RESUME_SECONDS + 0.2), vec![Step::Hold, Step::Run]);
         assert!(!pauser.paused());
+    }
+
+    #[test]
+    fn a_body_in_view_keeps_a_round_going_except_in_a_game_played_with_the_hands_alone() {
+        let mut pauser = Pauser::new();
+        let mut body_only = frame(Vec::new(), 1);
+        body_only.bodies = vec![arcade_sdk::jump::stand_in(1, 700.0, 300.0, 150.0, 0.0)];
+        assert_eq!(run(&mut pauser, &body_only, true, 5.0), vec![Step::Run]);
+        pauser.hands_only = true;
+        assert_eq!(run(&mut pauser, &body_only, true, 5.0), vec![Step::Run, Step::Hold]);
     }
 
     #[test]

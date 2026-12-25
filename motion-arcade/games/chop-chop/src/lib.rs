@@ -1,6 +1,6 @@
 //! Chop Chop: chop carrots as fast as you can.
 //!
-//! A carrot lies on a chopping board. Every quick downward chop of a hand
+//! A carrot lies on a chopping board, and three rabbits are waiting for it. Every quick downward chop of a hand
 //! cuts one slice off it, and a hand has to come back up before its next
 //! chop counts (see `arcade_sdk::strokes`). When a carrot is all slices the
 //! next one is already there.
@@ -9,12 +9,14 @@
 //! With two players in view each has a board on their half of the screen,
 //! and whoever cuts the most slices wins.
 
+mod look;
+
 use std::collections::VecDeque;
 
 use arcade_sdk::strokes::Strokes;
 pub use arcade_sdk::strokes::Striker as Chopper;
-use arcade_sdk::ui::{self, AMBER, Front, MUTED, PANEL, PAPER, Phase, Shell};
-use arcade_sdk::{Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, note, rgb};
+use arcade_sdk::ui::{self, AMBER, Front, PAPER, Phase, Shell};
+use arcade_sdk::{Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, note};
 
 pub const ROUND_SECONDS: f32 = 30.0;
 /// How far down a hand has to go for a chop, in screen heights, and how
@@ -24,11 +26,6 @@ pub const QUICK: f32 = 0.35;
 /// How many slices are in a carrot.
 pub const SLICES: u32 = 8;
 const COUNTDOWN: f32 = 3.0;
-const ORANGE: u32 = 0xFF8A2A;
-const ORANGE_PALE: u32 = 0xFFB25E;
-const LEAF: u32 = 0x4CAF50;
-const WOOD: u32 = 0xB98352;
-const WOOD_DARK: u32 = 0x8F6038;
 
 /// The numbers that differ between the difficulty levels.
 pub struct Tuning {
@@ -177,10 +174,9 @@ impl ChopChop {
 /// Where a player's chopping board is.
 struct Board {
     cx: f32,
-    /// The board's top edge, its width and its height.
+    /// The board's top edge and its width.
     top: f32,
     wide: f32,
-    tall: f32,
     /// The height of the middle of the carrot, and its ends.
     carrot_y: f32,
     left: f32,
@@ -192,10 +188,9 @@ struct Board {
 impl Board {
     fn of(player: usize, two: bool, w: f32, h: f32) -> Self {
         let u = h / 900.0;
-        let (cx, wide) = if two { (w * (0.25 + 0.5 * player as f32), (0.44 * w).min(560.0 * u)) } else { (w / 2.0, (0.8 * w).min(760.0 * u)) };
-        let (top, tall) = (h - 270.0 * u, 150.0 * u);
-        let thick = 46.0 * u;
-        Self { cx, top, wide, tall, carrot_y: top + 40.0 * u - thick, left: cx - wide * 0.34, right: cx + wide * 0.3, thick }
+        let (cx, wide) = if two { (w * (0.25 + 0.5 * player as f32), (0.44 * w).min(560.0 * u)) } else { (w / 2.0, (0.8 * w).min(840.0 * u)) };
+        let (top, thick) = (h - 256.0 * u, 0.062 * wide);
+        Self { cx, top, wide, carrot_y: top + 0.03 * wide, left: cx - wide * 0.34, right: cx + wide * 0.3, thick }
     }
 
     /// How thick the carrot is at `x`: it tapers to the tip, on the right.
@@ -208,74 +203,6 @@ impl Board {
     fn cut(&self, cut: u32, slices: u32) -> (f32, f32) {
         let x = self.right - (self.right - self.left) * 0.86 * cut as f32 / slices as f32;
         (x, self.thick_at(x))
-    }
-}
-
-/// A slice of carrot seen flat on: a disc with a paler middle.
-fn draw_slice(g: &mut Shapes, x: f32, y: f32, r: f32, alpha: f32) {
-    g.circle(x, y, r, rgb(ORANGE, alpha));
-    g.circle(x, y, r * 0.62, rgb(ORANGE_PALE, alpha));
-    g.circle(x, y, r * 0.2, rgb(ORANGE, alpha));
-}
-
-/// A carrot lying from `left` to `right` with its leaves on the left,
-/// `thick` at that end and tapering to the right, cut off at `end`.
-fn draw_carrot(g: &mut Shapes, left: f32, right: f32, y: f32, thick: f32, end: f32) {
-    let thick_at = |x: f32| thick * (1.0 - 0.6 * ((x - left) / (right - left)).clamp(0.0, 1.0));
-    for (turn, long) in [(-0.5f32, 1.0), (0.0, 1.25), (0.45, 0.95)] {
-        let reach = thick * 1.1 * long;
-        g.ellipse(left - reach * 0.8 * turn.cos(), y + reach * 0.8 * turn.sin(), reach, thick * 0.3, -turn, rgb(LEAF, 1.0));
-    }
-    let whole = end >= right - 1.0;
-    let step = thick * 0.25;
-    let mut x = left;
-    while x <= end {
-        g.circle(x, y, thick_at(x), rgb(ORANGE, 1.0));
-        x += step;
-    }
-    // The lines across a carrot's skin.
-    let mut x = left + thick * 0.9;
-    while x < end - thick * 0.3 {
-        g.rect(x, y - thick_at(x) * 0.9, thick * 0.07, thick_at(x) * 0.7, rgb(0xE06A10, 0.8));
-        x += thick * 1.3;
-    }
-    if whole {
-        g.circle(right + thick_at(right) * 0.5, y, thick_at(right) * 0.7, rgb(ORANGE, 1.0));
-    } else {
-        // The cut end, seen a little from the side.
-        let r = thick_at(end);
-        g.ellipse(end + r * 0.2, y, r * 0.5, r, 0.0, rgb(ORANGE_PALE, 1.0));
-        g.ellipse(end + r * 0.2, y, r * 0.2, r * 0.45, 0.0, rgb(ORANGE, 1.0));
-    }
-}
-
-/// A kitchen knife with the edge of its blade at height `edge`, cutting at `x`.
-fn draw_knife(g: &mut Shapes, x: f32, edge: f32, size: f32) {
-    let (long, deep) = (size * 1.5, size * 0.5);
-    g.rrect(x - long * 0.2, edge - deep, long, deep, size * 0.06, rgb(0xDCE3EA, 1.0));
-    g.rect(x - long * 0.2, edge - deep * 0.22, long, deep * 0.22, rgb(0xF5F7FA, 1.0));
-    g.rrect(x + long * 0.8 - size * 0.04, edge - deep * 0.95, size * 0.85, deep * 0.5, deep * 0.2, rgb(0x2B2F38, 1.0));
-    for rivet in 0..2 {
-        g.circle(x + long * 0.8 + size * (0.2 + 0.36 * rivet as f32), edge - deep * 0.7, size * 0.04, rgb(0xC9D1DC, 1.0));
-    }
-}
-
-/// A chopping board, with a bowl beside it holding `slices` slices.
-fn draw_board(g: &mut Shapes, board: &Board, slices: u32) {
-    let u = g.unit();
-    g.rrect(board.cx - board.wide / 2.0, board.top + 10.0 * u, board.wide, board.tall, 22.0 * u, rgb(WOOD_DARK, 1.0));
-    g.rrect(board.cx - board.wide / 2.0, board.top, board.wide, board.tall - 6.0 * u, 22.0 * u, rgb(WOOD, 1.0));
-    for grain in 0..3 {
-        let y = board.top + (34.0 + 36.0 * grain as f32) * u;
-        g.rect(board.cx - board.wide * 0.42, y, board.wide * 0.84, 2.0 * u, rgb(WOOD_DARK, 0.35));
-    }
-    // The slices cut so far, in rows along the front of the board.
-    let r = 13.0 * u;
-    let each = ((board.wide * 0.86) / (r * 1.5)) as u32;
-    for i in 0..slices.min(each * 3) {
-        let (column, row) = (i % each, i / each);
-        let x = board.cx - board.wide * 0.43 + r + column as f32 * r * 1.5 + if row % 2 == 1 { r * 0.75 } else { 0.0 };
-        draw_slice(g, x, board.top + board.tall - 30.0 * u - row as f32 * r * 0.9, r, 1.0);
     }
 }
 
@@ -292,69 +219,84 @@ impl Game for ChopChop {
 
     fn render(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (g.w, g.h, g.unit());
+        let now = (input.now % 3600.0) as f32;
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_kitchen(g);
+                look::dim(g);
                 let rules = format!("EVERY CHOP CUTS A SLICE   LIFT YOUR HAND TO CHOP AGAIN   {ROUND_SECONDS} SECONDS");
                 let front = Front { title: "CHOP CHOP", tagline: "CHOP THE CARROTS AS FAST AS YOU CAN.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.2);
+                look::draw_emblem(g, w / 2.0, 130.0 * u, u);
             }
             Phase::Playing => {
                 let t = tuning(self.level);
+                look::draw_kitchen(g);
+                if !self.two {
+                    look::draw_soup(g, now);
+                }
                 for player in 0..if self.two { 2 } else { 1 } {
                     let board = Board::of(player, self.two, w, h);
-                    draw_board(g, &board, self.score[player]);
+                    look::draw_board(g, board.cx, board.top + 0.1 * board.wide, board.wide, self.score[player]);
                     let cut = self.score[player] % t.slices;
                     let (end, r) = board.cut(cut, t.slices);
-                    draw_carrot(g, board.left, board.right, board.carrot_y, board.thick, end);
-                    // The knife is over where the next cut will be, and comes
-                    // down on the board with every chop.
+                    look::draw_carrot(g, board.left, board.carrot_y, board.thick, (cut > 0).then_some((end, r)));
+                    // The cleaver is over where the next cut will be, and
+                    // comes down on the board with every chop.
                     let (next, _) = board.cut(cut + 1, t.slices);
                     let down = self.knife[player];
-                    let floor = board.top + 38.0 * u;
-                    // Smaller with two boards, so player 2's stays on the screen.
-                    draw_knife(g, next, floor - (1.0 - down) * (r * 2.0 + 90.0 * u), if self.two { 84.0 } else { 120.0 } * u);
-                    for slice in self.flying.iter().filter(|slice| slice.player == player) {
-                        draw_slice(g, slice.at.0, slice.at.1, slice.r, 1.0 - (slice.age / 0.45).powi(2));
+                    let size = if self.two { 116.0 } else { 170.0 } * u;
+                    look::draw_cleaver(g, next, board.carrot_y + r - (1.0 - down) * (r * 2.0 + 0.5 * size), size, down);
+                    if down > 0.0 {
+                        look::draw_chips(g, if cut > 0 { end } else { next }, board.carrot_y, 1.8 * board.thick, down, self.score[player]);
                     }
-                    let carrots = self.score[player] / t.slices;
-                    let color = if self.two { ui::PLAYER_COLORS[player] } else { PAPER };
-                    let text = if carrots == 1 { "1 CARROT".to_string() } else { format!("{carrots} CARROTS") };
-                    g.text_centered(board.cx, board.top + board.tall + 26.0 * u, 2.8 * u, &text, rgb(color, 1.0));
+                    for slice in self.flying.iter().filter(|slice| slice.player == player) {
+                        look::draw_slice(g, slice.at.0, slice.at.1, slice.r, slice.age, 1.0 - (slice.age / 0.45).powi(2));
+                    }
+                    if let Some(last) = self.flying.iter().rev().find(|slice| slice.player == player) {
+                        ui::points(g, board.right + 1.4 * board.thick, board.carrot_y - (70.0 + 60.0 * last.age) * u, 5.4 * u, "+1", 0xFFB020, last.age, 0.45);
+                    }
                 }
                 for c in &input.cursors {
-                    let ready = self.hands.ready(c.id);
                     let color = if self.two { ui::PLAYER_COLORS[c.player.min(1) as usize] } else { ui::CYAN };
-                    g.circle(c.x, c.y, 30.0 * u, rgb(color, if ready { 0.85 } else { 0.4 }));
-                    g.arc(c.x, c.y, 38.0 * u, 5.0 * u, 1.0, rgb(PAPER, if ready { 0.9 } else { 0.4 }));
+                    look::draw_hand(g, c.x, c.y, color, self.hands.ready(c.id));
                 }
                 if self.two {
-                    ui::divider(g);
                     ui::versus_scores(g, self.score, None);
+                    // Between the clock and player 2's score.
+                    ui::mirror(g, (w / 2.0 + 270.0 * u + w - 278.0 * u) / 2.0 - 68.0 * u, 36.0 * u, 136.0 * u, 85.0 * u, 0xC98A4A);
                 } else {
                     self.shell.draw_score(g, self.score[0]);
+                    ui::mirror(g, w - 274.0 * u, 34.0 * u, 230.0 * u, 144.0 * u, 0xC98A4A);
                 }
                 ui::timer_bar(g, if self.countdown > 0.0 { ROUND_SECONDS } else { ROUND_SECONDS - self.clock }, ROUND_SECONDS);
-                if self.countdown > 0.0 {
-                    g.circle(w / 2.0, 330.0 * u, 96.0 * u, rgb(PANEL, 0.88));
-                    g.text_centered(w / 2.0, 330.0 * u - 56.0 * u, 16.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
-                }
-                let hint = if input.cursors.is_empty() {
-                    Some(("RAISE YOUR HANDS", AMBER))
+                let (lines, chalk) = if input.cursors.is_empty() {
+                    (["RAISE YOUR HANDS", ""], AMBER)
                 } else if self.countdown > 0.0 {
-                    Some(("GET READY TO CHOP", MUTED))
+                    (["GET READY", "TO CHOP"], PAPER)
                 } else if self.score == [0; 2] || self.clock < 3.0 {
-                    Some(("CHOP DOWN, LIFT, CHOP AGAIN. BOTH HANDS COUNT.", PAPER))
+                    (["CHOP, LIFT, CHOP AGAIN", "BOTH HANDS COUNT"], PAPER)
                 } else {
-                    None
+                    (["TODAY: CARROTS", "TOMORROW: CARROTS"], 0xF2F0E2)
                 };
-                if let Some((text, color)) = hint {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, text, rgb(color, 1.0));
+                let carrots = |player: usize| match self.score[player] / t.slices {
+                    1 => "1 CARROT".to_string(),
+                    n => format!("{n} CARROTS"),
+                };
+                if self.two {
+                    look::draw_menu(g, &[0, 1].map(|player| (carrots(player), ui::PLAYER_COLORS[player])), lines, chalk);
+                } else {
+                    look::draw_menu(g, &[(carrots(0), 0xFF9A3C)], lines, chalk);
+                }
+                if self.countdown > 0.0 {
+                    ui::callout(g, w / 2.0, 330.0 * u, 18.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
                 }
                 ui::tracking_chip(g, input);
                 ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
+                look::draw_kitchen(g);
+                look::dim(g);
                 let slices = tuning(self.level).slices;
                 if self.two {
                     let rows = [
@@ -388,19 +330,7 @@ impl Game for ChopChop {
     }
 }
 
-/// The picture on this game's library card: a carrot on a board, half of
-/// it in slices, and a knife over it.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    g.rrect(cx - 150.0 * u, cy + 22.0 * u, 300.0 * u, 34.0 * u, 10.0 * u, rgb(WOOD_DARK, 1.0));
-    g.rrect(cx - 150.0 * u, cy + 16.0 * u, 300.0 * u, 34.0 * u, 10.0 * u, rgb(WOOD, 1.0));
-    let (left, right) = (cx - 96.0 * u, cx + 110.0 * u);
-    draw_carrot(g, left, right, cy - 4.0 * u, 21.0 * u, cx + 6.0 * u);
-    for (i, lean) in [0.0f32, 4.0, 2.0].into_iter().enumerate() {
-        draw_slice(g, cx + (52.0 + 34.0 * i as f32) * u, cy + (2.0 - lean) * u, (14.0 - 2.0 * i as f32) * u, 1.0);
-    }
-    draw_knife(g, cx + 22.0 * u, cy - 26.0 * u, 62.0 * u);
-}
-
+pub use look::cover;
 arcade_sdk::export_game!(chop_chop, ChopChop, cover);
 
 #[cfg(test)]

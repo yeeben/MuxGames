@@ -1,4 +1,5 @@
-//! Jump Rope: a rope swings round, and everyone in view jumps it.
+//! Jump Rope: a rope swings round, and everyone in view jumps it. It is a
+//! vine, and two giraffes turn it.
 //!
 //! The host tracks every body the camera can see, and everyone in view
 //! plays, up to four. The rope turns over the players and sweeps along the
@@ -10,9 +11,11 @@
 //! A jump is read from the shoulders (see `arcade_sdk::jump`), so the camera
 //! need not see anyone's feet.
 
+mod look;
+
 use arcade_sdk::jump::Jumper;
 use arcade_sdk::party::{self, Roster, Seat, Spot};
-use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
+use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, note, rgb};
 
 pub const ROUND_SECONDS: f32 = 90.0;
@@ -32,7 +35,6 @@ const MOST_DELAY: f32 = 0.2;
 /// Someone out of view for this long is not judged.
 const AWAY: f32 = 1.0;
 const RED: u32 = 0xFF4D5E;
-const ROPE: u32 = 0xFFD166;
 
 /// The numbers that differ between the difficulty levels.
 pub struct Tuning {
@@ -255,15 +257,19 @@ impl Game for JumpRope {
         let (w, u) = (g.w, g.unit());
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_light(g);
+                look::draw_savanna(g);
                 let t = tuning(input.level);
                 let rules = format!("{} LIVES   EVERY TURN IS QUICKER   UP TO {} SECONDS", t.lives, t.seconds);
-                let front = Front { title: "JUMP ROPE", tagline: "JUMP EVERY TIME THE ROPE SWEEPS THE FLOOR.", rules: &rules };
+                let front = Front { title: "JUMP ROPE", tagline: "JUMP EVERY TIME THE VINE SWEEPS THE FLOOR.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                look::draw_emblem(g, w / 2.0, 128.0 * u, u, (input.now % 3600.0) as f32);
                 party::people_line(g, input.bodies.len(), "PLAYS", "STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS.");
             }
             Phase::Playing => self.render_round(g, input),
             Phase::Over { .. } => {
+                look::draw_light(g);
+                look::draw_savanna(g);
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
                         .players
@@ -286,7 +292,7 @@ impl Game for JumpRope {
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.75 } else { 0.3 }
+        if self.shell.playing() { 0.9 } else { 0.3 }
     }
 
     fn pointer(&self) -> Pointer {
@@ -307,69 +313,67 @@ impl Game for JumpRope {
 /// the middle three fifths, as a long rope with a turner at each end is, so
 /// that it sweeps the floor under everyone at once.
 fn sag(k: f32) -> f32 {
-    (3.0 * (k.clamp(0.0, 1.0) * std::f32::consts::PI).sin()).tanh() / 3.0f32.tanh()
+    (3.4 * (k.clamp(0.0, 1.0) * std::f32::consts::PI).sin()).tanh() / 3.4f32.tanh()
 }
 
-/// Where the rope's ends are held, and how far it swings above and below.
-fn rope_frame(w: f32, h: f32) -> (f32, f32, f32, f32) {
-    (0.05 * w, 0.95 * w, 0.52 * h, 0.4 * h)
+/// Where the rope's ends are held: its left end, its right end and how far
+/// down, in pixels.
+fn rope_ends(w: f32, h: f32) -> (f32, f32, f32) {
+    (look::BITE.0 * w, (1.0 - look::BITE.0) * w, look::BITE.1 * h)
 }
+
+/// How far below its ends the rope swings, and how far above them, as
+/// shares of the screen's height.
+const SWING: (f32, f32) = (0.53, 0.29);
 
 /// How low the rope gets at `x`: the floor there. Near the ends, where the
 /// rope never reaches the ground, it is the height of someone a little way in.
 fn floor_at(x: f32, w: f32, h: f32) -> f32 {
-    let (left, right, hands, reach) = rope_frame(w, h);
-    hands + reach * sag(((x - left) / (right - left)).clamp(0.14, 0.86))
+    let (left, right, hands) = rope_ends(w, h);
+    hands + SWING.0 * h * sag(((x - left) / (right - left)).clamp(0.14, 0.86))
 }
 
-/// The rope at `phase` of a turn, as points from its left end to its right,
-/// with whether it is on the near side, coming down in front of the players.
-fn rope_points(phase: f32, w: f32, h: f32) -> (Vec<(f32, f32)>, bool) {
+/// The rope at `phase` of a turn, as points from its left end to its right.
+fn rope_points(phase: f32, w: f32, h: f32) -> Vec<(f32, f32)> {
     // -1 on the floor, +1 overhead.
     let up = -(phase * std::f32::consts::TAU).cos();
-    let (left, right, hands, reach) = rope_frame(w, h);
-    let points = (0..=40)
+    let (left, right, hands) = rope_ends(w, h);
+    let reach = if up < 0.0 { SWING.0 } else { SWING.1 } * h;
+    (0..=40)
         .map(|i| {
             let k = i as f32 / 40.0;
             (left + (right - left) * k, hands - up * reach * sag(k))
         })
-        .collect();
-    (points, phase >= 0.5)
+        .collect()
 }
 
-fn draw_rope(g: &mut Shapes, phase: f32, u: f32) {
-    let (w, h) = (g.w, g.h);
-    let (points, near) = rope_points(phase, w, h);
-    let floor = 0.92 * h;
-    // The floor: the line the rope lies along at its lowest.
-    for pair in rope_points(0.0, w, h).0.windows(2) {
-        g.line(pair[0].0, pair[0].1, pair[1].0, pair[1].1, 3.0 * u, rgb(PAPER, 0.22));
+fn draw_rope(g: &mut Shapes, phase: f32) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    let near = phase >= 0.5;
+    let (width, alpha) = if near { (10.0 * u, 1.0) } else { (6.5 * u, 0.6) };
+    // Where it has just been, so that its way round can be seen.
+    for (back, fade) in [(0.05, 0.12), (0.025, 0.25)] {
+        let before = rope_points((phase - back).rem_euclid(1.0), w, h);
+        for pair in before.windows(2) {
+            g.line(pair[0].0, pair[0].1, pair[1].0, pair[1].1, 1.6 * width, rgb(0xB9DC7A, fade * alpha));
+        }
     }
-    // Its shadow on the floor, darker as it comes down.
-    let low = (-(phase * std::f32::consts::TAU).cos()).min(0.0).abs();
-    g.ellipse(w / 2.0, floor + 6.0 * u, 0.36 * w * (0.4 + 0.6 * low), 7.0 * u, 0.0, rgb(0x000000, 0.12 + 0.3 * low));
-    let (width, alpha) = if near { (10.0 * u, 1.0) } else { (5.0 * u, 0.55) };
-    for pair in points.windows(2) {
-        g.line(pair[0].0, pair[0].1, pair[1].0, pair[1].1, width + 4.0 * u, rgb(0x14171D, 0.5 * alpha));
-    }
-    for pair in points.windows(2) {
-        g.line(pair[0].0, pair[0].1, pair[1].0, pair[1].1, width, rgb(ROPE, alpha));
-    }
-    for end in [points[0], points[points.len() - 1]] {
-        g.circle(end.0, end.1, 26.0 * u, rgb(0x14171D, 0.8));
-        g.circle(end.0, end.1, 20.0 * u, rgb(0xE5533D, 1.0));
-        g.circle(end.0 - 6.0 * u, end.1 - 6.0 * u, 6.0 * u, rgb(0xFFFFFF, 0.5));
-    }
+    look::draw_vine(g, &rope_points(phase, w, h), width, alpha);
 }
 
 impl JumpRope {
     fn render_round(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (g.w, g.h, g.unit());
         let t = tuning(self.level);
-        // The rope, behind the players' marks while it is on the far side.
+        look::draw_light(g);
+        // The rope, behind the players' marks while it is on the far side,
+        // and coming down in front of them on the near side.
         let near = self.phase >= 0.5;
         if !near {
-            draw_rope(g, self.phase, u);
+            draw_rope(g, self.phase);
+        }
+        if self.turns > 0 && self.phase < 0.2 {
+            look::draw_dust(g, &rope_points(0.0, w, h)[6..=34], 1.0 - self.phase / 0.2);
         }
 
         // Everyone's head, and a ball at their feet that rises as they do:
@@ -400,17 +404,16 @@ impl JumpRope {
             if skipper.playing() {
                 // On the floor under them, and up by as much as they are:
                 // clear of the rope once they are counted as in the air.
-                let x = head.0.clamp(0.14 * w, 0.86 * w);
-                let floor = floor_at(x, w, h);
+                let (left, right, _) = rope_ends(w, h);
+                let x = head.0.clamp(left + 0.09 * w, right - 0.09 * w);
                 let rise = (skipper.jumper.lift.clamp(0.0, 1.0) / t.take_off.max(0.01)).min(2.5) * 46.0 * u;
-                g.ellipse(x, floor + 6.0 * u, 26.0 * u, 7.0 * u, 0.0, rgb(0x000000, 0.35));
-                g.circle(x, floor - 18.0 * u - rise, 18.0 * u, rgb(0x14171D, 0.8));
-                g.circle(x, floor - 18.0 * u - rise, 14.0 * u, rgb(color, alpha));
+                look::draw_ball(g, x, floor_at(x, w, h), rise, rgb(color, alpha));
             }
         }
         if near {
-            draw_rope(g, self.phase, u);
+            draw_rope(g, self.phase);
         }
+        look::draw_savanna(g);
 
         ui::timer_bar(g, if self.countdown > 0.0 { t.seconds } else { t.seconds - self.clock }, t.seconds);
         for (row, seat) in self.players.seats.iter().enumerate() {
@@ -419,26 +422,23 @@ impl JumpRope {
         }
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(MUTED, 1.0));
+            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
         }
         // How quick the rope is now, under the clock.
         if self.countdown <= 0.0 {
             let turn = turn_seconds(&t, self.turns);
-            let text = format!("{:.0} TURNS A MINUTE", 60.0 / turn);
-            let width = Shapes::text_width(2.2 * u, &text) + 32.0 * u;
-            g.rrect(w / 2.0 - width / 2.0, 120.0 * u, width, 40.0 * u, 14.0 * u, rgb(PANEL, 0.72));
-            g.text_centered(w / 2.0, 132.0 * u, 2.2 * u, &text, rgb(PAPER, 1.0));
+            ui::callout(g, w / 2.0, 124.0 * u, 4.2 * u, &format!("{:.0} TURNS A MINUTE", 60.0 / turn), AMBER, 1.0);
         }
         self.popups.draw(g);
 
         if self.countdown > 0.0 {
-            g.text_centered(w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
-            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, "JUMP AS THE ROPE REACHES THE FLOOR.", rgb(MUTED, 1.0));
+            ui::callout(g, w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
+            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, "JUMP AS THE VINE REACHES THE FLOOR.", rgb(PAPER, 1.0));
         }
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS", AMBER))
         } else if self.countdown <= 0.0 && self.clock < 5.0 {
-            Some(("GET YOUR BALL OVER THE ROPE: IT RISES WHEN YOU JUMP", MUTED))
+            Some(("GET YOUR BALL OVER THE VINE: IT RISES WHEN YOU JUMP", PAPER))
         } else {
             None
         };
@@ -450,35 +450,7 @@ impl JumpRope {
     }
 }
 
-/// The picture on this game's library card: a figure in the air with the
-/// rope passing under their feet.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let color = rgb(party::COLORS[0], 1.0);
-    // The rope: a loop round the figure, low under the feet.
-    let (rx, ry) = (120.0 * u, 62.0 * u);
-    let point = |i: usize| {
-        let a = i as f32 / 36.0 * std::f32::consts::TAU;
-        (cx + rx * a.cos(), cy + ry * a.sin())
-    };
-    for i in 0..36 {
-        let (a, b) = (point(i), point(i + 1));
-        let near = i < 18;
-        g.line(a.0, a.1, b.0, b.1, if near { 5.0 * u } else { 3.0 * u }, rgb(ROPE, if near { 1.0 } else { 0.5 }));
-    }
-    for side in [-1.0, 1.0] {
-        g.circle(cx + side * rx, cy, 9.0 * u, rgb(0xE5533D, 1.0));
-    }
-    // The figure, knees tucked, well off the floor.
-    let (x, y) = (cx, cy - 22.0 * u);
-    g.circle(x, y - 26.0 * u, 11.0 * u, color);
-    g.line(x, y - 14.0 * u, x, y + 14.0 * u, 5.0 * u, color);
-    for side in [-1.0, 1.0] {
-        g.line(x, y - 6.0 * u, x + side * 24.0 * u, y - 16.0 * u, 5.0 * u, color);
-        g.line(x, y + 14.0 * u, x + side * 14.0 * u, y + 26.0 * u, 5.0 * u, color);
-        g.line(x + side * 14.0 * u, y + 26.0 * u, x + side * 8.0 * u, y + 40.0 * u, 5.0 * u, color);
-    }
-}
-
+pub use look::cover;
 arcade_sdk::export_game!(jump_rope, JumpRope, cover);
 
 /// A stand-in player for tests and the scripted checks: someone who jumps
@@ -630,15 +602,14 @@ mod tests {
 
     #[test]
     fn the_rope_is_on_the_floor_as_a_turn_ends_and_overhead_half_way() {
-        let floor = rope_points(0.0, W, H).0[20].1;
-        let top = rope_points(0.5, W, H).0[20].1;
-        assert!((floor - 0.92 * H).abs() < 1.0 && (top - 0.12 * H).abs() < 1.0, "{floor} {top}");
-        assert!(!rope_points(0.25, W, H).1 && rope_points(0.75, W, H).1);
+        let floor = rope_points(0.0, W, H)[20].1;
+        let top = rope_points(0.5, W, H)[20].1;
+        assert!((floor - 0.896 * H).abs() < 1.0 && (top - 0.076 * H).abs() < 1.0, "{floor} {top}");
         // It lies nearly flat under everyone but those at the very ends, and
         // the floor a ball stands on is where the rope passes.
-        for x in [0.25 * W, 0.5 * W, 0.75 * W] {
-            assert!((floor_at(x, W, H) - 0.92 * H).abs() < 0.03 * H, "{x}");
+        for x in [0.3 * W, 0.5 * W, 0.7 * W] {
+            assert!((floor_at(x, W, H) - 0.896 * H).abs() < 0.04 * H, "{x}");
         }
-        assert_eq!(floor_at(0.0, W, H), floor_at(0.14 * 0.9 * W + 0.05 * W, W, H));
+        assert_eq!(floor_at(0.0, W, H), floor_at((look::BITE.0 + 0.14 * (1.0 - 2.0 * look::BITE.0)) * W, W, H));
     }
 }

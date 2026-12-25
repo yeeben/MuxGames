@@ -1,17 +1,29 @@
-//! Everything Red Light Green Light draws during a round, and the picture on
-//! its library card. The rules are in `lib.rs`; nothing here changes them.
-//! Each thing on screen has a function of its own, and `round` puts them
-//! together.
+//! Everything Red Light Green Light draws: a street crossing on a wet night,
+//! with an officer on duty who is the traffic light. The rules are in
+//! `lib.rs`; nothing here changes them. Each thing on screen has a function
+//! of its own, and `round` puts them together. `crossing.wgsl` has the road
+//! and the officer, which the host makes into pictures once.
 
 use std::f32::consts::{PI, TAU};
 
+use arcade_sdk::art::{Art, Cell};
+use arcade_sdk::effects::{self, chance};
 use arcade_sdk::fruit;
 use arcade_sdk::party::{self, Seat, Spot};
-use arcade_sdk::ui::{self, AMBER, DIM, MUTED, PANEL, PAPER};
+use arcade_sdk::ui::{self, AMBER, DIM, PAPER};
 use arcade_sdk::{Input, Shapes, rgb};
 
 use crate::movement::Watch;
 use crate::{Light, RedLight, Shaker, Tuning, tuning};
+
+const WGSL: &str = include_str!("crossing.wgsl");
+static CROSSING: Art = Art::scene(
+    "crossing",
+    WGSL,
+    (1600, 1870),
+    &[Cell::picture(0, 0, 1600, 1000), Cell::picture(0, 1016, 512, 854), Cell::picture(528, 1016, 512, 854), Cell::picture(1056, 1016, 512, 854)],
+);
+static CARD: Art = Art::scene("crossing card", WGSL, (760, 486), &[Cell::picture(0, 0, 760, 270), Cell::picture(0, 286, 120, 200), Cell::picture(136, 286, 120, 200), Cell::picture(272, 286, 120, 200)]);
 
 /// The lights themselves, and the ice on someone holding still.
 const RED_LAMP: u32 = 0xFF2A1F;
@@ -26,6 +38,16 @@ impl Light {
             Light::Green => GREEN_LAMP,
             Light::Amber => AMBER_LAMP,
             Light::Red => RED_LAMP,
+        }
+    }
+
+    /// Which picture of the officer shows it, and how far down the picture
+    /// the lamp is, in halves of its height.
+    fn officer(self) -> (usize, f32) {
+        match self {
+            Light::Red => (1, -0.49),
+            Light::Amber => (2, -0.16),
+            Light::Green => (3, 0.19),
         }
     }
 }
@@ -59,75 +81,68 @@ fn sweep(g: &mut Shapes, cx: f32, cy: f32, r: f32, from: f32, to: f32, width: f3
     }
 }
 
-/// One lamp of a traffic light: a glass lens over a cluster of small bright
-/// bulbs, under a hood. `lit` 0 is dark and 1 is full on.
-fn lamp(g: &mut Shapes, cx: f32, cy: f32, r: f32, color: u32, lit: f32) {
-    g.circle(cx, cy, r * 1.16, rgb(0x050608, 1.0));
-    g.circle(cx, cy, r, rgb(mix(0x0B0D10, color, 0.16 + 0.62 * lit), 1.0));
-    if lit > 0.0 {
-        g.circle(cx, cy, r * 0.84, rgb(color, 0.6 * lit));
-        g.circle(cx, cy, r * 0.6, rgb(mix(color, 0xFFFFFF, 0.3), 0.5 * lit));
-    }
-    // The bulbs, in rings from the middle out.
-    let bulb = rgb(mix(mix(0x15181D, color, 0.34), mix(color, 0xFFFFFF, 0.72), lit), 0.55 + 0.4 * lit);
-    g.circle(cx, cy, r * 0.075, bulb);
-    for ring in 1..=4 {
-        let count = ring * 6;
-        for i in 0..count {
-            let angle = (i as f32 + 0.5 * (ring % 2) as f32) / count as f32 * TAU;
-            let out = ring as f32 * 0.215 * r;
-            g.circle(cx + out * angle.cos(), cy + out * angle.sin(), r * 0.07, bulb);
-        }
-    }
-    // The hood over the top half, its shade on the glass, and a glint.
-    sweep(g, cx, cy, r * 0.93, 1.12 * PI, 1.88 * PI, r * 0.16, rgb(0x050608, 0.5));
-    sweep(g, cx, cy, r * 1.12, 1.0 * PI, 2.0 * PI, r * 0.2, rgb(0x1C2026, 1.0));
-    sweep(g, cx, cy, r * 1.2, 1.12 * PI, 1.88 * PI, r * 0.04, rgb(0x4B535E, 1.0));
-    g.ellipse(cx - r * 0.36, cy - r * 0.42, r * 0.22, r * 0.09, -0.6, rgb(0xFFFFFF, 0.12 + 0.2 * lit));
-}
-
-/// A traffic light centred on (`cx`, `cy`) with lamps `r` across, standing
-/// `upright` or lying along a beam. `lit` is how bright the red, amber and
-/// green lamps are.
-fn traffic_light(g: &mut Shapes, cx: f32, cy: f32, r: f32, upright: bool, lit: [f32; 3]) {
-    let (long, short) = (r * 8.2, r * 3.0);
-    let (bw, bh) = if upright { (short, long) } else { (long, short) };
-    let places: [(f32, f32); 3] = std::array::from_fn(|i| {
-        let along = (i as f32 - 1.0) * r * 2.6;
-        if upright { (cx, cy + along) } else { (cx + along, cy) }
-    });
-    // A black plate with a yellow edge, as on a real one, and a box on it.
-    let plate = |g: &mut Shapes, grow: f32, round: f32, color: u32| g.rrect(cx - bw / 2.0 - grow, cy - bh / 2.0 - grow, bw + 2.0 * grow, bh + 2.0 * grow, round, rgb(color, 1.0));
-    plate(g, r * 0.16, r * 0.62, 0xD9A514);
-    plate(g, r * 0.06, r * 0.54, 0x0A0B0D);
-    plate(g, -r * 0.08, r * 0.44, 0x343A43);
-    plate(g, -r * 0.14, r * 0.4, 0x1A1D22);
-    for ((color, (x, y)), lit) in [RED_LAMP, AMBER_LAMP, GREEN_LAMP].into_iter().zip(places).zip(lit) {
-        lamp(g, x, y, r, color, lit);
-    }
-    // The light spills out over the box.
-    for ((color, (x, y)), lit) in [RED_LAMP, AMBER_LAMP, GREEN_LAMP].into_iter().zip(places).zip(lit) {
-        for i in 0..18 {
-            if lit > 0.0 {
-                g.circle(x, y, r * (1.1 + 0.085 * i as f32), rgb(color, 0.026 * lit));
-            }
-        }
+/// The town at night, out of focus behind the players, and the wet dusk over
+/// the camera picture.
+fn draw_town(g: &mut Shapes) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    g.fade_rect(0.0, 0.0, w, h, rgb(0x2A0A3E, 0.34), rgb(0x1A0A2E, 0.3));
+    for i in 0..18 {
+        let color = [0xFF4F6A, 0x35C8F0, 0xFFB45C, 0xB06AFF][i as usize % 4];
+        let r = (16.0 + 34.0 * chance(i * 5 + 603)) * u;
+        g.fade_ellipse(chance(i * 5 + 601) * w, (80.0 + 260.0 * chance(i * 5 + 602)) * u, r, r, 0.0, rgb(color, 0.07), rgb(color, 0.15));
     }
 }
 
-/// The light's colour glowing in from the edges of the screen, so nobody
-/// has to look up to know what it shows. `strength` is 0 to 1.
+/// The light's colour coming in from the edges of the screen, so nobody has
+/// to look round to know what it shows. `strength` is 0 to 1.
 fn edge_glow(g: &mut Shapes, color: u32, strength: f32) {
     let (w, h, u) = (g.w, g.h, g.unit());
-    let (bands, step) = (22, 4.5 * u);
-    for i in 0..bands {
-        let fade = 1.0 - i as f32 / bands as f32;
-        let (near, ink) = (i as f32 * step, rgb(color, 0.75 * strength * fade * fade));
-        g.rect(near, near, w - 2.0 * near, step, ink);
-        g.rect(near, h - near - step, w - 2.0 * near, step, ink);
-        g.rect(near, near + step, step, h - 2.0 * (near + step), ink);
-        g.rect(w - near - step, near + step, step, h - 2.0 * (near + step), ink);
+    for (deep, alpha) in [(120.0 * u, 0.5), (44.0 * u, 0.5)] {
+        let (ink, none) = (rgb(color, alpha * strength), rgb(color, 0.0));
+        g.fade_rect(0.0, 0.0, w, deep, ink, none);
+        g.fade_rect(0.0, h - deep, w, deep, none, ink);
+        g.quad([(0.0, 0.0), (deep, 0.0), (0.0, h), (deep, h)], [ink, none, ink, none]);
+        g.quad([(w - deep, 0.0), (w, 0.0), (w - deep, h), (w, h)], [none, ink, none, ink]);
     }
+}
+
+/// The wet road along the front.
+fn draw_street(g: &mut Shapes) {
+    effects::backdrop(g, &CROSSING);
+}
+
+fn officer(g: &mut Shapes, art: &'static Art, x: f32, foot: f32, tall: f32, light: Light, strength: f32) {
+    let (cell, lamp) = light.officer();
+    // The picture is a little taller than what is in it.
+    let (hh, hw) = (0.535 * tall, 0.535 * tall * 512.0 / 854.0);
+    let y = foot - 0.928 * hh;
+    // The lamp lights up the rain and the road round it.
+    g.shine(x + 0.1 * hw, y + lamp * hh, 0.85 * tall, 0.8 * tall, rgb(light.color(), 0.34 * strength));
+    g.glow(x + 0.36 * hw, foot, 0.2 * tall, 0.03 * tall, rgb(0x05030A, 0.75));
+    g.sprite(art, cell, x, y, hw, hh, 0.0, [1.0; 4]);
+    g.shine(x + 0.24 * hw, y + lamp * hh, 0.26 * tall, 0.26 * tall, rgb(light.color(), 0.6 * strength));
+    g.shine(x + 0.3 * hw, foot + 0.07 * tall, 0.34 * tall, 0.08 * tall, rgb(light.color(), 0.5 * strength));
+}
+
+/// Rain, falling a little to the left.
+fn draw_rain(g: &mut Shapes, now: f32) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    let (none, ink) = (rgb(0xD6E6FF, 0.0), rgb(0xD6E6FF, 0.36));
+    for i in 0..110 {
+        let long = (22.0 + 36.0 * chance(i * 3 + 1203)) * u;
+        let fallen = (chance(i * 3 + 1202) + now * (1.1 + 0.6 * chance(i * 3 + 1204))).fract();
+        let y = fallen * (h + 2.0 * long) - 2.0 * long;
+        let x = chance(i * 3 + 1201) * 1.1 * w - 0.16 * y;
+        let wide = 1.8 * u;
+        g.quad([(x, y), (x + wide, y), (x - long * 0.16, y + long), (x - long * 0.16 + wide, y + long)], [none, none, ink, ink]);
+    }
+}
+
+/// The crossing, for a menu to be read over.
+pub fn draw_quiet(g: &mut Shapes, now: f32) {
+    draw_town(g);
+    draw_street(g);
+    draw_rain(g, now);
 }
 
 /// A row of bars, taller to the right, the first `share` of them lit in the
@@ -151,12 +166,12 @@ fn bars(g: &mut Shapes, x: f32, bottom: f32, width: f32, height: f32, share: f32
 fn meter(g: &mut Shapes, head: Spot, word: &str, figure: &str, share: f32, ink: impl Fn(f32) -> u32) {
     let u = g.unit();
     let (x, y, r) = head;
-    let (width, top) = (188.0 * u, y + r + 14.0 * u);
+    let (width, top) = (196.0 * u, y + r + 14.0 * u);
     let left = x - width / 2.0;
-    g.rrect(left, top, width, 70.0 * u, 14.0 * u, rgb(PANEL, 0.78));
-    g.text(left + 14.0 * u, top + 10.0 * u, 2.2 * u, word, rgb(PAPER, 0.95));
-    g.text_right(left + width - 14.0 * u, top + 10.0 * u, 2.2 * u, figure, rgb(ink(share), 1.0));
-    bars(g, left + 14.0 * u, top + 62.0 * u, width - 26.0 * u, 30.0 * u, share, ink);
+    ui::panel(g, left, top, width, 72.0 * u, 16.0 * u, 0.86);
+    g.text(left + 16.0 * u, top + 10.0 * u, 2.3 * u, word, rgb(PAPER, 0.95));
+    g.text_right(left + width - 16.0 * u, top + 10.0 * u, 2.3 * u, figure, rgb(ink(share), 1.0));
+    bars(g, left + 16.0 * u, top + 63.0 * u, width - 28.0 * u, 30.0 * u, share, ink);
 }
 
 /// Curves either side of the head of someone shaking: more of them, and
@@ -262,44 +277,44 @@ fn player(g: &mut Shapes, game: &RedLight, seat: &Seat<Shaker>, t: &Tuning, now:
     }
 }
 
-/// The big word at the bottom of the screen, and a line under it.
-fn big_word(g: &mut Shapes, word: &str, line: &str, color: u32) {
-    let (w, h, u) = (g.w, g.h, g.unit());
-    let (px, small) = (8.0 * u, 2.4 * u);
-    let width = Shapes::text_width(px, word).max(Shapes::text_width(small, line)) + 64.0 * u;
-    let tall = if line.is_empty() { 88.0 } else { 118.0 } * u;
-    let top = h - 86.0 * u - tall;
-    g.rrect(w / 2.0 - width / 2.0, top, width, tall, 22.0 * u, rgb(PANEL, 0.84));
-    g.rrect(w / 2.0 - width / 2.0 + 24.0 * u, top + tall - 5.0 * u, width - 48.0 * u, 5.0 * u, 2.5 * u, rgb(color, 1.0));
-    g.text_centered(w / 2.0, top + 17.0 * u, px, word, rgb(color, 1.0));
-    g.text_centered(w / 2.0, top + 86.0 * u, small, line, rgb(MUTED, 1.0));
+/// The big word at the top of the screen, and a line under it.
+fn big_word(g: &mut Shapes, word: &str, line: &str, color: u32, line_color: u32) {
+    let (w, u) = (g.w, g.unit());
+    // It has to fit between the players' scores.
+    let px = (10.4 * u).min(590.0 * u / Shapes::title_width(1.0, word));
+    ui::callout(g, w / 2.0, 162.0 * u - 4.2 * px, px, word, color, 1.0);
+    if !line.is_empty() {
+        ui::callout(g, w / 2.0, 206.0 * u, 3.3 * u, line, line_color, 1.0);
+    }
 }
 
 /// What the big word says now.
 fn draw_word(g: &mut Shapes, game: &RedLight, input: &Input) {
     if let Some((who, color, _)) = &game.called_out {
-        big_word(g, who, "", *color);
+        big_word(g, who, "I SAW THAT!", *color, 0xFFB45C);
     } else if input.bodies.is_empty() {
-        big_word(g, "WHERE ARE YOU?", "STAND BACK SO THE CAMERA SEES YOU", AMBER);
+        big_word(g, "WHERE ARE YOU?", "STAND BACK SO THE CAMERA SEES YOU", AMBER, PAPER);
     } else if game.countdown > 0.0 {
-        big_word(g, "GET SET", "SHAKE WHEN THE LIGHT TURNS GREEN", PAPER);
+        big_word(g, "GET SET", "SHAKE WHEN THE LIGHT TURNS GREEN", PAPER, PAPER);
     } else {
         // What to do is spelled out for the first two lights of each colour.
         let early = game.reds < 2 || (game.reds == 2 && game.light == Light::Red);
         let line = |text: &'static str| if early { text } else { "" };
         match game.light {
-            Light::Green => big_word(g, "SHAKE!", line("THE HARDER YOU SHAKE, THE FASTER YOU SCORE"), GREEN_LAMP),
-            Light::Amber => big_word(g, "GET READY", line("THE LIGHT IS ABOUT TO TURN RED"), AMBER_LAMP),
-            Light::Red => big_word(g, "FREEZE!", line("HOLD STILL UNTIL THE LIGHT IS GREEN"), 0xFF6257),
+            Light::Green => big_word(g, "SHAKE!", line("THE HARDER YOU SHAKE, THE FASTER YOU SCORE"), GREEN_LAMP, PAPER),
+            Light::Amber => big_word(g, "GET READY", line("THE LIGHT IS ABOUT TO TURN RED"), AMBER_LAMP, PAPER),
+            Light::Red => big_word(g, "FREEZE!", line("HOLD STILL UNTIL THE LIGHT IS GREEN"), 0xFF4A3A, PAPER),
         }
     }
 }
 
 /// A round, on top of the camera picture.
 pub fn round(g: &mut Shapes, game: &RedLight, input: &Input) {
-    let (w, u) = (g.w, g.unit());
+    let (w, h, u) = (g.w, g.h, g.unit());
+    let now = (input.now % 3600.0) as f32;
     let t = tuning(game.level);
     let counting = game.countdown > 0.0;
+    draw_town(g);
 
     // A new light flares, then settles. Amber blinks.
     let flare = (1.0 - game.shown * 2.5).clamp(0.0, 1.0);
@@ -307,6 +322,15 @@ pub fn round(g: &mut Shapes, game: &RedLight, input: &Input) {
     if !counting {
         edge_glow(g, game.light.color(), blink * (0.55 + 0.45 * flare));
     }
+
+    // The officer, who shows the light. Before the first one it is red.
+    draw_street(g);
+    let light = if counting { Light::Red } else { game.light };
+    // With more than one playing, someone may be standing on that side: a
+    // shorter officer nearer the edge does not hide their face.
+    let (aside, tall) = if game.players.len() < 2 { (196.0, 590.0) } else { (112.0, 390.0) };
+    officer(g, &CROSSING, w - aside * u, 0.895 * h, tall * u, light, blink * (0.8 + 0.6 * flare));
+    draw_rain(g, now);
 
     // Someone in view who is not a player, ringed in grey.
     for body in &input.bodies {
@@ -317,18 +341,13 @@ pub fn round(g: &mut Shapes, game: &RedLight, input: &Input) {
         }
     }
     for seat in &game.players.seats {
-        player(g, game, seat, &t, input.now as f32);
+        player(g, game, seat, &t, now);
     }
     game.popups.draw(g);
     let shame = game.players.seats.iter().map(|seat| seat.data.shame).fold(0.0, f32::max);
     ui::hurt_flash(g, (shame * 2.0 - 0.8).clamp(0.0, 1.0));
 
     ui::timer_bar(g, t.seconds - game.clock, t.seconds);
-    for side in [-1.0, 1.0] {
-        g.rect(w / 2.0 + side * 84.0 * u - 4.0 * u, 108.0 * u, 8.0 * u, 26.0 * u, rgb(0x343A43, 1.0));
-    }
-    let lit = [Light::Red, Light::Amber, Light::Green].map(|light| if light == game.light { blink } else { 0.0 });
-    traffic_light(g, w / 2.0, 182.0 * u, 34.0 * u, false, lit);
     for (row, seat) in game.players.seats.iter().enumerate() {
         let player = &seat.data;
         let alpha = if seat.in_view() && player.out_at.is_none() { 1.0 } else { 0.45 };
@@ -336,67 +355,32 @@ pub fn round(g: &mut Shapes, game: &RedLight, input: &Input) {
     }
     if game.players.len() == 1 {
         let best = game.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-        g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(MUTED, 1.0));
+        g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
     }
 
     if counting {
-        g.circle(w / 2.0, 356.0 * u, 96.0 * u, rgb(PANEL, 0.88));
-        g.text_centered(w / 2.0, 300.0 * u, 16.0 * u, &format!("{}", game.countdown.ceil() as u32), rgb(PAPER, 1.0));
+        ui::callout(g, w / 2.0, 270.0 * u, 20.0 * u, &format!("{}", game.countdown.ceil() as u32), PAPER, 1.0);
     }
     draw_word(g, game, input);
     ui::tracking_chip(g, input);
     ui::chip(g, true, "ESC = PAUSE", None);
 }
 
-/// A person for the card: a head, a body and limbs, from places given in
-/// head heights from the neck.
-fn figure(g: &mut Shapes, x: f32, y: f32, s: f32, limbs: [[(f32, f32); 3]; 4], tilt: f32, color: u32) {
-    let at = |(dx, dy): (f32, f32)| (x + dx * s, y + dy * s);
-    let ink = rgb(color, 1.0);
-    for limb in limbs {
-        for pair in limb.windows(2) {
-            let (a, b) = (at(pair[0]), at(pair[1]));
-            g.circle(a.0, a.1, 0.17 * s, ink);
-            g.line(a.0, a.1, b.0, b.1, 0.34 * s, ink);
-        }
+/// The officer three times over, showing each light, with their feet on
+/// `foot` and `tall` from cap to kerb.
+fn three(g: &mut Shapes, art: &'static Art, cx: f32, foot: f32, tall: f32, apart: f32) {
+    for (light, side) in [(Light::Amber, 0.0), (Light::Red, -1.0), (Light::Green, 1.0)] {
+        officer(g, art, cx + side * apart - 0.08 * tall, foot, tall, light, 0.7);
     }
-    let (top, bottom) = (at((0.0, 0.3)), at((-tilt * 0.6, 1.5)));
-    g.line(top.0, top.1, bottom.0, bottom.1, 0.86 * s, ink);
-    g.circle(top.0, top.1, 0.43 * s, ink);
-    let head = at((tilt, -0.72));
-    g.circle(head.0, head.1, 0.52 * s, ink);
 }
 
-/// The picture on this game's library card: a traffic light, with someone
-/// dancing on its green side and someone frozen stiff on its red one.
+/// The picture over the name of the game.
+pub fn draw_emblem(g: &mut Shapes, cx: f32, foot: f32, u: f32) {
+    three(g, &CROSSING, cx, foot, 176.0 * u, 150.0 * u);
+}
+
+/// The picture on this game's library card.
 pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let s = 21.0 * u;
-    // The dancer, all elbows and knees.
-    let (x, y) = (cx - 98.0 * u, cy - 14.0 * u);
-    let dancer = [
-        [(-0.3, 0.2), (-1.15, -0.1), (-1.2, -1.15)],
-        [(0.3, 0.2), (1.1, 0.7), (1.75, 0.0)],
-        [(-0.3, 1.5), (-0.95, 2.2), (-0.7, 3.1)],
-        [(0.1, 1.5), (0.85, 2.1), (1.45, 2.95)],
-    ];
-    for i in 0..3 {
-        let out = s * (2.15 + 0.42 * i as f32);
-        for middle in [0.0, PI] {
-            sweep(g, x, y + 0.6 * s, out, middle - 0.36, middle + 0.36, 3.4 * u, rgb(heat(0.2 + 0.4 * i as f32), 0.95 - 0.2 * i as f32));
-        }
-    }
-    figure(g, x, y, s, dancer, 0.22, 0x35D689);
-    // The other, mid-step and iced over.
-    let (x, y) = (cx + 98.0 * u, cy - 14.0 * u);
-    let frozen = [
-        [(-0.3, 0.2), (-1.05, 0.75), (-1.2, -0.2)],
-        [(0.3, 0.2), (1.05, 0.75), (1.2, -0.2)],
-        [(-0.2, 1.5), (-0.35, 2.3), (-0.35, 3.1)],
-        [(0.2, 1.5), (0.35, 2.3), (0.35, 3.1)],
-    ];
-    figure(g, x, y, s, frozen, 0.0, 0x8FD4F2);
-    for (dx, dy, size, turn) in [(-1.9, -1.0, 0.42, 0.1), (1.95, -1.2, 0.52, 0.4), (2.0, 1.6, 0.36, 0.7), (-1.85, 1.8, 0.3, 0.3)] {
-        snowflake(g, x + dx * s, y + dy * s, size * s, turn, 1.0);
-    }
-    traffic_light(g, cx, cy, 13.0 * u, true, [1.0, 0.0, 1.0]);
+    effects::card(g, &CARD, cx, cy, u);
+    three(g, &CARD, cx, cy + 48.0 * u, 90.0 * u, 90.0 * u);
 }

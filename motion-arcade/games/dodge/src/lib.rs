@@ -1,4 +1,5 @@
 //! Dodge: rocks fall and bars fly at everyone in view; get out of the way.
+//! On screen the rocks are stone heads and the bars are logs on ropes.
 //!
 //! The host tracks every body the camera can see, and everyone in view
 //! plays, up to four. Each player gets their own rocks, aimed at them: a
@@ -10,8 +11,10 @@
 //! for each one in a row. A round lasts 60 seconds, and the obstacles come
 //! faster and more often as it goes.
 
+mod look;
+
 use arcade_sdk::party::{self, Roster, Seat};
-use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
+use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
 pub const ROUND_SECONDS: f32 = 60.0;
@@ -505,16 +508,22 @@ impl Game for Dodge {
 
     fn render(&self, g: &mut Shapes, input: &Input) {
         let (w, u) = (g.w, g.unit());
+        let now = (input.now % 3600.0) as f32;
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_light(g);
+                look::draw_temple(g, now);
                 let rules = format!("60 SECONDS   {} LIVES   EVERY DODGE IN A ROW SCORES MORE", tuning(input.level).lives);
-                let front = Front { title: "DODGE", tagline: "STEP ASIDE FROM THE ROCKS. DUCK UNDER THE BARS.", rules: &rules };
+                let front = Front { title: "DODGE", tagline: "STEP ASIDE FROM THE STONE HEADS. DUCK UNDER THE LOGS.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                look::draw_log(g, w / 2.0 - 120.0 * u, 146.0 * u, 350.0 * u, 58.0 * u, true);
+                look::draw_head(g, w / 2.0 + 170.0 * u, 128.0 * u, 66.0 * u, -0.18);
                 party::people_line(g, input.bodies.len(), "PLAYS", "STAND BACK SO THE CAMERA SEES YOUR HEAD AND BODY.");
             }
-            Phase::Playing => self.render_round(g, input),
+            Phase::Playing => self.render_round(g, input, now),
             Phase::Over { .. } => {
+                look::draw_light(g);
+                look::draw_temple(g, now);
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
                         .players
@@ -538,7 +547,7 @@ impl Game for Dodge {
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.7 } else { 0.3 }
+        if self.shell.playing() { 0.8 } else { 0.3 }
     }
 
     fn pointer(&self) -> Pointer {
@@ -555,112 +564,101 @@ impl Game for Dodge {
 }
 
 impl Dodge {
-    fn render_round(&self, g: &mut Shapes, input: &Input) {
+    fn render_round(&self, g: &mut Shapes, input: &Input, now: f32) {
         let (w, h, u) = (g.w, g.h, g.unit());
+        look::draw_light(g);
 
-        // Warnings, under everything else.
-        for o in self.obstacles.iter().filter(|o| o.warning > 0.0) {
-            let pulse = 0.5 + 0.5 * (o.warning * 18.0).sin();
+        // Warnings, under everything else. A head's sign is drawn last, over the scores.
+        let t = tuning(self.level);
+        let coming = || self.obstacles.iter().filter(|o| o.warning > 0.0).map(|o| (o, 0.5 + 0.5 * (o.warning * 18.0).sin()));
+        for (o, pulse) in coming() {
             match o.kind {
-                // Its sign is drawn last, over the scores.
-                Kind::Rock => g.rect(o.x - o.size, 0.0, o.size * 2.0, h, rgb(RED, 0.06 + 0.05 * pulse)),
+                Kind::Rock => look::draw_landing(g, o.x, o.size, 0.5 * (1.0 - o.warning / t.rock_warning), pulse, now),
                 Kind::Bar => {
-                    g.rect(0.0, o.y - o.size / 2.0, w, o.size, rgb(RED, 0.1 + 0.1 * pulse));
-                    let x = if o.from_left { 60.0 * u } else { w - 60.0 * u };
-                    draw_warning(g, x, o.y, 30.0 * u, pulse);
-                    let text_x = if o.from_left { 110.0 * u } else { w - 110.0 * u - Shapes::text_width(3.0 * u, "DUCK!") };
-                    g.text(text_x, o.y - 10.5 * u, 3.0 * u, "DUCK!", rgb(PAPER, 0.6 + 0.4 * pulse));
+                    let (lit, clear) = (rgb(RED, 0.16 + 0.14 * pulse), rgb(RED, 0.0));
+                    g.fade_rect(0.0, o.y - o.size * 0.7, w, o.size * 0.7, clear, lit);
+                    g.fade_rect(0.0, o.y, w, o.size * 0.7, lit, clear);
                 }
             }
         }
+        for o in self.obstacles.iter().filter(|o| o.warning == 0.0 && o.kind == Kind::Rock) {
+            look::draw_landing(g, o.x, o.size, 0.5 + 0.5 * o.moving / o.crossing, 0.5, now);
+        }
 
-        // Everyone's skeleton, with what can be hit shaded in.
+        // On everyone, what can be hit: their head and their trunk.
         for body in &input.bodies {
-            let seat = self.players.seats.iter().find(|seat| seat.id == Some(body.id));
-            let (color, alpha) = match seat {
-                Some(seat) if !seat.data.playing() => (DIM, 0.5),
-                // Blinking while safe after a hit.
-                Some(seat) if seat.data.safe > 0.0 && (seat.data.safe * 10.0) as i32 % 2 == 0 => (RED, 0.5),
-                Some(seat) => (seat.color(), 1.0),
-                None => (DIM, 0.6),
+            let Some(target) = Target::of(body) else { continue };
+            let head = (target.head.0, target.head.1, target.head_r);
+            let Some(seat) = self.players.seats.iter().find(|seat| seat.id == Some(body.id)) else {
+                g.arc(head.0, head.1, head.2, 4.0 * u, 1.0, rgb(DIM, 0.6));
+                continue;
             };
-            if let (Some(target), Some(_)) = (Target::of(body), seat) {
-                let (l, t, r, b) = target.trunk;
-                g.rrect(l, t, r - l, b - t, 10.0 * u, rgb(color, 0.16 * alpha));
-                g.circle(target.head.0, target.head.1, target.head_r, rgb(color, 0.2 * alpha));
-            }
-            ui::draw_body(g, body, color, alpha);
-            let (Some(seat), Some(target)) = (seat, Target::of(body)) else { continue };
             let player = &seat.data;
-            let label_y = target.head.1 - target.head_r - 44.0 * u;
+            // Blinking while safe after a hit.
+            let blink = player.safe > 0.0 && (player.safe * 10.0) as i32 % 2 == 0;
+            let (color, alpha) = if !player.playing() { (DIM, 0.5) } else if blink { (RED, 0.6) } else { (seat.color(), 1.0) };
+            let (l, t, r, b) = target.trunk;
+            let round = 0.22 * target.shoulders;
+            g.fade_rrect(l, t, r - l, b - t, round, rgb(color, 0.1 * alpha), rgb(color, 0.3 * alpha));
+            g.outline(l, t, r - l, b - t, round, 4.0 * u, rgb(color, 0.6 * alpha));
             let label = if player.playing() { seat.tag() } else { format!("{} OUT", seat.tag()) };
-            g.text_centered(target.head.0, label_y, 2.8 * u, &label, rgb(if player.playing() { seat.color() } else { DIM }, 1.0));
+            party::head_tag(g, head, &label, color, alpha);
             if player.flash > 0.0 {
-                g.circle(target.head.0, target.head.1, target.head_r * (1.0 + player.flash), rgb(RED, 0.4 * player.flash));
+                g.shine(head.0, head.1, head.2 * (1.5 + player.flash), head.2 * (1.5 + player.flash), rgb(RED, 0.8 * player.flash));
             }
         }
 
-        // The obstacles.
-        for o in self.obstacles.iter().filter(|o| o.warning == 0.0) {
-            match o.kind {
-                Kind::Rock => draw_rock(g, o.x, o.y, o.size),
-                Kind::Bar => {
-                    let (l, t, r, _) = o.bar_box();
-                    // Streaks behind it, the way it has come.
-                    for (i, frac) in [0.2, 0.5, 0.8].into_iter().enumerate() {
-                        let long = o.length * (0.7 - 0.15 * i as f32);
-                        let y = t + o.size * frac;
-                        let (x0, x1) = if o.from_left { (l - long, l) } else { (r, r + long) };
-                        g.line(x0, y, x1, y, 4.0 * u, rgb(0xFFFFFF, 0.22 - 0.05 * i as f32));
-                    }
-                    draw_bar(g, l, t, r - l, o.size);
-                }
-            }
+        // The logs swing through behind the pillars; the heads fall in front.
+        let moving = || self.obstacles.iter().filter(|o| o.warning == 0.0);
+        for o in moving().filter(|o| o.kind == Kind::Bar) {
+            look::draw_log(g, o.x, o.y, o.length, o.size, o.from_left);
         }
-        for &(x, y, _, _, life) in &self.pieces {
-            g.circle(x, y, 9.0 * u * life.min(0.5) * 2.0, rgb(0x8A8F98, life.min(0.5) * 2.0));
+        look::draw_temple(g, now);
+        for o in moving().filter(|o| o.kind == Kind::Rock) {
+            look::draw_head(g, o.x, o.y, o.size, 0.5 * (o.x * 0.13).sin() * o.moving);
+        }
+        for (i, &(x, y, _, _, life)) in self.pieces.iter().enumerate() {
+            look::draw_rubble(g, x, y, i as u32 * 7, life.min(0.4) * 2.5);
         }
 
         ui::timer_bar(g, if self.countdown > 0.0 { ROUND_SECONDS } else { ROUND_SECONDS - self.clock }, ROUND_SECONDS);
-
-        // Scores and lives, top left.
-        for (i, seat) in self.players.seats.iter().enumerate() {
+        let of = self.players.len();
+        for (row, seat) in self.players.seats.iter().enumerate() {
             let player = &seat.data;
-            let y = 24.0 * u + i as f32 * 74.0 * u;
             let alpha = if player.playing() && seat.unseen < 1.0 { 1.0 } else { 0.45 };
-            g.rrect(28.0 * u, y, 330.0 * u, 64.0 * u, 16.0 * u, rgb(PANEL, 0.78));
-            g.rect(28.0 * u, y + 12.0 * u, 7.0 * u, 40.0 * u, rgb(seat.color(), alpha));
-            g.text(52.0 * u, y + 22.0 * u, 2.4 * u, &seat.tag(), rgb(seat.color(), alpha));
-            g.text_right(220.0 * u, y + 14.0 * u, 5.0 * u, &player.score.to_string(), rgb(PAPER, alpha));
-            // Three hearts as they were; more are drawn smaller, to fit the panel.
-            let lives = tuning(self.level).lives;
-            let (step, size, x0) = if lives <= 3 { (34.0, 13.0, 252.0) } else { (23.0, 10.0, 246.0) };
-            for life in 0..lives {
-                let color = if life < player.lives { rgb(0xFF4D6D, alpha) } else { rgb(0x4A4F58, 1.0) };
-                arcade_sdk::fruit::heart(g, (x0 + life as f32 * step) * u, y + 34.0 * u, size * u, color);
-            }
+            let face = player.target.map(|t| (t.head.0, t.head.1, t.shoulders * 0.42));
+            party::score_row(g, row, of, &seat.tag(), seat.color(), player.score, face, Some((player.lives, t.lives)), alpha);
         }
-        if self.players.len() == 1 {
+        if of == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            g.text(52.0 * u, 100.0 * u, 2.2 * u, &best, rgb(MUTED, 1.0));
+            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
         }
-        // A rock's sign at the top of its column, or under the scores and the
-        // clock where it would cover them.
-        let below_scores = 24.0 * u + self.players.len() as f32 * 74.0 * u + 40.0 * u;
-        for o in self.obstacles.iter().filter(|o| o.warning > 0.0 && o.kind == Kind::Rock) {
-            let y = if o.x < 400.0 * u { below_scores } else if (o.x - w / 2.0).abs() < 300.0 * u { 150.0 * u } else { 46.0 * u };
-            draw_warning(g, o.x, y, 30.0 * u, 0.5 + 0.5 * (o.warning * 18.0).sin());
+        for (o, pulse) in coming() {
+            match o.kind {
+                // Under the temple's lintel, and under the scores where they are.
+                Kind::Rock => {
+                    let rows = if o.x < 460.0 * u { of.div_ceil(2) } else if o.x > w - 460.0 * u { of / 2 } else { 0 };
+                    look::draw_warning(g, o.x, (192.0f32).max(74.0 + 78.0 * rows as f32) * u, 30.0 * u, pulse);
+                }
+                Kind::Bar => {
+                    // Clear of the pillar it will come from behind.
+                    let way = if o.from_left { 1.0 } else { -1.0 };
+                    let x = if o.from_left { 0.0 } else { w } + way * 230.0 * u;
+                    look::draw_warning(g, x, o.y, 30.0 * u, pulse);
+                    ui::callout(g, x + way * 110.0 * u, o.y - 17.0 * u, 4.6 * u, "DUCK!", AMBER, 1.0);
+                }
+            }
         }
         self.popups.draw(g);
 
         if self.countdown > 0.0 {
-            g.text_centered(w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
-            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, "ROCKS FALL: STEP ASIDE.   BARS FLY: DUCK.", rgb(MUTED, 1.0));
+            ui::callout(g, w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
+            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, "HEADS FALL: STEP ASIDE.   LOGS SWING: DUCK.", rgb(PAPER, 1.0));
         }
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD AND BODY", AMBER))
         } else if self.countdown <= 0.0 && self.clock < 4.0 {
-            Some(("ONLY YOUR HEAD AND BODY CAN BE HIT, NOT YOUR ARMS", MUTED))
+            Some(("ONLY YOUR HEAD AND BODY CAN BE HIT, NOT YOUR ARMS", PAPER))
         } else {
             None
         };
@@ -682,59 +680,7 @@ fn summary(player: &Player) -> String {
     format!("{} DODGED   BEST RUN {}   {end}", player.dodged, player.best_streak)
 }
 
-/// A red warning sign: a circle with an exclamation mark.
-fn draw_warning(g: &mut Shapes, x: f32, y: f32, r: f32, pulse: f32) {
-    g.circle(x, y, r * (1.0 + 0.1 * pulse), rgb(RED, 0.9));
-    g.rrect(x - r * 0.12, y - r * 0.62, r * 0.24, r * 0.78, r * 0.1, rgb(PAPER, 1.0));
-    g.circle(x, y + r * 0.45, r * 0.14, rgb(PAPER, 1.0));
-}
-
-fn draw_rock(g: &mut Shapes, x: f32, y: f32, r: f32) {
-    g.circle(x + r * 0.08, y + r * 0.1, r, rgb(0x000000, 0.25));
-    g.circle(x, y, r, rgb(0x7D828C, 1.0));
-    g.circle(x - r * 0.15, y - r * 0.18, r * 0.78, rgb(0x969BA5, 1.0));
-    g.circle(x + r * 0.35, y + r * 0.3, r * 0.2, rgb(0x5E636C, 1.0));
-    g.circle(x - r * 0.4, y + r * 0.25, r * 0.13, rgb(0x5E636C, 1.0));
-    g.circle(x + r * 0.05, y - r * 0.4, r * 0.15, rgb(0x6C717A, 1.0));
-    g.circle(x - r * 0.35, y - r * 0.4, r * 0.16, rgb(0xC3C7CF, 0.8));
-}
-
-/// A yellow bar with dark warning stripes, (`x`, `y`) its top left.
-fn draw_bar(g: &mut Shapes, x: f32, y: f32, length: f32, thick: f32) {
-    let edge = (thick * 0.12).max(2.0);
-    g.rrect(x - edge, y - edge, length + 2.0 * edge, thick + 2.0 * edge, thick / 2.0 + edge, rgb(0x14171D, 1.0));
-    g.rrect(x, y, length, thick, thick / 2.0, rgb(0xFFC531, 1.0));
-    let stripe = thick * 0.9;
-    let mut sx = x + thick * 0.6;
-    while sx + stripe * 0.5 < x + length - thick * 0.6 {
-        g.rect(sx, y, stripe * 0.5, thick, rgb(0x1F2430, 1.0));
-        sx += stripe;
-    }
-    g.rrect(x + thick * 0.3, y + thick * 0.12, length - thick * 0.6, thick * 0.16, thick * 0.08, rgb(0xFFFFFF, 0.35));
-}
-
-/// The picture on this game's library card: a figure ducking under a bar
-/// with a rock falling beside it.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let color = rgb(party::COLORS[0], 1.0);
-    // A figure crouching: head low, knees bent.
-    let (x, y) = (cx - 20.0 * u, cy + 16.0 * u);
-    g.circle(x, y - 26.0 * u, 11.0 * u, color);
-    g.line(x, y - 14.0 * u, x + 6.0 * u, y + 14.0 * u, 5.0 * u, color);
-    g.line(x + 6.0 * u, y + 14.0 * u, x - 10.0 * u, y + 26.0 * u, 5.0 * u, color);
-    g.line(x - 10.0 * u, y + 26.0 * u, x - 4.0 * u, y + 42.0 * u, 5.0 * u, color);
-    g.line(x + 6.0 * u, y + 14.0 * u, x + 22.0 * u, y + 28.0 * u, 5.0 * u, color);
-    g.line(x + 22.0 * u, y + 28.0 * u, x + 20.0 * u, y + 42.0 * u, 5.0 * u, color);
-    g.line(x + 1.0 * u, y - 6.0 * u, x - 18.0 * u, y + 4.0 * u, 5.0 * u, color);
-    g.line(x + 1.0 * u, y - 6.0 * u, x + 20.0 * u, y + 2.0 * u, 5.0 * u, color);
-    // The bar flying over it, and a rock coming down.
-    for (i, frac) in [0.2, 0.5, 0.8].into_iter().enumerate() {
-        let y = cy - 36.0 * u + 18.0 * u * frac;
-        g.line(cx - 140.0 * u + 15.0 * i as f32 * u, y, cx - 84.0 * u, y, 2.5 * u, rgb(0xFFFFFF, 0.3 - 0.07 * i as f32));
-    }
-    draw_bar(g, cx - 80.0 * u, cy - 36.0 * u, 150.0 * u, 18.0 * u);
-    draw_rock(g, cx + 100.0 * u, cy + 10.0 * u, 22.0 * u);
-}
+pub use look::cover;
 
 arcade_sdk::export_game!(dodge, Dodge, cover);
 

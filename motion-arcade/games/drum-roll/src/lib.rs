@@ -1,38 +1,39 @@
 //! Drum Roll: pound the drums as fast as you can.
 //!
-//! Two drums stand side by side with a cymbal behind them. Every quick
+//! Two drums stand side by side on the clouds with a gong behind them. Every quick
 //! downward hit of a hand is a beat on the drum under it: the left drum for
 //! a hand on the left, the right drum for a hand on the right. A hand has to
 //! come back up before its next hit counts (see `arcade_sdk::strokes`). The
-//! score is the number of beats before the time runs out, and the cymbal
+//! score is the number of beats before the time runs out, and the gong
 //! crashes every 25.
 //!
 //! With two players in view each has a kit on their half of the screen, and
 //! whoever plays the most beats wins.
 
+mod look;
+
 use std::collections::VecDeque;
 
+use arcade_sdk::party;
 use arcade_sdk::strokes::Strokes;
 pub use arcade_sdk::strokes::Striker as Drummer;
-use arcade_sdk::ui::{self, AMBER, Front, GREEN, MUTED, PANEL, PAPER, Phase, Shell};
-use arcade_sdk::{Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, rgb};
+use arcade_sdk::ui::{self, AMBER, Front, PAPER, Phase, Shell};
+use arcade_sdk::{Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave};
 
 pub const ROUND_SECONDS: f32 = 30.0;
 /// How far down a hand has to go for a hit, in screen heights, and how
 /// quickly it has to go that far, in seconds.
 pub const STROKE: f32 = 0.09;
 pub const QUICK: f32 = 0.35;
-/// The cymbal crashes every this many beats.
+/// The gong crashes every this many beats.
 pub const CRASH_EVERY: u32 = 25;
 const COUNTDOWN: f32 = 3.0;
-/// The meter over a kit shows the beats in the last second, up to this many.
+/// The lights under a kit show the beats in the last second, up to this many.
 const METER: usize = 12;
 
-const SKIN: u32 = 0xF2EDE1;
-const RIM: u32 = 0xC9D1DC;
-const BRASS: u32 = 0xE8B93A;
-/// The two drums' shells: the low drum on the left, the high one on the right.
-const SHELLS: [u32; 2] = [0xD9414E, 0x2F7BE0];
+/// One hit in this many on a drum brings lightning down on it. One on every
+/// hit would flicker, which is bad for some people's eyes.
+const BOLT_EVERY: u32 = 3;
 
 /// The numbers that differ between the difficulty levels.
 pub struct Tuning {
@@ -64,7 +65,7 @@ pub struct DrumRoll {
     /// have been in any one second.
     recent: [VecDeque<f32>; 2],
     fastest: [u32; 2],
-    /// 1 just after a hit, fading to 0, for each player's two drums and cymbal.
+    /// 1 just after a hit, fading to 0, for each player's two drums and gong.
     struck: [[f32; 2]; 2],
     crashed: [f32; 2],
 }
@@ -171,7 +172,7 @@ impl DrumRoll {
     }
 }
 
-/// Where a player's two drums and cymbal are.
+/// Where a player's two drums and gong are.
 struct Kit {
     cx: f32,
     /// The height of the middle of the drums' skins, how far each drum is
@@ -185,9 +186,9 @@ impl Kit {
     fn of(player: usize, two: bool, w: f32, h: f32) -> Self {
         let u = h / 900.0;
         if two {
-            Self { cx: w * (0.25 + 0.5 * player as f32), y: h - 330.0 * u, apart: (0.115 * w).min(150.0 * u), r: (0.095 * w).min(124.0 * u) }
+            Self { cx: w * (0.25 + 0.5 * player as f32), y: h - 336.0 * u, apart: (0.114 * w).min(164.0 * u), r: (0.108 * w).min(156.0 * u) }
         } else {
-            Self { cx: w / 2.0, y: h - 340.0 * u, apart: (0.2 * w).min(230.0 * u), r: (0.17 * w).min(190.0 * u) }
+            Self { cx: w / 2.0, y: h - 352.0 * u, apart: (0.2 * w).min(288.0 * u), r: (0.18 * w).min(260.0 * u) }
         }
     }
 
@@ -197,59 +198,38 @@ impl Kit {
     }
 }
 
-/// A drum seen from a little above, the middle of its skin at (`x`, `y`) and
-/// the skin `r` across from its middle. `struck` is 1 just after a hit.
-fn draw_drum(g: &mut Shapes, x: f32, y: f32, r: f32, shell: u32, struck: f32) {
-    let (flat, deep) = (r * 0.3, r * 0.74);
-    // Legs, then the shell from the skin down to its rounded bottom.
-    for side in [-1.0, 1.0] {
-        g.line(x + side * r * 0.5, y + deep, x + side * r * 0.82, y + deep + r * 0.5, r * 0.07, rgb(0x2B2F38, 1.0));
+impl DrumRoll {
+    /// One player's drums and gong, and the moon with their face over them.
+    fn draw_kit(&self, g: &mut Shapes, input: &Input, player: usize, now: f32) {
+        let (w, h, u) = (g.w, g.h, g.unit());
+        let kit = Kit::of(player, self.two, w, h);
+        let (moon, size) = ((kit.cx, if self.two { 246.0 } else { 248.0 } * u), if self.two { 72.0 } else { 88.0 } * u);
+        let face = input
+            .bodies
+            .iter()
+            .filter_map(party::head_of)
+            .filter(|head| !self.two || (head.0 < w / 2.0) == (player == 0))
+            .min_by(|a, b| (a.0 - kit.cx).abs().total_cmp(&(b.0 - kit.cx).abs()));
+        let gong = (kit.cx, kit.y - 0.26 * kit.r, 0.34 * kit.r);
+        look::draw_gong(g, gong.0, gong.1, gong.2, (moon.0, moon.1 + 0.75 * size), self.crashed[player]);
+        look::draw_moon(g, moon.0, moon.1, size, face, now);
+        if self.countdown > 0.0 {
+            ui::callout(g, moon.0, moon.1 - 0.52 * size, size / 6.0, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
+        }
+        for drum in 0..2 {
+            let (x, y) = kit.drum(drum);
+            let beats = self.beats[player][drum];
+            look::draw_drum(g, drum, x, y, kit.r, self.struck[player][drum], beats % BOLT_EVERY == 1);
+            ui::callout(g, x, y + 0.6 * kit.r, 0.024 * kit.r, &beats.to_string(), PAPER, 1.0);
+        }
+        // How fast they are going: a light for each beat in the last second.
+        look::draw_lights(g, kit.cx, h - if self.two { 104.0 } else { 54.0 } * u, self.recent[player].len().min(METER), METER);
+        let crashed = self.crashed[player];
+        if crashed > 0.0 {
+            let up = (1.0 - crashed) * 30.0 * u;
+            ui::callout(g, kit.cx, gong.1 - 34.0 * u - up, 7.0 * u, &format!("BOOM! {}", self.versus()[player]), AMBER, crashed.min(0.5) * 2.0);
+        }
     }
-    g.ellipse(x, y + deep, r, flat, 0.0, rgb(shell, 1.0));
-    g.rect(x - r, y, 2.0 * r, deep, rgb(shell, 1.0));
-    g.rect(x - r, y + deep * 0.42, 2.0 * r, deep * 0.1, rgb(0xFFFFFF, 0.25));
-    g.ellipse(x, y + deep, r, flat, 0.0, rgb(0x000000, 0.18));
-    for lug in 0..5 {
-        let across = (lug as f32 - 2.0) / 2.4;
-        let lx = x + across * r * 0.92;
-        let drop = flat * (1.0 - across * across).max(0.0).sqrt();
-        g.rect(lx - r * 0.025, y + drop + r * 0.04, r * 0.05, deep * 0.5, rgb(RIM, 0.9));
-    }
-    // The rim, and the skin, which dips and lights up when it is hit.
-    g.ellipse(x, y + r * 0.03, r * 1.04, flat * 1.08, 0.0, rgb(RIM, 1.0));
-    g.ellipse(x, y, r * 0.94, flat * 0.92, 0.0, rgb(SKIN, 1.0));
-    g.ellipse(x, y, r * 0.94, flat * 0.92, 0.0, rgb(AMBER, 0.55 * struck));
-    if struck > 0.0 {
-        let spread = 1.0 - struck;
-        g.ellipse(x, y, r * (0.25 + 0.6 * spread), flat * (0.25 + 0.6 * spread), 0.0, rgb(0xFFFFFF, 0.7 * struck));
-        g.ellipse(x, y, r * (0.15 + 0.6 * spread), flat * (0.15 + 0.6 * spread), 0.0, rgb(SKIN, struck));
-    } else {
-        g.ellipse(x, y, r * 0.2, flat * 0.2, 0.0, rgb(0x000000, 0.06));
-    }
-}
-
-/// A cymbal on a stand, its middle at (`x`, `y`), `r` across from its
-/// middle, standing on the floor at `floor`. `crashed` is 1 just after a crash.
-fn draw_cymbal(g: &mut Shapes, x: f32, y: f32, r: f32, floor: f32, crashed: f32) {
-    let tilt = 0.22 * crashed * (crashed * 30.0).sin();
-    g.rect(x - r * 0.03, y, r * 0.06, floor - y, rgb(0x8E98A6, 1.0));
-    for side in [-1.0, 1.0] {
-        g.line(x, floor - r * 0.5, x + side * r * 0.45, floor, r * 0.05, rgb(0x8E98A6, 1.0));
-    }
-    g.ellipse(x, y, r, r * 0.17, -0.12 + tilt, rgb(BRASS, 1.0));
-    g.ellipse(x, y - r * 0.02, r * 0.7, r * 0.11, -0.12 + tilt, rgb(0xFFFFFF, 0.16 + 0.5 * crashed));
-    g.ellipse(x, y - r * 0.04, r * 0.16, r * 0.07, -0.12 + tilt, rgb(0xB8860B, 1.0));
-}
-
-/// A drumstick in a hand at (`x`, `y`), pointing down at the drum at `to`.
-fn draw_stick(g: &mut Shapes, x: f32, y: f32, to: (f32, f32), long: f32, color: u32, alpha: f32) {
-    let (dx, dy) = (to.0 - x, (to.1 - y).max(long * 0.6));
-    let reach = dx.hypot(dy).max(1.0);
-    let tip = (x + dx / reach * long, y + dy / reach * long);
-    g.line(x, y, tip.0, tip.1, long * 0.07, rgb(0xE6C89A, alpha));
-    g.circle(tip.0, tip.1, long * 0.06, rgb(0xF3DDB8, alpha));
-    g.circle(x, y, long * 0.17, rgb(color, 0.85 * alpha));
-    g.arc(x, y, long * 0.22, long * 0.03, 1.0, rgb(PAPER, 0.9 * alpha));
 }
 
 impl Game for DrumRoll {
@@ -265,47 +245,28 @@ impl Game for DrumRoll {
 
     fn render(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (g.w, g.h, g.unit());
+        let now = (input.now % 3600.0) as f32;
         match self.shell.phase {
             Phase::Ready => {
+                look::draw_sky(g, now);
+                look::dim(g);
                 let rules = format!("EVERY HIT DOWN IS A BEAT   BOTH HANDS COUNT   {} SECONDS", tuning(input.level).seconds);
                 let front = Front { title: "DRUM ROLL", tagline: "POUND THE DRUMS AS FAST AS YOU CAN.", rules: &rules };
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.15);
+                look::draw_emblem(g, w / 2.0, 96.0 * u, u);
             }
             Phase::Playing => {
                 let t = tuning(self.level);
-                let players = if self.two { 2 } else { 1 };
-                for player in 0..players {
-                    let kit = Kit::of(player, self.two, w, h);
-                    let floor = kit.y + kit.r * 1.3;
-                    g.ellipse(kit.cx, floor, kit.apart + kit.r * 1.25, kit.r * 0.3, 0.0, rgb(0x000000, 0.3));
-                    draw_cymbal(g, kit.cx, kit.y - kit.r * 0.95, kit.r * 0.62, floor - kit.r * 0.2, self.crashed[player]);
-                    for drum in 0..2 {
-                        let (x, y) = kit.drum(drum);
-                        draw_drum(g, x, y, kit.r, SHELLS[drum], self.struck[player][drum]);
-                        g.text_centered(x, y + kit.r * 1.34, 2.6 * u, &self.beats[player][drum].to_string(), rgb(MUTED, 1.0));
-                    }
-                    // How fast they are going: a block for each beat in the last second.
-                    let lit = self.recent[player].len().min(METER);
-                    let (block, gap) = (kit.r * 0.14, kit.r * 0.05);
-                    let left = kit.cx - (METER as f32 * (block + gap) - gap) / 2.0;
-                    let top = kit.y - kit.r * 1.62;
-                    for i in 0..METER {
-                        let color = if i >= lit { rgb(0xFFFFFF, 0.14) } else if i < 4 { rgb(GREEN, 1.0) } else if i < 8 { rgb(AMBER, 1.0) } else { rgb(0xFF5A6E, 1.0) };
-                        g.rrect(left + i as f32 * (block + gap), top - block * (0.2 * i as f32), block, block * (1.0 + 0.2 * i as f32), block * 0.25, color);
-                    }
-                    g.text_centered(kit.cx, top + block * 1.5, 2.2 * u, "BEATS A SECOND", rgb(MUTED, 1.0));
-                    if self.crashed[player] > 0.0 {
-                        let total = self.versus()[player];
-                        g.text_centered(kit.cx, kit.y - kit.r * 2.25 - (1.0 - self.crashed[player]) * 30.0 * u, 6.0 * u, &format!("{total}!"), rgb(BRASS, self.crashed[player].min(0.5) * 2.0));
-                    }
+                look::draw_sky(g, now);
+                for player in 0..if self.two { 2 } else { 1 } {
+                    self.draw_kit(g, input, player, now);
                 }
                 for c in &input.cursors {
                     let player = if self.two { c.player.min(1) as usize } else { 0 };
                     let kit = Kit::of(player, self.two, w, h);
                     let drum = if c.x < kit.cx { 0 } else { 1 };
                     let color = if self.two { ui::PLAYER_COLORS[player] } else { ui::CYAN };
-                    draw_stick(g, c.x, c.y, kit.drum(drum), kit.r * 0.9, color, if self.hands.ready(c.id) { 1.0 } else { 0.5 });
+                    look::draw_beater(g, c.x, c.y, kit.drum(drum), kit.r * 0.72, color, if self.hands.ready(c.id) { 1.0 } else { 0.6 });
                 }
                 if self.two {
                     ui::divider(g);
@@ -314,26 +275,24 @@ impl Game for DrumRoll {
                     self.shell.draw_score(g, self.versus()[0]);
                 }
                 ui::timer_bar(g, if self.countdown > 0.0 { t.seconds } else { t.seconds - self.clock }, t.seconds);
-                if self.countdown > 0.0 {
-                    g.circle(w / 2.0, 300.0 * u, 96.0 * u, rgb(PANEL, 0.88));
-                    g.text_centered(w / 2.0, 300.0 * u - 56.0 * u, 16.0 * u, &format!("{}", self.countdown.ceil() as u32), rgb(PAPER, 1.0));
-                }
                 let hint = if input.cursors.is_empty() {
                     Some(("RAISE YOUR HANDS", AMBER))
                 } else if self.countdown > 0.0 {
-                    Some(("GET READY TO DRUM", MUTED))
+                    Some(("GET READY TO DRUM", PAPER))
                 } else if self.versus() == [0; 2] || self.clock < 3.0 {
                     Some(("HIT DOWN, LIFT, HIT AGAIN. BOTH HANDS COUNT.", PAPER))
                 } else {
                     None
                 };
                 if let Some((text, color)) = hint {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, text, rgb(color, 1.0));
+                    ui::callout(g, w / 2.0, 366.0 * u, 3.8 * u, text, color, 1.0);
                 }
                 ui::tracking_chip(g, input);
                 ui::chip(g, true, "ESC = PAUSE", None);
             }
             Phase::Over { .. } => {
+                look::draw_sky(g, now);
+                look::dim(g);
                 let seconds = tuning(self.level).seconds;
                 let totals = self.versus();
                 if self.two {
@@ -363,24 +322,17 @@ impl Game for DrumRoll {
         Pointer::Palm
     }
 
+    /// For the players' faces. Nothing is played with them.
+    fn wants_bodies(&self) -> bool {
+        true
+    }
+
     fn in_play(&self) -> bool {
         self.shell.playing()
     }
 }
 
-/// The picture on this game's library card: two drums, a cymbal and a pair
-/// of sticks.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let floor = cy + 54.0 * u;
-    draw_cymbal(g, cx, cy - 48.0 * u, 40.0 * u, floor, 0.0);
-    draw_drum(g, cx - 62.0 * u, cy - 4.0 * u, 52.0 * u, SHELLS[0], 0.0);
-    draw_drum(g, cx + 62.0 * u, cy - 4.0 * u, 52.0 * u, SHELLS[1], 0.6);
-    g.line(cx - 132.0 * u, cy - 62.0 * u, cx - 76.0 * u, cy - 14.0 * u, 5.0 * u, rgb(0xE6C89A, 1.0));
-    g.circle(cx - 76.0 * u, cy - 14.0 * u, 5.0 * u, rgb(0xF3DDB8, 1.0));
-    g.line(cx + 132.0 * u, cy - 50.0 * u, cx + 72.0 * u, cy - 8.0 * u, 5.0 * u, rgb(0xE6C89A, 1.0));
-    g.circle(cx + 72.0 * u, cy - 8.0 * u, 5.0 * u, rgb(0xF3DDB8, 1.0));
-}
-
+pub use look::cover;
 arcade_sdk::export_game!(drum_roll, DrumRoll, cover);
 
 #[cfg(test)]
@@ -431,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cymbal_crashes_every_25_beats() {
+    fn the_gong_crashes_every_25_beats() {
         let (game, sounds) = play(Level::Normal, 1, &[(Drummer::new(500.0, 4.0, 0.2), 1, 0)]);
         // A crash is the only sound that lasts half a second.
         let crashes = sounds.iter().filter(|sfx| sfx.seconds == 0.5).count() as u32;

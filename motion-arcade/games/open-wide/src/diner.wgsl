@@ -1,4 +1,6 @@
-// Open Wide: a chrome diner at night. Pictures 1 to 4 are what falls.
+// A chrome diner at night. Picture 0 is its counter and its signs, with
+// nothing where the camera picture shows. The rest are what falls: 1 a
+// burger, 2 a donut, 3 fries, 4 a cookie, 5 a sock, 6 a fish bone and 7 a bug.
 
 const CHROME = 1.0;
 const TILE = 2.0;
@@ -24,7 +26,11 @@ const SEED = 21.0;
 const WHITE_TUBE = 22.0;
 const SYRUP = 23.0;
 const PAN_CAKE = 24.0;
-const TOE = 25.0;
+const COOKIE = 25.0;
+const CHIP = 26.0;
+const BONE = 27.0;
+const WING = 28.0;
+const LEG = 29.0;
 
 fn burger(p0: vec3f) -> vec2f {
     let p = turn_x(p0, 0.25);
@@ -88,6 +94,55 @@ fn sock(p0: vec3f) -> vec2f {
     return vec2f(d * 0.85, SOCK);
 }
 
+fn cookie(p0: vec3f) -> vec2f {
+    let p = turn_x(p0, 1.05);
+    let r = length(p.xz);
+    var hit = vec2f((drum(p, 0.86, 0.13 * (1.0 - 0.35 * r * r), 0.1) - 0.05 * bumps3(p * 5.0)) * 0.8, COOKIE);
+    for (var i = 0; i < 13; i++) {
+        let t = f32(i) * 2.4;
+        let q = sqrt((f32(i) + 0.4) / 13.0) * 0.78;
+        let at = vec3f(cos(t) * q, 0.16 - 0.06 * q, sin(t) * q);
+        hit = nearer(hit, vec2f(egg(turn_y(p - at, t * 3.0), vec3f(0.1, 0.075, 0.08)), CHIP));
+    }
+    return hit;
+}
+
+fn fish_bone(p: vec3f) -> vec2f {
+    // A head with an eye like a button, a spine with ribs, and a tail.
+    var d = limb(p, vec3f(-0.4, 0.0, 0.0), vec3f(0.62, 0.0, 0.0), 0.05, 0.035);
+    let s = vec3f(p.x, abs(p.y), p.z);
+    for (var i = 0; i < 4; i++) {
+        let x = -0.2 + 0.2 * f32(i);
+        d = join(d, limb(s, vec3f(x, 0.0, 0.0), vec3f(x + 0.12, 0.42 - 0.07 * f32(i), 0.0), 0.034, 0.026), 0.02);
+    }
+    d = join(d, limb(s, vec3f(0.6, 0.0, 0.0), vec3f(0.9, 0.34, 0.0), 0.04, 0.05), 0.03);
+    d = join(d, limb(s, vec3f(0.6, 0.0, 0.0), vec3f(0.84, 0.13, 0.0), 0.03, 0.03), 0.03);
+    d = join(d, egg(p - vec3f(-0.6, 0.0, 0.0), vec3f(0.32, 0.27, 0.16)), 0.03);
+    d = carve(d, block(turn_z(p - vec3f(-0.94, -0.06, 0.0), 0.1), vec3f(0.16, 0.022, 0.3), 0.01), 0.01);
+    var hit = vec2f(carve(d, ball(p - vec3f(-0.62, 0.08, 0.16), 0.085), 0.01), BONE);
+    // Crossed out, as eyes of dead fish are.
+    let e = turn_z(p - vec3f(-0.62, 0.08, 0.13), 0.7854);
+    hit = nearer(hit, vec2f(min(block(e, vec3f(0.075, 0.016, 0.02), 0.006), block(e, vec3f(0.016, 0.075, 0.02), 0.006)), CHIP));
+    return hit;
+}
+
+fn bug(p: vec3f) -> vec2f {
+    // Seen from above, looking up at whoever is about to eat it.
+    let s = vec3f(abs(p.x), p.y, p.z);
+    var hit = vec2f(max(egg(p - vec3f(0.0, -0.16, 0.0), vec3f(0.46, 0.62, 0.36)), 0.012 - s.x) - 0.008, WING);
+    hit = nearer(hit, vec2f(join(egg(p - vec3f(0.0, 0.42, 0.02), vec3f(0.34, 0.2, 0.26)), egg(p - vec3f(0.0, 0.6, 0.04), vec3f(0.22, 0.17, 0.18)), 0.05), LEG));
+    for (var i = 0; i < 3; i++) {
+        let y = 0.24 - 0.3 * f32(i);
+        let knee = vec3f(0.68, y + 0.14 - 0.12 * f32(i), 0.16);
+        hit = nearer(hit, vec2f(limb(s, vec3f(0.3, y, 0.0), knee, 0.05, 0.04), LEG));
+        hit = nearer(hit, vec2f(limb(s, knee, vec3f(0.88, y - 0.08 - 0.16 * f32(i), -0.05), 0.04, 0.022), LEG));
+    }
+    hit = nearer(hit, vec2f(limb(s, vec3f(0.1, 0.7, 0.05), vec3f(0.36, 0.94, 0.12), 0.024, 0.02), LEG));
+    hit = nearer(hit, vec2f(ball(s - vec3f(0.37, 0.94, 0.12), 0.05), WING));
+    hit = nearer(hit, vec2f(ball(s - vec3f(0.12, 0.66, 0.17), 0.115), CREAM));
+    return nearer(hit, vec2f(ball(p - vec3f(0.1 * sign(p.x), 0.69, 0.26), 0.05), CHIP));
+}
+
 fn bottle(p: vec3f) -> f32 {
     return min(join(drum(p - vec3f(0.0, 0.15, 0.0), 0.07, 0.15, 0.03), cone(p - vec3f(0.0, 0.34, 0.0), 0.055, 0.012, 0.06, 0.01), 0.03), drum(p - vec3f(0.0, 0.305, 0.0), 0.062, 0.012, 0.006));
 }
@@ -104,7 +159,16 @@ fn map(cell: i32, p: vec3f) -> vec2f {
             return fries(p);
         }
         case 4: {
+            return cookie(p);
+        }
+        case 5: {
             return sock(p);
+        }
+        case 6: {
+            return fish_bone(p);
+        }
+        case 7: {
+            return bug(p);
         }
         default: {}
     }
@@ -249,6 +313,22 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
         case 24: {
             return plain(mix(hex(0xF4CF86u), hex(0xC27A32u), smoothstep(0.2, 0.7, abs(n.y))), 0.25);
         }
+        case 25: {
+            return plain(mix(hex(0xB9722Eu), hex(0xE8B468u), clamp(0.3 + 0.9 * bumps3(p * 4.0) - 0.35 * dot(p, p), 0.0, 1.0)), 0.15);
+        }
+        case 26: {
+            return plain(hex(0x2E150Au), 0.7);
+        }
+        case 27: {
+            return plain(mix(hex(0xF4EED6u), hex(0xC9BC8Eu), bumps3(p * 7.0)), 0.35);
+        }
+        case 28: {
+            let spots = smoothstep(0.62, 0.66, bumps3(p * 5.0 + 2.0));
+            return plain(mix(hex(0x5F9A1Eu), hex(0x2F5A12u), spots), 0.95);
+        }
+        case 29: {
+            return plain(hex(0x2A3318u), 0.7);
+        }
         case 30, 31, 32, 33: {
             return plain(array(hex(0x35C8F0u), hex(0xFFE23Au), hex(0xFFFFFFu), hex(0x7ADB4Au))[i32(what) - 30], 0.6);
         }
@@ -275,5 +355,9 @@ fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
 }
 
 fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
+    if aspect > 2.0 {
+        // The library card is wider, and nearer to the counter.
+        return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 0.94, 0.0), 0.29, vec3f(-0.4, 0.9, 0.8), hex(0xFFE6D2u) * 0.55, hex(0x7A6AC0u) * 0.45, hex(0x603A50u) * 0.35, 6.0, 8.0, vec3f(0.0), 0.0), at);
+    }
     return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 0.86, 0.0), 0.44, vec3f(-0.4, 0.9, 0.8), hex(0xFFE6D2u) * 0.55, hex(0x7A6AC0u) * 0.45, hex(0x603A50u) * 0.35, 6.0, 8.0, vec3f(0.0), 0.0), at);
 }

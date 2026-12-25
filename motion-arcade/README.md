@@ -14,22 +14,25 @@ or your face, up to four at a time. It comes with seventeen games:
   out of a golf green.
 - **Pose Match:** copy the pose on screen with your arms before anyone else
   does.
-- **Dodge:** step aside from falling rocks and duck under flying bars.
-- **Open Wide:** catch falling food in your mouth, and keep it shut for
-  anything gross. Each player's own face is beside their score.
-- **Jump Rope:** jump every time the rope sweeps the floor.
+- **Dodge:** step aside from falling stone heads and duck under swinging logs,
+  in a temple full of traps.
+- **Open Wide:** catch falling food in your mouth at a neon diner, and keep it
+  shut for anything gross. Each player's own face is beside their score.
+- **Jump Rope:** jump every time the vine that two giraffes are turning sweeps
+  the floor.
 - **Hurdles:** jump on the spot to send your runner, in an animal suit with
   your face in the hood, over the barn gates coming down a farm track.
-- **Chop Chop:** chop carrots with your hands, as many slices as you can in
-  30 seconds.
-- **Drum Roll:** pound two drums with your hands, as many beats as you can
-  before the time runs out.
-- **Balloon Pump:** run on the spot to pump up your balloon. The first one
-  full wins.
+- **Chop Chop:** chop carrots for three hungry rabbits, as many slices as you
+  can in 30 seconds.
+- **Drum Roll:** pound two thunder drums on top of the clouds, as many beats
+  as you can before the time runs out.
+- **Balloon Pump:** run on the spot to pump up your hot-air balloon. The first
+  one full wins.
 - **Hippo Chomp:** your arms are a hippo's jaws. Snap them shut on the fruit
   floating past, and eat more than anyone else.
 - **Red Light Green Light:** shake on green, and the harder you shake the
-  faster you score. Freeze on red, or lose a heart.
+  faster you score. Freeze on red, or lose a heart: the traffic light is
+  watching.
 - **Dance Routine:** strike each pose on the beat of a song, up to four at a
   time. Paste a YouTube link to dance to its music, or use the tune that comes
   with the game.
@@ -46,6 +49,7 @@ buttons under the cards turn the pages: click one, or press the left and
 right arrow keys.
 
 ![The library's second page](docs/54-library-page-2.png)
+![The library's third page](docs/129-library-page-3.png)
 
 ## Difficulty
 
@@ -76,7 +80,7 @@ Advanced.
 | Goalie | No lives: a round is 60 seconds and the score is the number of shots blocked; a shot takes 2.3 seconds at first and never less than 1.4; never two at once; a palm reaches further | 3 goals; 1.7 seconds down to 0.75; two at once after 8 shots | 3 goals; 1.45 seconds down to 0.6; two at once after 4 shots; a palm reaches less far |
 | Whack-a-Mole | A mole stays up 3.8 seconds at first and 2.8 at the end; one at a time for the first 21 seconds, then two; a palm reaches further | 2.8 seconds down to 1.7; up to three at once | 2.1 seconds down to 1.2; two at once from the start and three from 18 seconds in; a palm reaches less far |
 | Pose Match | 20 seconds a pose; arms within 36 degrees of the figure's on average and none more than 60 out, legs within 45 and 90; held for 0.2 seconds; one leg pose a round | 15 seconds; arms within 32 and 55, legs within 38 and 75; 0.25 seconds; three leg poses | 10 seconds; arms within 23 and 38, legs within 28 and 55; 0.4 seconds; five leg poses |
-| Dodge | 5 lives; a rock is warned of for 1.2 seconds and a bar for 1.5; a rock every 3.4 seconds at first; no bar in the first 20 seconds | 3 lives; warnings of 0.8 and 1.0 seconds; a rock every 2.4 seconds at first; bars from 8 seconds in | 3 lives; warnings of 0.6 and 0.8 seconds; a rock every 1.8 seconds at first; bars from 5 seconds in |
+| Dodge | 5 lives; a stone head is warned of for 1.2 seconds and a log for 1.5; a head every 3.4 seconds at first; no log in the first 20 seconds | 3 lives; warnings of 0.8 and 1.0 seconds; a head every 2.4 seconds at first; logs from 8 seconds in | 3 lives; warnings of 0.6 and 0.8 seconds; a head every 1.8 seconds at first; logs from 5 seconds in |
 | Open Wide | Any mouth eats, open or shut; food within 0.62 of a face radius of the mouth counts; a fall takes 4.4 seconds at first and 3.6 at the end; something falls for each player every 1.9 seconds, then every 1.4; 1 thing in 10 is gross, then 3 in 20; things fall within 1.6 face radii of the mouth | The mouth must be open by 0.18 of its width; within 0.45; 3.4 seconds down to 2.4; every 1.4 seconds, then 0.85; 1 in 5 gross, then 3 in 10; within 3 face radii | Open by 0.24; within 0.38; 2.6 seconds down to 1.8; every 1.05 seconds, then 0.6; 3 in 10 gross, then 2 in 5; within 4.5 face radii |
 | Jump Rope | 5 lives; up to 60 seconds; the first turn takes 2 seconds and each is 0.8% quicker, down to 1.1; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds of the rope counts | 3 lives; up to 90 seconds; 1.5 seconds, 1.5% quicker each turn, down to 0.6; 0.22 shoulder widths; within 0.15 seconds | 3 lives; up to 90 seconds; 1.2 seconds, 2.5% quicker each turn, down to 0.45; 0.3 shoulder widths; within 0.1 seconds |
 | Hurdles | 12 hurdles; one takes 3 seconds over the last three quarters of the track at first and 2.4 at the end; 3 seconds apart, then 2.2, give or take a tenth; a rise of 0.15 shoulder widths is a jump; in the air within 0.25 seconds counts | 20 hurdles; 2.2 seconds down to 1.5; 2.3 seconds apart, then 1.2, give or take a quarter; 0.22 shoulder widths; within 0.15 seconds | 28 hurdles; 1.6 seconds down to 1; 1.7 seconds apart, then 0.8, give or take three tenths, and never under 0.75; 0.3 shoulder widths; within 0.1 seconds |
@@ -249,7 +253,7 @@ the winner. Two-player scores are not added to the top-five lists.
   are no lives: the round runs 60 seconds and whoever blocks the most wins.
 - **Chop Chop:** each has a board and a carrot on their own half, and the
   most slices in 30 seconds wins.
-- **Drum Roll:** each has two drums and a cymbal on their own half, and the
+- **Drum Roll:** each has two drums and a gong on their own half, and the
   most beats wins.
 - **Whack-a-Mole:** the same moles pop up on both halves, up to two at a time.
 
@@ -504,15 +508,17 @@ numbered from the left, and someone who walks in later joins.
 
 ## Dodge
 
-Rocks fall and bars fly, and you get out of their way with your whole body.
+You are in a temple full of traps. Stone heads fall and logs swing, and you
+get out of their way with your whole body.
 As in Pose Match, the app tracks every body it can see, and everyone in view
 during the 3-second count plays, up to four, numbered from the left. Stand
 back far enough for the camera to see your head, shoulders and hips.
 
-- **Rocks** are aimed at each player in turn: one falls where you are
-  standing, give or take a quarter of your shoulder width. A red column and a
-  warning sign show where for 0.8 seconds before it drops. Step aside.
-- **Bars** fly across the whole screen at one player's head height, a
+- **Stone heads** are aimed at each player in turn: one falls where you are
+  standing, give or take a quarter of your shoulder width. A red column of
+  dust, a warning sign and a ring on the ground show where for 0.8 seconds
+  before it drops. Step aside.
+- **Logs** swing across the whole screen at one player's head height, a
   different player's each time, from alternate sides. A red band at that
   height and DUCK! show for 1 second first. Duck, and so does anyone else
   that tall. They start 8 seconds in.
@@ -524,10 +530,10 @@ back far enough for the camera to see your head, shoulders and hips.
   again. With no lives left you are out.
 - Every obstacle you get out of the way of scores 10 points, 2 more for each
   dodge before it in a row, up to 30. A hit starts the run again.
-- A round lasts 60 seconds, or until everyone is out. Each player's rocks
+- A round lasts 60 seconds, or until everyone is out. Each player's heads
   come every 2.4 seconds or so at first and every 1.2 by the end, and fall
-  faster; bars come every 6 seconds at first and every 3 by the end.
-- Bars aim at the height of your head when standing, so a bar that comes
+  faster; logs come every 6 seconds at first and every 3 by the end.
+- Logs aim at the height of your head when standing, so a log that comes
   while you are still crouched from the last one can be got under too.
 - With one player the results show obstacles dodged, the best run and hits,
   and the score joins the top five. With more, the results rank everyone.
@@ -550,13 +556,15 @@ clearly.
   picture, and the results show the same faces. Nothing of a face is saved.
   When a face is out of view, a drawn one in the player's colour takes its
   place.
-- **Food** is any of the eleven fruit, a donut or a cookie. It is eaten when
+- **Food** is a burger, fries, a donut or a cookie half the time, and one of
+  the eleven fruit the other half. It is eaten when
   it comes within 0.45 of a face radius (half the height of your face) of the
   middle of your mouth while your mouth is open. Open means the gap between
   your lips is at least 0.18 of your mouth's width; it counts as shut again
-  under 0.7 of that. A ring round your mouth is green while it will eat.
+  under 0.7 of that. A ring round your mouth, in your colour, glows
+  while it will eat.
 - Each piece of food scores 10 points, and 2 more for each one eaten before
-  it in a row, up to 20.
+  it in a row, up to 20. From the third, it says how many that is.
 - **Gross things** fall among the food: a smelly sock, a fish bone and a bug,
   each in a green haze with stink lines rising from it. Eat one and you lose
   20 points (never below 0) and your run starts again. Shut your mouth, or
@@ -585,8 +593,8 @@ what is drawn where the app would show each player's own face.
 
 ## Jump Rope
 
-A long rope turns over everyone in view and sweeps along the floor once a
-turn. Be in the air as it passes. The app tracks every body it can see, and
+Two giraffes turn a long vine over everyone in view, and it sweeps along the
+floor once a turn. Be in the air as it passes. The app tracks every body it can see, and
 everyone in view during the 3-second count plays, up to four, numbered from
 the left. Stand back far enough for the camera to see your head and
 shoulders; it does not need to see your feet.
@@ -660,9 +668,11 @@ a jump is read from the shoulders in the same way.
 
 ## Chop Chop
 
-A carrot lies on a chopping board and you chop it with your hands. Every
-quick downward chop of a hand cuts one slice off the end, and the knife on
-screen comes down with it.
+Three rabbits in bibs are waiting for their dinner. A carrot lies on a
+chopping board and you chop it with your hands. Every quick downward chop of a
+hand cuts one slice off the end, and the cleaver on screen comes down with it.
+The chalkboard behind the rabbits says how the carrots are going, and you can
+see yourself in a small picture at the top.
 
 - A chop is a hand moving down by a tenth of the screen's height within 0.35
   seconds. Going further or harder makes no difference, and it does not
@@ -685,9 +695,11 @@ screen comes down with it.
 
 ## Drum Roll
 
-Two drums stand side by side with a cymbal behind them, and you pound them
-with your hands. Every quick downward hit of a hand is a beat, and each hand
-holds a drumstick on screen.
+Two thunder drums stand on top of the clouds with a gong behind them, and you
+pound them with your hands. Every quick downward hit of a hand is a beat, and
+each hand holds a beater on screen. The moon behind them, in a nightcap, was
+trying to sleep. It has your face, cut live from the camera picture, whenever
+the camera can see your head.
 
 - A hit is a hand moving down by 0.09 of the screen's height within 0.35
   seconds. A hand has to come back up by half that distance before it can hit
@@ -695,13 +707,17 @@ holds a drumstick on screen.
 - A hand on the left half of your side plays the left drum, which is low, and
   a hand on the right plays the right drum, which is high. Either scores the
   same. Both hands count, so two hands taking turns play twice as fast.
-- The cymbal crashes every 25 beats.
-- A row of blocks over the drums shows how many beats you played in the last
+- The gong crashes every 25 beats, and one beat in three brings lightning.
+- A row of lights over the drums shows how many beats you played in the last
   second, up to 12.
 - A round is 30 seconds, after a count of 3, and the score is the number of
   beats. The results also show the most beats in any one second, beats a
   second, and how many were on each drum.
-- With two players each has a kit on their own half, and the most beats wins.
+- With two players each has a kit and a moon on their own half, and the most
+  beats wins.
+- It asks the app for bodies only to find the faces for the moons. Stepping
+  away still pauses it when your hands are out of view, as in the other hand
+  games.
 - Esc pauses it, and so does stepping away.
 
 ![Drum Roll](docs/96-drum-roll.png)
@@ -709,9 +725,10 @@ holds a drumstick on screen.
 
 ## Balloon Pump
 
-Everyone in view has a foot pump and a balloon with their own face on it. Run
-on the spot: every step is one push of the pump, and the balloon grows a
-little. The first to fill their balloon wins.
+At the edge of a canyon, everyone in view has a foot pump and a hot-air
+balloon with their own face on it. Run on the spot: every step is one push of
+the pump, and the balloon grows a little. The first to fill their balloon wins,
+and takes off. You can see yourselves in a small picture at the top right.
 
 - The app tracks every body it can see. Everyone in view during the 3-second
   count plays, up to four, numbered from the left. Nobody pumps during the
@@ -738,10 +755,10 @@ little. The first to fill their balloon wins.
 
 ## Hippo Chomp
 
-Your arms are a hippo's jaws. Fruit floats across the screen: get your open
-jaws round a piece and snap them shut to eat it. Everyone in view plays, up
-to four, each with a hippo in their own colour, and whoever eats the most
-wins.
+At the watering hole, your arms are a hippo's jaws. Fruit floats across the
+screen: get your open jaws round a piece and snap them shut to eat it.
+Everyone in view plays, up to four, each with a hippo in a bathing cap of
+their own colour, and whoever eats the most wins.
 
 - Hold your hands apart, one high and one low, like a mouth held open. The
   hippo's top jaw sits on your higher hand and its bottom jaw on your lower
@@ -774,9 +791,13 @@ wins.
 
 ## Red Light Green Light
 
-The playground game, under a traffic light. While it is green, shake, dance
-and wave: the harder you move, the faster you score. When it turns red,
-freeze. Anyone seen moving loses a heart. Everyone in view plays, up to four.
+The playground game, on a rainy crossing. The traffic light is an officer in a
+cap and white gloves, whose eyes are in whichever lamp is lit: a thumb up on
+green, a finger up on amber, a palm out on red. While it is green, shake, dance
+and wave: the harder you move, the faster you score. When it turns red, freeze.
+Anyone seen moving loses a heart. Everyone in view plays, up to four. The edges
+of the screen glow in the light's colour too, so nobody has to look at the
+officer to know what it is.
 
 - **Green.** A meter under each player's head shows how hard they are
   shaking, with the points a second it is paying. A full meter pays 40 a
@@ -1005,7 +1026,7 @@ higher. In Open Wide food crunches and something gross gets a low groan, and
 in Jump Rope and Hurdles each jump in a run is a note higher than the last.
 In Chop Chop each chop knocks on the board and a finished carrot rings, and in
 Balloon Pump each step puffs, on a note that climbs as the balloon fills. In
-Drum Roll the left drum thuds, the right one cracks, and the cymbal crashes
+Drum Roll the left drum thuds, the right one cracks, and the gong crashes
 every 25 beats. In Hippo Chomp the jaws clack shut, and each fruit eaten
 plays a rising note. Red Light Green Light plays a dance tune on green, louder
 the harder anyone shakes. On red it stops with a screech of brakes and leaves
@@ -1288,7 +1309,7 @@ code, lit from the upper left:
   edge, so letters stay sharp at any size and can have outlines and shadows.
 - Fruit, wood, animals and scenery are sheets of pictures: solid shapes
   described in a shader, which the graphics chip turns into a texture the first
-  time they are needed. For a game's whole scene that takes 1 to 2 seconds,
+  time they are needed. For a game's whole scene that takes up to 2 seconds,
   while its start screen is showing. It is done a piece at a time on a thread
   of its own. Until it is done those pictures are missing, and the screen is
   drawn less often: one or two dozen frames take longer than a sixtieth of a
@@ -1296,17 +1317,35 @@ code, lit from the upper left:
 - The library is a cabinet of shadow boxes on shelves, with each game's own
   picture inside its box.
 
-Seven games have a theme of their own: Hurdles is on a farm, Blade Rush at a
-night market, Bubble Pop in a bath, Volleyball on a beach, Catch in a jam
-kitchen, Goalie on a frozen lake and Whack-a-Mole on a golf green. The others
-have the new letters, buttons, panels and fruit, and their own older drawings.
+Fifteen games have a theme of their own:
 
-What each of those could become is in [looks/](looks): open
+| Game | Where it is |
+| --- | --- |
+| Blade Rush | A fruit stall at a night market |
+| Bubble Pop | An overfull bath |
+| Volleyball | A beach, with a crab for a referee |
+| Catch | A jam kitchen |
+| Goalie | A frozen lake, against penguins |
+| Whack-a-Mole | A golf green |
+| Dodge | A temple full of traps |
+| Open Wide | A neon diner |
+| Jump Rope | The savanna, with giraffes on the rope |
+| Hurdles | A farm at sunset |
+| Chop Chop | A restaurant for rabbits |
+| Drum Roll | On top of the clouds, at night |
+| Balloon Pump | The edge of a canyon |
+| Hippo Chomp | A watering hole |
+| Red Light Green Light | A city crossing in the rain |
+
+Pose Match and Dance Routine have the new letters, buttons, panels and fruit,
+and their own older drawings.
+
+What those two could become is in [looks/](looks): open
 [looks/index.html](looks/index.html) for a theme for every game beside how it
-looks today, with two more for Hurdles that were not built. The mockups are
-drawn by the app's own renderer, so a game can look like that. Most of them
-are a single still scene, though: whatever moves in a game would have to be
-drawn as a picture of its own. `looks/make.sh` draws the ones that are not
+looks today or looked before, with two more for Hurdles that were not built.
+The mockups are drawn by the app's own renderer, so a game can look like that.
+They are single still scenes, though: whatever moves in a game has to be drawn
+as a picture of its own. `looks/make.sh` draws the ones that are not
 built again. It needs ffmpeg, to write the PNGs.
 
 A frame on a 2880 by 1800 screen takes the graphics chip of an Apple Silicon
@@ -1351,6 +1390,16 @@ same stand-ins, without saving pictures or sound. The stand-ins were written
 for Normal, so there each only has to score and its round has to end. The
 lines it prints show how the levels compare: the stand-in hand in Blade Rush
 cuts about 70 fruit on Kids, 260 on Normal and 350 on Advanced.
+
+While you work on one game, `--only` plays just the rounds you name, in a few
+seconds:
+
+```bash
+target/release/arcade-check runs/check --only dodge,open-wide
+```
+
+It takes game ids, and `library` and `two-players` for the checks that are not
+one game's.
 
 With `--packages` it also loads every package in that folder the way the app
 does and plays a little of each through its library, turning to the second
@@ -1567,7 +1616,7 @@ of it has been played by a person yet. In particular:
 - Dodge has only been played by stand-in bodies too. Its warning times, fall
   and flight speeds, and how far you must step or duck are set by reasoning.
   The camera sees about 30 pictures a second, a little behind, so a quick
-  rock may seem to hit a player who felt they had moved.
+  stone head may seem to hit a player who felt they had moved.
 
 - Open Wide has only been played by stand-in faces. In one 8-second run of
   the real app a face was found in 237 of 238 camera frames and its shut
@@ -1594,8 +1643,8 @@ of it has been played by a person yet. In particular:
   `cover.png`. Nor are there texture atlases to load: a game's pictures are
   made on the GPU from shaders in its own code.
 - The design document asks for bright flat shapes. The menus, the fruit and
-  the seven games with a theme have light, texture and depth, and the other
-  games are flat until they get a theme of their own.
+  the fifteen games with a theme have light, texture and depth. Pose Match and
+  Dance Routine are flat until they get a theme of their own.
 - The manifest is read by a small reader of its own that understands only the
   parts of TOML shown above.
 - The fingerprint includes a hash of the SDK's source as well as its version

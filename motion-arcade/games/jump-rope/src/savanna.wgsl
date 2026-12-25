@@ -1,5 +1,6 @@
-// Jump Rope: two giraffes have come to turn the rope, and the meerkats have
-// come to watch.
+// Two giraffes have come to turn the rope, and the meerkats have come to
+// watch. Picture 0 is all of them, with nothing where the camera picture
+// shows; 1 is a meerkat who could not keep still.
 
 const HIDE = 1.0;
 const MANE = 2.0;
@@ -18,7 +19,7 @@ const POPCORN = 14.0;
 const CUP = 15.0;
 
 // Where the vine is held.
-const BITE = vec3f(1.13, 1.2, 0.5);
+const BITE = vec3f(1.26, 1.2, 0.5);
 
 fn giraffe(p0: vec3f) -> vec2f {
     let left = p0.x < 0.0;
@@ -71,7 +72,14 @@ fn meerkat(p: vec3f, look: f32) -> vec2f {
     return nearer(hit, vec2f(ball(h - vec3f(0.0, -0.008, -0.108), 0.012), HORN));
 }
 
+// How much smaller than its own picture a meerkat is.
+const SMALL = 0.27;
+
 fn map(cell: i32, p: vec3f) -> vec2f {
+    if cell == 1 {
+        let hit = meerkat(turn_y(p * SMALL + vec3f(0.0, 0.215, 0.0), 2.9), 0.1);
+        return vec2f(hit.x / SMALL, hit.y);
+    }
     var hit = giraffe(p);
     // Dry ground along the front, with grass.
     let rise = 0.1 + 0.05 * bumps2(p.xz * 2.5) + 0.16 * smoothstep(0.7, 1.5, abs(p.x));
@@ -104,7 +112,8 @@ fn map(cell: i32, p: vec3f) -> vec2f {
     return nearer(hit, vec2f(length(u - vec3f(0.0, 0.055, 0.0)) - 0.034 - 0.014 * bumps3(p * 60.0), POPCORN));
 }
 
-fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
+fn paint(cell: i32, what: f32, at: vec3f, n: vec3f) -> Paint {
+    let p = at * select(1.0, SMALL, cell == 1);
     switch i32(what) {
         case 1: {
             // Patches with pale lines between them, smaller up at the head.
@@ -181,5 +190,9 @@ fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
 }
 
 fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
+    if aspect > 2.0 {
+        // On the library card: nearer, on the giraffes' faces.
+        return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 0.98, 0.0), 0.27, vec3f(-0.5, 0.75, 0.9), hex(0xFFDDA8u) * 1.7, hex(0xC6BCE0u) * 0.7, hex(0xC08A50u) * 0.5, 7.0, 8.0, vec3f(0.0), 0.0), at);
+    }
     return seen(cell, Stage(vec3f(0.0, 1.25, 3.3), vec3f(0.0, 0.86, 0.0), 0.44, vec3f(-0.5, 0.75, 0.9), hex(0xFFDDA8u) * 1.7, hex(0xC6BCE0u) * 0.7, hex(0xC08A50u) * 0.5, 7.0, 8.0, vec3f(0.0), 0.0), at);
 }

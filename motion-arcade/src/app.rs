@@ -341,6 +341,7 @@ impl App {
         let mut out = Out::default();
         let mut shapes = Shapes::new(w, h);
         let brightness = if let Some(game) = self.game.as_mut() {
+            self.pauser.hands_only = self.manifest.as_ref().is_some_and(|m| m.hands && !m.body && !m.face);
             let step = self.pauser.update(&input, game.in_play(), back, w, h, &mut out);
             // The music stops with the round and carries on with it.
             self.jukebox.hold(step == Step::Hold, |order| self.audio.send(order));

@@ -57,7 +57,6 @@ pub fn library(rec: &mut Recorder) -> Result<(), String> {
     if library.page() != 1 {
         return Err("A click on NEXT did not turn the library's page.".into());
     }
-    library.update(&Input { mouse: Some(next), ..frame(now + DT as f64, Vec::new(), Vec::new()) }, w, h, &mut Out::default());
     rec.shoot("54-library-page-2", 0x15181D, |g| library.render(g, &turn, "ON"))?;
     let mut input = frame(now + 2.0 * DT as f64, Vec::new(), Vec::new());
     input.typed = Some('1');
@@ -65,6 +64,12 @@ pub fn library(rec: &mut Recorder) -> Result<(), String> {
     if chosen != Some(6) {
         return Err(format!("Key 1 on the second page chose {chosen:?}, not the seventh game."));
     }
+    let turn = click(now + 1.0, next);
+    library.update(&turn, w, h, &mut Out::default());
+    if library.page() != 2 {
+        return Err("A second click on NEXT did not turn to the library's third page.".into());
+    }
+    rec.shoot("129-library-page-3", 0x15181D, |g| library.render(g, &turn, "ON"))?;
 
     // The difficulty: the library opens on Kids. A click on NORMAL chooses
     // that, and the cards then show the best scores at that level.
