@@ -1,7 +1,7 @@
 //! Pose Match: a pose appears, and everyone in view races to copy it.
 //!
 //! The host tracks every body the camera can see. A round is 8 poses, each
-//! shown as a stick figure for up to 15 seconds. Copy it like a mirror and
+//! struck by a marble statue for up to 15 seconds. Copy it like a mirror and
 //! hold it for a moment: the sooner you get it, the more it is worth, from
 //! 100 points at once down to 10 as the clock runs out. It need not be
 //! exact, but a closer copy earns a better word and a few points more. With
@@ -11,9 +11,11 @@
 //! `arcade_sdk::poses`. Poses with legs are only used when the camera can see
 //! everyone's feet.
 
-use arcade_sdk::party::{self, Roster, Seat};
-use arcade_sdk::poses::{Grade, Leniency, Limbs, POSES, Pose, Steadiness, draw_figure, judge, legs_in_view, named};
-use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, MUTED, PANEL, PAPER, Phase, Popups, Shell, Standing};
+mod look;
+
+use arcade_sdk::party::{self, Roster, Seat, Spot};
+use arcade_sdk::poses::{AT_REST, Grade, Leniency, Limbs, POSES, Pose, Steadiness, between, judge, legs_in_view};
+use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
 /// How long each pose waits to be copied.
@@ -45,6 +47,8 @@ const AWAY: f32 = 1.0;
 /// Someone lost from view gets their place back if they appear again within
 /// this share of the screen's width of where they were.
 const SAME_PLACE: f32 = 0.12;
+/// How long the statue takes to get from one pose to the next.
+const STIR: f32 = 0.22;
 /// How many of a round's poses use the legs, when everyone's feet are in view.
 pub const LEG_POSES_PER_ROUND: usize = 3;
 
@@ -101,6 +105,8 @@ struct Player {
     /// How long each matched pose took them.
     times: Vec<f32>,
     firsts: u32,
+    /// Where their head is in the camera picture.
+    head: Option<Spot>,
     /// Swaying and wobbling is fine, sweeping through the pose on the way to
     /// another is not.
     steadiness: Steadiness,
@@ -249,6 +255,9 @@ impl Game for PoseMatch {
         let dt = input.dt.min(0.05);
         // Anyone who comes into view joins, even in the middle of a round.
         let seen = self.players.seat_bodies(&input.bodies, true, dt, w, Player::default);
+        for (seat, body) in self.players.seats.iter_mut().zip(&seen) {
+            seat.data.head = body.and_then(party::head_of);
+        }
 
         match self.stage {
             Stage::Countdown(mut left) => {
@@ -271,7 +280,7 @@ impl Game for PoseMatch {
                 let several = self.players.len() >= 2;
                 let t = tuning(self.level);
                 let mut anyone_matched = self.players.seats.iter().any(|seat| seat.data.matched.is_some());
-                for (Seat { x, data: player, .. }, body) in self.players.seats.iter_mut().zip(seen) {
+                for (row, (Seat { x, data: player, .. }, body)) in self.players.seats.iter_mut().zip(seen).enumerate() {
                     if player.matched.is_some() {
                         continue;
                     }
@@ -304,8 +313,11 @@ impl Game for PoseMatch {
                     anyone_matched = true;
                     let head = body.and_then(|b| b.joint(Joint::Nose).or(b.center())).unwrap_or((*x, h * 0.3));
                     let text = if first { format!("FIRST! +{points}") } else { format!("+{points}") };
-                    self.popups.add(head.0, head.1 + 40.0 * h / 900.0, grade.word(), GREEN);
-                    self.popups.add(head.0, head.1 + 90.0 * h / 900.0, text, if first { AMBER } else { GREEN });
+                    // Every other player's lower down, clear of the one beside them.
+                    let (x, y) = look::picture(w, h).at(head);
+                    let y = y + (40.0 + 92.0 * (row % 2) as f32) * h / 900.0;
+                    self.popups.add(x, y, grade.word(), GREEN);
+                    self.popups.add(x, y + 46.0 * h / 900.0, text, if first { AMBER } else { GREEN });
                     for (i, step) in [7.0, 12.0, 16.0, 19.0].into_iter().enumerate() {
                         out.play_at(Sfx::new(Wave::Sine, note(step), note(step), 0.16, 0.25).after(0.05 * i as f32), head.0, w);
                     }
@@ -344,8 +356,10 @@ impl Game for PoseMatch {
             Phase::Ready => {
                 let rules = format!("8 POSES   {} SECONDS EACH   THE SOONER YOU MATCH, THE MORE POINTS", tuning(input.level).seconds);
                 let front = Front { title: "POSE MATCH", tagline: "COPY THE POSE BEFORE ANYONE ELSE.", rules: &rules };
+                look::draw_gallery(g);
+                look::dim(g);
                 self.shell.draw_ready(g, input, &front);
-                cover(g, w / 2.0, 150.0 * u, u * 1.25);
+                look::draw_emblem(g, w / 2.0, 222.0 * u, u);
                 party::people_line(g, input.bodies.len(), "PLAYS", "STAND BACK SO THE CAMERA SEES YOUR HEAD, ARMS AND HANDS.");
                 if !input.bodies.is_empty() {
                     let (text, color) = feet_line(&input.bodies);
@@ -354,12 +368,14 @@ impl Game for PoseMatch {
             }
             Phase::Playing => self.render_round(g, input),
             Phase::Over { .. } => {
+                look::draw_gallery(g);
+                look::dim(g);
                 if self.players.len() >= 2 {
                     let standings: Vec<Standing> = self
                         .players
                         .seats
                         .iter()
-                        .map(|seat| Standing { label: seat.label(), color: seat.color(), score: seat.data.score, detail: summary(&seat.data), portrait: None })
+                        .map(|seat| Standing { label: seat.label(), color: seat.color(), score: seat.data.score, detail: summary(&seat.data), portrait: Some(seat.data.head) })
                         .collect();
                     self.shell.draw_standings(g, "POSE MATCH   ROUND OVER", &standings);
                     return;
@@ -380,8 +396,7 @@ impl Game for PoseMatch {
     }
 
     fn camera_brightness(&self) -> f32 {
-        // You need to see yourself to copy a pose.
-        if self.shell.playing() { 0.75 } else { 0.3 }
+        0.3
     }
 
     fn pointer(&self) -> Pointer {
@@ -398,105 +413,96 @@ impl Game for PoseMatch {
 }
 
 impl PoseMatch {
+    /// How the statue stands: on its way from the last pose to this one, just
+    /// after it changes.
+    fn statue(&self) -> Limbs {
+        let Some(pose) = self.pose() else { return AT_REST };
+        let Stage::Posing(elapsed) = self.stage else { return pose.limbs() };
+        let before = self.index.checked_sub(1).map_or(AT_REST, |last| POSES[self.order[last]].limbs());
+        let k = (elapsed / STIR).clamp(0.0, 1.0);
+        between(&before, &pose.limbs(), k * k * (3.0 - 2.0 * k))
+    }
+
     fn render_round(&self, g: &mut Shapes, input: &Input) {
         let (w, h, u) = (g.w, g.h, g.unit());
         let pose = self.pose();
         let posing = matches!(self.stage, Stage::Posing(_));
+        let t = tuning(self.level);
+        look::draw_gallery(g);
+        look::draw_statue(g, self.statue(), self.flash);
 
-        // Everyone's skeleton, over the camera picture: green once they have
-        // matched this pose. People beyond the fourth are grey.
+        // Everyone in the picture: green once they have matched this pose.
+        // People beyond the fourth are grey.
+        let picture = look::picture(w, h);
         for body in &input.bodies {
+            let mut body = picture.body(body);
+            // Players get a ring round the head with their number.
+            let head = party::head_of(&body);
             let seat = self.players.seats.iter().find(|seat| seat.id == Some(body.id));
             let color = match seat {
                 Some(seat) if seat.data.matched.is_some() => GREEN,
                 Some(seat) => seat.color(),
                 None => DIM,
             };
-            ui::draw_body(g, body, color, 1.0);
-            let Some(seat) = seat else { continue };
-            let player = &seat.data;
-            // Their number just above their head, with a tick once they
-            // have the pose, or a ring filling round their head while they hold it.
-            let head = body.joint(Joint::Nose).or(body.center()).unwrap();
-            let ring = ui::shoulder_width(body).map_or(40.0 * u, |w| w * 0.3);
-            let label_y = head.1 - ring - 44.0 * u;
-            let label = seat.tag();
-            g.text_centered(head.0, label_y, 2.8 * u, &label, rgb(seat.color(), 1.0));
-            if player.matched.is_some() {
-                let x = head.0 + Shapes::text_width(2.8 * u, &label) / 2.0 + 30.0 * u;
-                draw_tick(g, x, label_y + 9.0 * u, 20.0 * u);
-            } else if posing && player.hold > 0.0 {
-                g.arc(head.0, head.1, ring + 12.0 * u, 7.0 * u, (player.hold / tuning(self.level).hold).min(1.0), rgb(GREEN, 1.0));
+            if seat.is_some() {
+                body.joints[Joint::Nose as usize] = None;
+            }
+            ui::draw_body(g, &body, color, 0.6);
+            let (Some(seat), Some(head)) = (seat, head) else { continue };
+            // Their number over their head, with a tick once they have the
+            // pose, or a ring filling round it while they hold it.
+            party::head_tag(g, head, &seat.tag(), seat.color(), 1.0);
+            if seat.data.matched.is_some() {
+                look::draw_tick(g, head.0 + 42.0 * u, head.1 - head.2 - 30.0 * u, 15.0 * u);
+            } else if posing && seat.data.hold > 0.0 {
+                g.arc(head.0, head.1, head.2 + 9.0 * u, 7.0 * u, (seat.data.hold / t.hold).min(1.0), rgb(GREEN, 1.0));
             }
         }
 
-        // The pose to copy, top right.
-        let (card_w, card_h) = (330.0 * u, 440.0 * u);
-        let (card_x, card_y) = (w - card_w - 28.0 * u, 24.0 * u);
-        g.rrect(card_x, card_y, card_w, card_h, 24.0 * u, rgb(PANEL, 0.85));
-        let cx = card_x + card_w / 2.0;
+        // What the statue and the picture say on their plates.
+        let number = format!("POSE {} OF {}", self.index + 1, self.order.len());
         match self.stage {
             Stage::Countdown(left) => {
-                g.text_centered(cx, card_y + 40.0 * u, 3.0 * u, "GET READY", rgb(MUTED, 1.0));
-                g.text_centered(cx, card_y + 120.0 * u, 20.0 * u, &format!("{}", left.ceil() as u32), rgb(PAPER, 1.0));
-                g.text_centered(cx, card_y + 290.0 * u, 2.0 * u, "COPY EACH POSE", rgb(MUTED, 1.0));
-                g.text_centered(cx, card_y + 320.0 * u, 2.0 * u, "LIKE A MIRROR", rgb(MUTED, 1.0));
-                let (text, color) = feet_line(&input.bodies);
-                let short = if color == GREEN { "LEG POSES ON" } else { "FEET NOT IN VIEW:" };
-                g.text_centered(cx, card_y + 366.0 * u, 2.0 * u, short, rgb(color, 1.0));
-                if color != GREEN {
-                    g.text_centered(cx, card_y + 392.0 * u, 2.0 * u, "ARMS ONLY", rgb(color, 1.0));
-                }
-                let _ = text;
+                look::draw_name(g, "GET READY", "");
+                let on = !input.bodies.is_empty() && input.bodies.iter().all(legs_in_view);
+                look::draw_label(g, if on { "FEET IN VIEW: LEG POSES TOO" } else { "FEET NOT IN VIEW: ARMS ONLY" });
+                ui::callout(g, picture.middle(), picture.y + picture.h - 70.0 * u, 4.2 * u, "COPY THE STATUE LIKE A MIRROR", AMBER, 1.0);
+                ui::callout(g, picture.middle(), picture.y + 0.5 * picture.h - 90.0 * u, 20.0 * u, &format!("{}", left.ceil() as u32), 0xFFE9B8, 1.0);
             }
-            Stage::Posing(_) | Stage::Reveal(..) => {
-                let pose = pose.expect("a pose is up");
-                let size = (3.0 * u).min(300.0 * u / Shapes::text_width(1.0, pose.name).max(1.0));
-                g.text_centered(cx, card_y + 22.0 * u, size, pose.name, rgb(PAPER, 1.0));
-                if pose.legs.is_some() {
-                    g.text_centered(cx, card_y + 58.0 * u, 2.0 * u, "LEGS TOO", rgb(AMBER, 1.0));
-                }
-                let pop = 1.0 + 0.15 * self.flash;
-                draw_figure(g, cx, card_y + 172.0 * u, 80.0 * u * pop, pose, rgb(PAPER, 1.0), 10.0 * u);
-                let line = match self.stage {
-                    Stage::Posing(_) => (format!("WORTH {}", points_in(elapsed_of(self.stage), tuning(self.level).seconds)), AMBER),
-                    Stage::Reveal(_, true) => ("EVERYONE GOT IT".to_string(), GREEN),
-                    _ => ("TIME".to_string(), 0xFF6B81),
-                };
-                g.text_centered(cx, card_y + card_h - 52.0 * u, 3.5 * u, &line.0, rgb(line.1, 1.0));
+            Stage::Posing(elapsed) => look::draw_label(g, &format!("{number}   WORTH {}", points_in(elapsed, t.seconds))),
+            Stage::Reveal(_, everyone) => {
+                look::draw_label(g, &number);
+                let (text, color) = if everyone { ("EVERYONE GOT IT!", GREEN) } else { ("TIME!", 0xFF6B81) };
+                ui::callout(g, picture.middle(), picture.y + 34.0 * u, 7.0 * u, text, color, 1.0);
             }
         }
+        if let Some(pose) = pose {
+            look::draw_name(g, pose.name, if pose.legs.is_some() { "LEGS TOO" } else { "" });
+        }
 
-        // The pose's clock, and which pose of the round it is.
-        let seconds = tuning(self.level).seconds;
+        // The pose's clock.
         let left = match self.stage {
-            Stage::Posing(elapsed) => seconds - elapsed,
-            Stage::Countdown(_) => seconds,
+            Stage::Posing(elapsed) => t.seconds - elapsed,
+            Stage::Countdown(_) => t.seconds,
             Stage::Reveal(..) => 0.0,
         };
-        ui::timer_bar(g, left, seconds);
-        if !self.order.is_empty() {
-            g.text_centered(w / 2.0, 126.0 * u, 2.4 * u, &format!("POSE {} OF {}", self.index + 1, self.order.len()), rgb(MUTED, 1.0));
-        }
+        ui::timer_bar(g, left, t.seconds);
 
-        // Scores, top left.
-        if self.players.len() <= 1 {
+        // Scores, with how close each player is to the pose.
+        let of = self.players.len();
+        if of <= 1 {
             self.shell.draw_score(g, self.players.seats.first().map_or(0, |seat| seat.data.score));
         } else {
-            for (i, seat) in self.players.seats.iter().enumerate() {
-                let player = &seat.data;
-                let y = 24.0 * u + i as f32 * 74.0 * u;
+            for (row, seat) in self.players.seats.iter().enumerate() {
                 let alpha = if seat.unseen >= AWAY { 0.45 } else { 1.0 };
-                g.rrect(28.0 * u, y, 300.0 * u, 64.0 * u, 16.0 * u, rgb(PANEL, 0.78));
-                g.rect(28.0 * u, y + 12.0 * u, 7.0 * u, 40.0 * u, rgb(seat.color(), alpha));
-                g.text(52.0 * u, y + 22.0 * u, 2.4 * u, &seat.tag(), rgb(seat.color(), alpha));
-                g.text_right(250.0 * u, y + 14.0 * u, 5.0 * u, &player.score.to_string(), rgb(PAPER, alpha));
-                if player.matched.is_some() {
-                    draw_tick(g, 290.0 * u, y + 32.0 * u, 16.0 * u);
+                party::score_row(g, row, of, &seat.tag(), seat.color(), seat.data.score, seat.data.head, None, alpha);
+                let on_left = of.div_ceil(2);
+                let (x, row) = if row < on_left { (0.0, row) } else { (w - 326.0 * u, row - on_left) };
+                let y = (24.0 + 78.0 * row as f32) * u;
+                if seat.data.matched.is_some() {
+                    look::draw_tick(g, x + 298.0 * u, y + 34.0 * u, 16.0 * u);
                 } else if posing {
-                    // How close they are.
-                    g.rrect(268.0 * u, y + 46.0 * u, 44.0 * u, 6.0 * u, 3.0 * u, rgb(0xFFFFFF, 0.12));
-                    g.rrect(268.0 * u, y + 46.0 * u, 44.0 * u * player.close, 6.0 * u, 3.0 * u, rgb(seat.color(), alpha));
+                    ui::meter(g, x + 104.0 * u, y + 48.0 * u, 52.0 * u, 8.0 * u, seat.data.close, seat.color());
                 }
             }
         }
@@ -512,25 +518,15 @@ impl PoseMatch {
             let text = if feet { "THIS POSE USES YOUR LEGS: STAND BACK SO YOUR FEET ARE IN VIEW" } else { "STAND BACK SO THE CAMERA SEES BOTH YOUR HANDS" };
             Some((text, AMBER))
         } else if self.index == 0 && posing && self.players.seats.iter().all(|seat| seat.data.matched.is_none()) {
-            Some(("COPY THE FIGURE LIKE A MIRROR, AND HOLD IT", MUTED))
+            Some(("COPY THE STATUE LIKE A MIRROR, AND HOLD IT", PAPER))
         } else {
             None
         };
         if let Some((text, color)) = hint {
-            g.text_centered(w / 2.0, h - 120.0 * u, 3.0 * u, text, rgb(color, 1.0));
-        }
-        if self.flash > 0.0 {
-            g.rect(0.0, 0.0, w, h, rgb(0xFFFFFF, 0.08 * self.flash));
+            look::draw_hint(g, text, color);
         }
         ui::tracking_chip(g, input);
         ui::chip(g, true, "ESC = PAUSE", None);
-    }
-}
-
-fn elapsed_of(stage: Stage) -> f32 {
-    match stage {
-        Stage::Posing(elapsed) => elapsed,
-        _ => POSE_SECONDS,
     }
 }
 
@@ -556,21 +552,7 @@ fn feet_line(bodies: &[Body]) -> (&'static str, u32) {
     }
 }
 
-/// A tick mark centred on (`x`, `y`).
-fn draw_tick(g: &mut Shapes, x: f32, y: f32, size: f32) {
-    g.circle(x, y, size, rgb(GREEN, 1.0));
-    let width = size * 0.22;
-    g.line(x - size * 0.5, y, x - size * 0.12, y + size * 0.38, width, rgb(0x0B2A14, 1.0));
-    g.line(x - size * 0.12, y + size * 0.38, x + size * 0.52, y - size * 0.4, width, rgb(0x0B2A14, 1.0));
-}
-
-/// The picture on this game's library card: three figures in three poses.
-pub fn cover(g: &mut Shapes, cx: f32, cy: f32, u: f32) {
-    let figures = [(-105.0, "ARMS UP", party::COLORS[0]), (0.0, "STAR", party::COLORS[1]), (105.0, "TREE", party::COLORS[2])];
-    for (dx, name, color) in figures {
-        draw_figure(g, cx + dx * u, cy - 22.0 * u, 26.0 * u, named(name), rgb(color, 1.0), 5.0 * u);
-    }
-}
+pub use look::cover;
 
 arcade_sdk::export_game!(pose_match, PoseMatch, cover);
 
@@ -579,7 +561,7 @@ mod child;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arcade_sdk::poses::{AT_REST, body_in_pose};
+    use arcade_sdk::poses::{body_in_pose, named};
 
     const W: f32 = 1440.0;
     const H: f32 = 900.0;

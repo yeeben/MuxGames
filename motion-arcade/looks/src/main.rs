@@ -24,9 +24,6 @@ pub const H: u32 = 1000;
 /// One mockup.
 pub struct Look {
     pub id: &'static str,
-    /// Which cast of children stands in the camera picture (`SCENE` in
-    /// `room.wgsl`), and how brightly it is drawn behind everything, if it is.
-    pub room: Option<(u32, Option<f32>)>,
     /// The scene's shader in `scenes`, if it has one, and its pictures.
     pub scene: Option<(&'static str, (u32, u32), &'static [Cell])>,
     pub draw: fn(&mut Shapes, Option<&'static Art>),
@@ -35,26 +32,22 @@ pub struct Look {
 /// A picture that fills the screen.
 pub const FULL: Cell = Cell::picture(0, 0, W, H);
 
-pub fn sheet(name: &'static str, first: &str, size: (u32, u32), cells: &'static [Cell]) -> Result<&'static Art, String> {
+pub fn sheet(name: &'static str, size: (u32, u32), cells: &'static [Cell]) -> Result<&'static Art, String> {
     let read = |name: &str| std::fs::read_to_string(format!("scenes/{name}.wgsl")).map_err(|e| format!("scenes/{name}.wgsl: {e}"));
-    let text: &'static str = Box::leak(format!("{first}\n{}\n{}", read("common")?, read(name)?).into_boxed_str());
+    let text: &'static str = Box::leak(format!("{}\n{}", read("common")?, read(name)?).into_boxed_str());
     Ok(Box::leak(Box::new(Art::scene(name, text, size, cells))))
 }
 
 fn render(renderer: &mut Renderer, look: &Look) -> Result<Vec<u8>, String> {
     let (w, h) = (W as f32, H as f32);
-    let mut camera = None;
-    if let Some((cast, brightness)) = look.room {
-        let art = sheet("room", &format!("const SCENE = {cast};"), (W, H), &[FULL])?;
-        let mut g = Shapes::new(w, h);
-        g.sprite(art, 0, w / 2.0, h / 2.0, w / 2.0, h / 2.0, 0.0, [1.0; 4]);
-        let seen = renderer.draw_offscreen(&g)?;
-        // The camera sees it the other way round, in blue, green, red order.
-        let data = seen.chunks_exact(W as usize * 4).flat_map(|row| row.chunks_exact(4).rev().flat_map(|p| [p[2], p[1], p[0], 255])).collect();
-        renderer.upload_camera(&CamFrame { width: W, height: H, stride: W * 4, data });
-        camera = Some((CamRect::fill(w, h, w / h), brightness));
-    }
-    let art = look.scene.map(|(name, size, cells)| sheet(name, "", size, cells)).transpose()?;
+    let mut room = Shapes::new(w, h);
+    room.sprite(sheet("room", (W, H), &[FULL])?, 0, w / 2.0, h / 2.0, w / 2.0, h / 2.0, 0.0, [1.0; 4]);
+    let seen = renderer.draw_offscreen(&room)?;
+    // The camera sees it the other way round, in blue, green, red order.
+    let data = seen.chunks_exact(W as usize * 4).flat_map(|row| row.chunks_exact(4).rev().flat_map(|p| [p[2], p[1], p[0], 255])).collect();
+    renderer.upload_camera(&CamFrame { width: W, height: H, stride: W * 4, data });
+    let camera = Some((CamRect::fill(w, h, w / h), None));
+    let art = look.scene.map(|(name, size, cells)| sheet(name, size, cells)).transpose()?;
     let mut g = Shapes::new(w, h);
     (look.draw)(&mut g, art);
     let pixels = renderer.draw_offscreen_over(camera, &g)?;

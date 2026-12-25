@@ -1,5 +1,6 @@
-// Pose Match: a sculpture gallery after hours. The statue shows the pose and
-// the camera picture hangs on the wall in a gilded frame.
+// A sculpture gallery after hours. The camera picture shows through the glass
+// of a gilded frame. The statue is put on its plinth as it is drawn: see
+// `look.rs`, which has to agree with this on where both are.
 
 const WALL = 1.0;
 const PANEL = 2.0;
@@ -9,30 +10,11 @@ const GLASS = 5.0;
 const PLINTH = 6.0;
 const BRASS = 7.0;
 const ROPE = 8.0;
-const VASE = 9.0;
-const LAMP = 10.0;
-const LEAFY = 11.0;
 
 // The middle of the frame's opening, and half its size.
-const HANG = vec3f(-0.7, 1.6, -0.9);
-const OPENING = vec2f(1.42, 0.8875);
-const STATUE = vec3f(1.56, 0.0, 0.05);
-
-fn posed() -> Kid {
-    // Flamingo: arms out, one knee up.
-    var k = standing(STATUE + vec3f(0.0, 1.32, 0.0), 0.74, 0);
-    k.turn = 0.12;
-    k.mouth = 0.02;
-    k.hand_l = vec3f(-0.72, 0.5, 0.05);
-    k.elbow_l = vec3f(-0.48, 0.45, 0.0);
-    k.hand_r = vec3f(0.72, 0.5, 0.05);
-    k.elbow_r = vec3f(0.48, 0.45, 0.0);
-    k.foot_l = vec3f(-0.07, -0.88, 0.05);
-    k.knee_l = vec3f(-0.09, -0.45, 0.03);
-    k.foot_r = vec3f(0.14, -0.46, 0.08);
-    k.knee_r = vec3f(0.34, -0.2, 0.28);
-    return k;
-}
+const HANG = vec3f(-0.96, 1.66, -0.9);
+const OPENING = vec2f(1.376, 0.86);
+const STATUE = vec3f(1.355, 0.0, 0.05);
 
 fn map(cell: i32, p: vec3f) -> vec2f {
     var hit = vec2f(p.z + 1.0, WALL);
@@ -65,28 +47,21 @@ fn map(cell: i32, p: vec3f) -> vec2f {
     if near < 0.02 {
         hit = nearer(hit, vec2f(f.z + 0.03, GLASS));
     }
-    // The statue, and what it stands on.
+    // What the statue stands on, with a plate for the name of the pose.
     let s = p - STATUE;
-    hit = nearer(hit, vec2f(kid(p, posed()).x, PLINTH));
-    hit = nearer(hit, vec2f(drum(s - vec3f(0.0, 0.58, 0.0), 0.36, 0.035, 0.015), PLINTH));
-    hit = nearer(hit, vec2f(block(s - vec3f(0.0, 0.31, 0.0), vec3f(0.37, 0.25, 0.37), 0.015), PLINTH));
-    hit = nearer(hit, vec2f(block(s - vec3f(0.0, 0.04, 0.0), vec3f(0.45, 0.05, 0.45), 0.02), PLINTH));
-    hit = nearer(hit, vec2f(block(s - vec3f(0.0, 0.42, 0.375), vec3f(0.3, 0.085, 0.01), 0.008), BRASS));
-    // A wreath, slipped over one ear.
-    let k = posed();
-    let head = turn_y(p - (k.at + vec3f(0.0, 0.92, 0.0) * k.size), k.turn) - vec3f(0.0, 0.115, 0.0);
-    let tip = turn_z(turn_x(head, -0.25), 0.16);
-    let a = atan2(tip.z, tip.x);
-    hit = nearer(hit, vec2f((length(vec2f(length(tip.xz) - 0.215, tip.y)) - 0.012 - 0.03 * abs(sin(a * 11.0))) * 0.6, BRASS));
+    hit = nearer(hit, vec2f(drum(s - vec3f(0.0, 0.58, 0.0), 0.47, 0.035, 0.015), PLINTH));
+    hit = nearer(hit, vec2f(block(s - vec3f(0.0, 0.31, 0.0), vec3f(0.49, 0.25, 0.47), 0.015), PLINTH));
+    hit = nearer(hit, vec2f(block(s - vec3f(0.0, 0.04, 0.0), vec3f(0.57, 0.05, 0.55), 0.02), PLINTH));
+    hit = nearer(hit, vec2f(block(s - vec3f(0.0, 0.425, 0.475), vec3f(0.4, 0.095, 0.01), 0.008), BRASS));
     // A velvet rope on brass posts.
     for (var i = 0; i < 4; i++) {
-        let q = p - vec3f(-2.35 + 1.02 * f32(i), 0.0, 1.12);
+        let q = p - vec3f(-2.32 + 0.97 * f32(i), 0.0, 1.12);
         var post = min(limb(q, vec3f(0.0), vec3f(0.0, 0.52, 0.0), 0.02, 0.02), drum(q, 0.12, 0.018, 0.01));
         post = min(post, ball(q - vec3f(0.0, 0.56, 0.0), 0.045));
         hit = nearer(hit, vec2f(post, BRASS));
         if i < 3 {
-            let x = clamp(q.x, 0.0, 1.02);
-            let y = 0.47 - 0.17 * (1.0 - pow(abs(x / 1.02 * 2.0 - 1.0), 2.0));
+            let x = clamp(q.x, 0.0, 0.97);
+            let y = 0.47 - 0.17 * (1.0 - pow(abs(x / 0.97 * 2.0 - 1.0), 2.0));
             hit = nearer(hit, vec2f((length(q - vec3f(x, y, 0.0)) - 0.032) * 0.8, ROPE));
         }
     }
@@ -123,7 +98,7 @@ fn paint(cell: i32, what: f32, p: vec3f, n: vec3f) -> Paint {
             // Marble: thin grey veins that wander.
             let w = cloud3(p * 2.2) * 3.0;
             let vein = pow(1.0 - abs(sin((p.x * 1.4 + p.y * 2.1 + p.z) * 3.0 + w * 2.6)), 6.0);
-            return plain(mix(hex(0xF4F1EBu), hex(0x9AA3ACu), vein * 0.6), 0.55);
+            return plain(mix(hex(0xF1EFEAu), hex(0x9AA3ACu), vein * 0.6), 0.55);
         }
         case 7: {
             return Paint(hex(0xD9A441u), 0.95, 0.2);
@@ -150,11 +125,24 @@ fn behind(cell: i32, way: vec3f, at: vec2f) -> vec4f {
 }
 
 fn picture(cell: i32, at: vec2f, aspect: f32) -> vec4f {
-    let s = Stage(vec3f(0.0, 1.35, 4.4), vec3f(0.0, 1.32, 0.0), 0.31, vec3f(0.5, 1.2, 0.9), hex(0xFFE6C4u) * 0.35, hex(0x9FB4D8u) * 0.28, hex(0x8A6A4Au) * 0.25, 5.0, 12.0, vec3f(0.0), 0.0);
+    var s = Stage(vec3f(0.0, 1.35, 4.4), vec3f(0.0, 1.32, 0.0), 0.31, vec3f(0.5, 1.2, 0.9), hex(0xFFE6C4u) * 0.35, hex(0x9FB4D8u) * 0.28, hex(0x8A6A4Au) * 0.25, 5.0, 12.0, vec3f(0.0), 0.0);
+    let card = aspect > 2.0;
+    if card {
+        // The library card is wider, and nearer.
+        s.eye = vec3f(0.95, 1.3, 4.4);
+        s.at = vec3f(0.95, 1.34, 0.0);
+        s.wide = 0.2;
+    }
     let hit = march(cell, s.eye, look_along(s, at), s.far);
     if hit.y == GLASS {
+        if card {
+            // A painted sky, with nobody in it yet.
+            let p = s.eye + look_along(s, at) * hit.x;
+            let high = (p.y - HANG.y) / OPENING.y;
+            return vec4f(mix(hex(0xE8B878u), hex(0x3F78B8u), smoothstep(-0.7, 0.9, high + 0.25 * cloud2(p.xy * 3.0))), 1.0);
+        }
         // A little of the room on the glass, and the camera picture through it.
-        let shine = 0.1 * smoothstep(0.05, 0.0, abs(at.x + at.y * 0.35 + 0.95) - 0.12);
+        let shine = 0.09 * smoothstep(0.05, 0.0, abs(at.x + at.y * 0.35 + 1.15) - 0.12);
         return vec4f(vec3f(1.0), shine);
     }
     return seen(cell, s, at);

@@ -12,8 +12,7 @@ or your face, up to four at a time. It comes with seventeen games:
 - **Goalie:** block penguins' shots at goal with both hands.
 - **Whack-a-Mole:** hit moles with a mallet, again and again, as they pop up
   out of a golf green.
-- **Pose Match:** copy the pose on screen with your arms before anyone else
-  does.
+- **Pose Match:** copy the pose of a marble statue before anyone else does.
 - **Dodge:** step aside from falling stone heads and duck under swinging logs,
   in a temple full of traps.
 - **Open Wide:** catch falling food in your mouth at a neon diner, and keep it
@@ -33,8 +32,8 @@ or your face, up to four at a time. It comes with seventeen games:
 - **Red Light Green Light:** shake on green, and the harder you shake the
   faster you score. Freeze on red, or lose a heart: the traffic light is
   watching.
-- **Dance Routine:** strike each pose on the beat of a song, up to four at a
-  time. Paste a YouTube link to dance to its music, or use the tune that comes
+- **Dance Routine:** strike each pose as a toy dancer on a giant record brings
+  it round, on the beat of a song, up to four at a time. Paste a YouTube link to dance to its music, or use the tune that comes
   with the game.
 
 It is set up for children. The library opens on the Kids difficulty, and
@@ -432,8 +431,8 @@ it onto a mole's face to hit it. Both hands work.
 
 ## Pose Match
 
-A stick figure appears in a pose, and everyone in front of the camera races
-to copy it. Stand back far enough for the camera to see your head, both
+A gallery at night: a marble statue strikes a pose, and everyone in front of
+the camera, who are the painting beside it, races to copy it. Stand back far enough for the camera to see your head, both
 elbows and both hands, and further still, so it sees your feet, for the poses
 that use your legs. The app tracks every body it can see, and everyone in view
 plays, up to four.
@@ -459,10 +458,10 @@ numbered from the left, and someone who walks in later joins.
   of the 3-second count, 3 of them use the legs; if not, all 8 are arm poses.
   The count says which it will be, and a leg pose is marked LEGS TOO. Each
   pose waits up to 15 seconds. It ends sooner once everyone in view has it.
-- Copy the figure like a mirror: its arm and leg on the screen's left are your
+- Copy the statue like a mirror: its arm and leg on the screen's left are your
   own left arm and leg, as they look in the camera picture.
 - You do not have to be exact. A pose is judged as a whole: your arms count
-  when they point within 32 degrees of the figure's on average, the upper
+  when they point within 32 degrees of the statue's on average, the upper
   arms counting for more than the forearms, and no upper arm or forearm is
   more than 55 degrees out. So one droopy arm does not spoil a pose anyone
   would recognise. In a leg pose the thighs and shins are judged the same
@@ -480,14 +479,14 @@ numbered from the left, and someone who walks in later joins.
 - An elbow, wrist, knee or ankle the camera loses counts neither for you nor
   against you, as long as about two thirds of your arms can be seen, and of
   your legs in a leg pose. On Kids both wrists may be lost. If too little is
-  seen for half a second, a line at the bottom asks you to stand back.
+  seen for half a second, a line under the frame asks you to stand back.
 - Stop in the pose for 0.25 seconds. A ring fills round your head while you
   do. It fills only while you hold about still, so a pose swept through on
   the way to another does not count, and if the pose slips for a moment the
   ring drains slowly instead of starting again.
 - The sooner you get it, the more it is worth: 100 points the moment it
-  appears, falling steadily to 10 as its 15 seconds run out. The card under
-  the figure counts the points down ("WORTH 82").
+  appears, falling steadily to 10 as its 15 seconds run out. The plate on
+  the frame counts the points down ("WORTH 82").
 - The game says how good it was: GOOD, GREAT for 5 points more, or PERFECT
   for 10 more. PERFECT is about 13 degrees out on average with no limb much
   further, and GREAT about 22.
@@ -863,9 +862,10 @@ that:
 
 ## Dance Routine
 
-A dance to a song of your choosing. Poses hop along a row of lights, one
-light on every beat, and land on the mark in the middle on a downbeat. Be in
-the pose when it lands. Everyone in view dances, up to four.
+A dance to a song of your choosing, on a record player as big as a stage. Toy
+dancers, each in a pose to come, ride the record round, one hop on every beat,
+and reach the ring of light at the front on a downbeat. Be in the pose when it
+lands. Everyone in view dances, up to four, and is up on the big screen.
 
 The song is the sound of any YouTube video you paste a link to. Without one,
 there is a tune that the app makes itself, which needs nothing installed.
@@ -940,9 +940,11 @@ so are scripts such as Arabic and Thai, whose letters join up or stack.
 - There are at least 6 seconds of music before the first pose, for everyone
   to find a place. Players are numbered from the left as it lands. Anyone who
   comes into view during the first four poses joins in.
-- **The count.** The next pose is on the mark, large, as soon as the last one
-  is over. A ring round it fills, and 3, 2, 1 are shown and ticked on the
-  beats before it lands. A clap sounds on the beat.
+- **The count.** The next dancer is the brightest one, and its pose is named
+  along the front, as soon as the last pose is over. Through the last bar the
+  ring of light fills, and 3, 2, 1 are shown and ticked on the beats before it
+  lands. A clap sounds on the beat. A pose is in sight for the 8 beats before
+  its own, and its dancer is the same colour every time it comes round.
 - **In time** is within 0.14 seconds of the beat. A pose also counts, for
   less, if you get to it up to 0.6 seconds late, or were in it until 0.28
   seconds before. A green ring round your head says that you have it.
@@ -1263,7 +1265,9 @@ A few more pieces the built-in games use:
   which puts the scene there, `ribbon`, `splash` and `sparks`. `ui::callout`
   and `ui::points` are the raised lettering, `ui::score_panel` the score, and
   `ui::mirror` shows the players themselves when a scene covers the camera
-  picture.
+  picture. `ui::Inset` is the whole camera picture, small, for a scene with a
+  frame or a screen to put it in: it also says where a body, a head or any
+  other place in the camera picture is in the small one.
 - A game that two can play says so in its manifest, with
   `players = { min = 1, max = 2 }`. The app then counts the faces in view on
   its start and results screens and hands the number of players in
@@ -1280,8 +1284,10 @@ A few more pieces the built-in games use:
   start screen how many people the camera sees.
 - `ui::count_down` runs the count of three before a round, ticks included.
 - `arcade_sdk::poses` has the 36 whole-body poses, `judge`, which says how
-  close a body is to one and whether it matches at a difficulty level, and the
-  stick figure that shows a pose.
+  close a body is to one and whether it matches at a difficulty level, and
+  `between`, for moving from one to another. `arcade_sdk::figure::Figure` is a
+  jointed figure that shows any of them: a marble statue, or a vinyl toy in
+  the colours you give it.
 - `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
   `arcade_sdk::steps::Stepper` counts steps run on the spot, from the knees
   or the bounce of the shoulders.
@@ -1317,7 +1323,7 @@ code, lit from the upper left:
 - The library is a cabinet of shadow boxes on shelves, with each game's own
   picture inside its box.
 
-Fifteen games have a theme of their own:
+Every game has a theme of its own:
 
 | Game | Where it is |
 | --- | --- |
@@ -1327,6 +1333,7 @@ Fifteen games have a theme of their own:
 | Catch | A jam kitchen |
 | Goalie | A frozen lake, against penguins |
 | Whack-a-Mole | A golf green |
+| Pose Match | A sculpture gallery after hours |
 | Dodge | A temple full of traps |
 | Open Wide | A neon diner |
 | Jump Rope | The savanna, with giraffes on the rope |
@@ -1336,17 +1343,13 @@ Fifteen games have a theme of their own:
 | Balloon Pump | The edge of a canyon |
 | Hippo Chomp | A watering hole |
 | Red Light Green Light | A city crossing in the rain |
+| Dance Routine | A stage the size of a record player |
 
-Pose Match and Dance Routine have the new letters, buttons, panels and fruit,
-and their own older drawings.
-
-What those two could become is in [looks/](looks): open
-[looks/index.html](looks/index.html) for a theme for every game beside how it
-looks today or looked before, with two more for Hurdles that were not built.
-The mockups are drawn by the app's own renderer, so a game can look like that.
-They are single still scenes, though: whatever moves in a game has to be drawn
-as a picture of its own. `looks/make.sh` draws the ones that are not
-built again. It needs ffmpeg, to write the PNGs.
+The mockups they were built from are in [looks/](looks): open
+[looks/index.html](looks/index.html) for each beside how its game looked
+before, with two more for Hurdles that were not built. They are drawn by the
+app's own renderer. `looks/make.sh` draws the three for Hurdles again; the
+others' scenes are in the games now. It needs ffmpeg, to write the PNGs.
 
 A frame on a 2880 by 1800 screen takes the graphics chip of an Apple Silicon
 Mac 1.6 milliseconds at the middle of the range and 2.8 at most, of the 8.3
@@ -1363,7 +1366,9 @@ This plays scripted rounds of every game with stand-in hands (and stand-in
 bodies and faces for the games that use them), with no window,
 camera or sound card: one-player rounds, two-player rounds, rounds for three,
 the count of players and the pause screens. It saves pictures (BMP files) of each screen and a sound
-recording (WAV file) of each round, which you can listen to. It fails if a
+recording (WAV file) of each round, which you can listen to. Where Pose Match
+and Dance Routine show the camera picture, it is of a plain room with a toy
+standing in for each player. It fails if a
 stand-in hand scores nothing, a round never ends, a round's sound is silent or
 clips, a hand resting on a button presses it, an open hand held still pauses a
 round, a second face in view does not make it a two-player round, the quicker of two scripted
@@ -1522,6 +1527,11 @@ of it has been played by a person yet. In particular:
   view, a hand game with body tracking added still tracked 240 of 240
   camera frames with a delay of 54 ms, against 56 ms without.
 - How much movement pops a bubble is a guess.
+- In Pose Match and Dance Routine players see themselves in about half and a
+  bit less than half of the screen's width. Whether that is large enough to
+  copy a pose by from across a room, whether the dancers coming round the
+  record say soon enough which pose is next, and whether a dancer at the front
+  hides too much of someone in the middle, nobody has tried.
 - The scenes round Blade Rush, Bubble Pop, Volleyball, Catch, Goalie and
   Whack-a-Mole have only been looked at in still pictures, most of them over a
   plain background instead of a real room. Whether everything you play with
@@ -1643,8 +1653,7 @@ of it has been played by a person yet. In particular:
   `cover.png`. Nor are there texture atlases to load: a game's pictures are
   made on the GPU from shaders in its own code.
 - The design document asks for bright flat shapes. The menus, the fruit and
-  the fifteen games with a theme have light, texture and depth. Pose Match and
-  Dance Routine are flat until they get a theme of their own.
+  the games have light, texture and depth.
 - The manifest is read by a small reader of its own that understands only the
   parts of TOML shown above.
 - The fingerprint includes a hash of the SDK's source as well as its version

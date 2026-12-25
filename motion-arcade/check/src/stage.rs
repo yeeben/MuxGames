@@ -3,9 +3,11 @@
 
 use std::path::Path;
 
-use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Level, Out, Shapes, rgb};
+use arcade_sdk::figure::{Cast, Figure};
+use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Joint, Level, Out, Shapes, party, rgb};
 use motion_arcade::audio::{Mixer, write_wav};
-use motion_arcade::render::Renderer;
+use motion_arcade::capture::CamFrame;
+use motion_arcade::render::{CamRect, Renderer};
 
 pub const WIDTH: u32 = 1440;
 pub const HEIGHT: u32 = 900;
@@ -44,17 +46,39 @@ impl Recorder<'_> {
         let mut g = Shapes::new(w, h);
         g.rect(0.0, 0.0, w, h, rgb(backdrop, 1.0));
         draw(&mut g);
+        self.take(name, &g, None)
+    }
+
+    /// Saves a picture of a game that shows the camera picture in its scene.
+    /// The camera sees a plain room, with a toy standing in for each body.
+    pub fn shoot_with_camera(&mut self, name: &str, bodies: &[Body], draw: impl FnOnce(&mut Shapes)) -> Result<(), String> {
+        if self.quiet {
+            return Ok(());
+        }
+        let (w, h) = (WIDTH as f32, HEIGHT as f32);
+        let mut room = Shapes::new(w, h);
+        draw_room(&mut room, bodies);
+        let seen = self.renderer.draw_offscreen(&room)?;
+        // The app turns the camera picture round, like a mirror.
+        let data = seen.chunks_exact(WIDTH as usize * 4).flat_map(|row| row.chunks_exact(4).rev().flat_map(|p| [p[2], p[1], p[0], 255])).collect();
+        self.renderer.upload_camera(&CamFrame { width: WIDTH, height: HEIGHT, stride: WIDTH * 4, data });
+        let mut g = Shapes::new(w, h);
+        draw(&mut g);
+        self.take(name, &g, Some((CamRect::fill(w, h, w / h), Some(0.3))))
+    }
+
+    fn take(&mut self, name: &str, g: &Shapes, camera: Option<(CamRect, Option<f32>)>) -> Result<(), String> {
         // Once, the first two pictures of a run came back as one flat colour
         // though the same shapes drew properly on the next run. So a flat
         // picture is drawn again, and fails the check if it stays flat.
         let flat = |pixels: &[u8]| pixels.chunks_exact(4).all(|p| p == &pixels[..4]);
-        let mut pixels = self.renderer.draw_offscreen(&g)?;
+        let mut pixels = self.renderer.draw_offscreen_over(camera, g)?;
         for _ in 0..2 {
             if !flat(&pixels) {
                 break;
             }
             println!("  {name}: the picture came back blank; drawing it again");
-            pixels = self.renderer.draw_offscreen(&g)?;
+            pixels = self.renderer.draw_offscreen_over(camera, g)?;
         }
         if flat(&pixels) {
             return Err(format!("{name}: the picture is one flat colour."));
@@ -194,6 +218,36 @@ pub fn draw_face(g: &mut Shapes, face: &arcade_sdk::Face) {
     }
     let gap = (face.open * face.mouth_width).max(r * 0.05);
     g.ellipse(face.mouth.0, face.mouth.1, face.mouth_width / 2.0, gap / 2.0 + r * 0.03, 0.0, rgb(0x5A1F26, 1.0));
+}
+
+/// A room with nothing in it but the people playing, who are toys.
+fn draw_room(g: &mut Shapes, bodies: &[Body]) {
+    let (w, h, u) = (g.w, g.h, g.unit());
+    g.fade_rect(0.0, 0.0, w, 0.72 * h, rgb(0x9FB6BE, 1.0), rgb(0xD9DFDA, 1.0));
+    g.fade_rect(0.0, 0.72 * h, w, 0.28 * h, rgb(0xB58A5E, 1.0), rgb(0x8C6440, 1.0));
+    g.rect(0.0, 0.71 * h, w, 0.014 * h, rgb(0xF4F1EA, 1.0));
+    for (i, body) in bodies.iter().enumerate() {
+        use Joint::*;
+        let Some((x, y)) = body.joint(Neck) else { continue };
+        let way = |from: Joint, to: Joint| match (body.joint(from), body.joint(to)) {
+            (Some(a), Some(b)) => (a.1 - b.1).atan2(b.0 - a.0).to_degrees(),
+            _ => 270.0,
+        };
+        let limbs = [
+            way(LeftShoulder, LeftElbow),
+            way(LeftElbow, LeftWrist),
+            way(RightShoulder, RightElbow),
+            way(RightElbow, RightWrist),
+            way(LeftHip, LeftKnee),
+            way(LeftKnee, LeftAnkle),
+            way(RightHip, RightKnee),
+            way(RightKnee, RightAnkle),
+        ];
+        let size = body.joint(LeftHip).map_or(150.0 * u, |hip| hip.1 - y);
+        let hair = [0x5A2E14, 0x22181A, 0xD9A03C, 0x8A3A1E][i % 4];
+        g.glow(x, y + 2.15 * size, 0.9 * size, 0.16 * size, rgb(0x2A1A10, 0.5));
+        Figure::new(Cast::Vinyl { coat: party::COLORS[i % 4], hair, shades: false }, x, y, size, limbs).draw(g);
+    }
 }
 
 /// A stand-in body on the backdrop, as a stick figure.

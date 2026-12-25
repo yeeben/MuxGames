@@ -11,6 +11,7 @@
 pub mod abi;
 pub mod art;
 pub mod effects;
+pub mod figure;
 pub mod fruit;
 pub mod jump;
 pub mod lettering;

@@ -1,5 +1,6 @@
-//! Dance Routine: poses travel along a row of lights towards a mark, and land
-//! on it on a downbeat of the song. Be in the pose when it lands.
+//! Dance Routine: toy dancers ride a record round to a ring of light, each in
+//! a pose, and land on it on a downbeat of the song. Be in the pose when it
+//! lands.
 //!
 //! The song is any that the player has added with a YouTube link, or the
 //! tune the app makes itself. The host fetches it, finds its beats and plays
@@ -56,8 +57,8 @@ const MOST_DELAY: f64 = 0.25;
 const BETWEEN_PICTURES: f64 = 0.017;
 /// Sounds on the beat are asked for this far ahead, in seconds.
 const AHEAD: f64 = 0.25;
-/// How many beats ahead of its own a pose appears in the row of lights.
-const LIGHTS: usize = 8;
+/// How many beats ahead of its own a pose appears on the record.
+const IN_SIGHT: usize = 8;
 
 /// The numbers that differ between the difficulty levels.
 pub struct Tuning {
@@ -291,7 +292,7 @@ impl Round {
     fn show_more(&mut self) {
         let beat = self.song.beats.beat_at(self.at);
         while let Some(slot) = self.plan.slots.get(self.shown.len()) {
-            if self.shown.len() > self.next && slot.beat as f64 > beat + LIGHTS as f64 + 0.5 {
+            if self.shown.len() > self.next && slot.beat as f64 > beat + IN_SIGHT as f64 + 0.5 {
                 break;
             }
             let legs = self.with_legs[slot.step].unwrap_or(true) && self.feet > 0.7;
@@ -442,6 +443,7 @@ impl DanceRoutine {
         round.flash = (round.flash - dt * 1.6).max(0.0);
         round.cheer = (round.cheer - dt * 2.0).max(0.0);
         let poses = round.plan.slots.len();
+        let (big, small) = (stage::screen(w, h), word_size(self.players.len()));
         for (seat, body) in self.players.seats.iter_mut().zip(&seen) {
             let player = &mut seat.data;
             player.glow = (player.glow - dt * 1.8).max(0.0);
@@ -462,17 +464,19 @@ impl DanceRoutine {
             player.best_streak = player.best_streak.max(player.streak);
             player.arrivals.extend(done.began);
             (player.glow, round.cheer) = (1.0, 1.0);
-            // On their chest, where it hides neither their face nor the board.
-            let u = h / 900.0;
+            // On the big screen, below their face and their run of poses.
+            let (step, below) = (small * h / 900.0, 46.0 * h / 900.0);
             let (x, y) = player.head.map_or((seat.x, seat.y), |head| (head.0, head.1 + head.2));
-            self.popups.add(x, y + 130.0 * u, praise.word(), praise.color());
-            let hint = match done.timing {
-                timing if timing >= 0.4 => "",
-                _ if done.began.is_some_and(|began| began > 0.0) => "   A BIT LATE",
-                _ => "   A BIT EARLY",
-            };
-            self.popups.add(x, y + 180.0 * u, format!("+{gained:.0}{hint}"), PAPER);
-            self.sparks.burst(x, player.head.map_or(y, |head| head.1 - head.2), [6, 12, 24][praise as usize], praise.color(), h);
+            let (left, top) = big.at((x, y));
+            let top = top + below;
+            self.popups.add(left, top + 70.0 * step, praise.word(), praise.color());
+            self.popups.add(left, top + 112.0 * step, format!("+{gained:.0}"), PAPER);
+            if done.timing < 0.4 {
+                let late = done.began.is_some_and(|began| began > 0.0);
+                self.popups.add(left, top + 162.0 * step, if late { "A BIT LATE" } else { "A BIT EARLY" }, PAPER);
+            }
+            let top = big.at((x, player.head.map_or(y, |head| head.1 - head.2))).1;
+            self.sparks.burst(left, top, [6, 12, 24][praise as usize], praise.color(), h);
             // Not a note: whatever key the song is in, it would clash.
             out.play_at(Sfx::new(Wave::Noise, 5000.0, 9000.0, 0.07, 0.16), x, w);
             if praise == Praise::Dazzling {
@@ -547,6 +551,12 @@ impl DanceRoutine {
     }
 }
 
+/// How large the words on the big screen are with this many dancers side by
+/// side on it.
+fn word_size(players: usize) -> f32 {
+    if players > 2 { 0.6 } else { 0.85 }
+}
+
 fn mean(of: &[f64]) -> Option<f64> {
     (!of.is_empty()).then(|| of.iter().sum::<f64>() / of.len() as f64)
 }
@@ -596,16 +606,19 @@ impl Game for DanceRoutine {
                 Some(round) => {
                     stage::draw(g, input, round, &self.players);
                     self.sparks.draw(g);
-                    self.popups.draw(g);
+                    self.popups.draw_sized(g, word_size(self.players.len()));
                 }
                 None => stage::draw_waiting(g, input),
             },
-            Phase::Over { .. } => self.draw_results(g),
+            Phase::Over { .. } => {
+                stage::draw_empty(g, 0.0, input.now);
+                self.draw_results(g);
+            }
         }
     }
 
     fn camera_brightness(&self) -> f32 {
-        if self.shell.playing() { 0.55 } else { 0.25 }
+        0.25
     }
 
     fn pointer(&self) -> Pointer {

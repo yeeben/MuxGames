@@ -1,5 +1,5 @@
-// The stand-in for the camera picture: a living room, and children made of
-// clay. `SCENE` picks who is there and what they are doing.
+// The stand-in for the camera picture: a living room, and three children made
+// of clay, running on the spot.
 
 const FLOOR = 1.0;
 const WALL = 2.0;
@@ -35,60 +35,15 @@ fn legs(k0: Kid, lf: vec3f, lk: vec3f, rf: vec3f, rk: vec3f) -> Kid {
     return k;
 }
 
-fn people() -> i32 {
-    switch SCENE {
-        case 7, 14: {
-            return 3;
-        }
-        case 17: {
-            return 4;
-        }
-        default: {
-            return 1;
-        }
-    }
-}
+const PEOPLE = 3;
 
 fn person(i: i32) -> Kid {
-    let side = f32(i);
     var k = standing(vec3f(0.0, 0.55, 0.0), 0.62, i);
-    switch SCENE {
-        case 7: {
-            // On one leg with arms out: two of them have it.
-            k.at.x = -1.35 + 1.05 * side;
-            k.at.z = -0.25;
-            if i == 2 {
-                k.lean = -0.16;
-                k.mouth = 0.6;
-                k = legs(k, vec3f(-0.16, -0.86, 0.05), vec3f(-0.14, -0.44, 0.03), vec3f(0.3, -0.8, 0.0), vec3f(0.24, -0.4, 0.1));
-                return arms(k, vec3f(-0.62, 0.3, 0.1), vec3f(-0.45, 0.4, 0.0), vec3f(0.6, 0.72, 0.1), vec3f(0.46, 0.52, 0.0));
-            }
-            k = legs(k, vec3f(-0.07, -0.88, 0.05), vec3f(-0.09, -0.45, 0.03), vec3f(0.12, -0.42, 0.1), vec3f(0.36, -0.2, 0.26));
-            return arms(k, vec3f(-0.74, 0.46, 0.0), vec3f(-0.49, 0.45, 0.0), vec3f(0.74, 0.46, 0.0), vec3f(0.49, 0.45, 0.0));
-        }
-        case 14: {
-            // Running on the spot.
-            k.at.x = -0.95 + 0.95 * side;
-            k.mouth = 0.55;
-            let s = select(1.0, -1.0, i == 1);
-            k = legs(k, vec3f(-0.14, -0.88 + 0.36 * max(s, 0.0), 0.05 - 0.2 * max(s, 0.0)), vec3f(-0.14, -0.45 + 0.12 * max(s, 0.0), 0.04 + 0.26 * max(s, 0.0)), vec3f(0.14, -0.88 + 0.36 * max(-s, 0.0), 0.05 - 0.2 * max(-s, 0.0)), vec3f(0.14, -0.45 + 0.12 * max(-s, 0.0), 0.04 + 0.26 * max(-s, 0.0)));
-            return arms(k, vec3f(-0.36, 0.3 + 0.18 * s, 0.34), vec3f(-0.42, 0.14, 0.02), vec3f(0.36, 0.3 - 0.18 * s, 0.34), vec3f(0.42, 0.14, 0.02));
-        }
-        case 17: {
-            k.at.x = -1.45 + 0.97 * side;
-            k.mouth = 0.6;
-            k.lean = select(0.12, -0.12, i % 2 == 0);
-            let hit = arms(k, vec3f(-0.62, 0.1, 0.1), vec3f(-0.47, 0.27, 0.0), vec3f(0.5, 0.96, 0.1), vec3f(0.46, 0.62, 0.0));
-            if i == 2 {
-                return arms(k, vec3f(-0.6, 0.3, 0.1), vec3f(-0.47, 0.3, 0.0), vec3f(0.62, 0.7, 0.1), vec3f(0.48, 0.5, 0.0));
-            }
-            return legs(hit, vec3f(-0.38, -0.84, 0.05), vec3f(-0.28, -0.44, 0.08), vec3f(0.24, -0.86, 0.05), vec3f(0.22, -0.43, 0.12));
-        }
-        default: {
-            k.mouth = 0.55;
-            return arms(k, vec3f(-0.36, 0.5, 0.4), vec3f(-0.44, 0.24, 0.12), vec3f(0.36, 0.74, 0.3), vec3f(0.46, 0.42, 0.12));
-        }
-    }
+    k.at.x = -0.95 + 0.95 * f32(i);
+    k.mouth = 0.55;
+    let s = select(1.0, -1.0, i == 1);
+    k = legs(k, vec3f(-0.14, -0.88 + 0.36 * max(s, 0.0), 0.05 - 0.2 * max(s, 0.0)), vec3f(-0.14, -0.45 + 0.12 * max(s, 0.0), 0.04 + 0.26 * max(s, 0.0)), vec3f(0.14, -0.88 + 0.36 * max(-s, 0.0), 0.05 - 0.2 * max(-s, 0.0)), vec3f(0.14, -0.45 + 0.12 * max(-s, 0.0), 0.04 + 0.26 * max(-s, 0.0)));
+    return arms(k, vec3f(-0.36, 0.3 + 0.18 * s, 0.34), vec3f(-0.42, 0.14, 0.02), vec3f(0.36, 0.3 - 0.18 * s, 0.34), vec3f(0.42, 0.14, 0.02));
 }
 
 fn map(cell: i32, p: vec3f) -> vec2f {
@@ -151,7 +106,7 @@ fn map(cell: i32, p: vec3f) -> vec2f {
         let books = max(block(vec3f((fract(b.x / 0.055) - 0.5) * 0.055, (fract(b.y / 0.42)) * 0.42 - 0.03 - tall, b.z), vec3f(0.023, tall, 0.12), 0.004) * 0.6, block(b - vec3f(0.0, 0.93, 0.0), vec3f(0.37, 0.93, 0.15), 0.0));
         hit = nearer(hit, vec2f(books, BOOK));
     }
-    for (var i = 0; i < people(); i++) {
+    for (var i = 0; i < PEOPLE; i++) {
         hit = nearer(hit, kid(p, person(i)));
     }
     return hit;
@@ -161,7 +116,7 @@ fn map(cell: i32, p: vec3f) -> vec2f {
 fn whose(p: vec3f) -> i32 {
     var best = 9.0;
     var who = 0;
-    for (var i = 0; i < people(); i++) {
+    for (var i = 0; i < PEOPLE; i++) {
         let k = person(i);
         let d = abs(kid(p, k).x);
         if d < best {

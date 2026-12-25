@@ -450,8 +450,9 @@ impl Setup {
     pub fn draw(&self, g: &mut Shapes, input: &Input, best: Option<u32>) {
         let (w, h, u) = (g.w, g.h, g.unit());
         let x0 = ui::left_edge(w, h);
-        g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.6));
-        stage::string_of_lights(g, 18.0 * u, input.now);
+        stage::draw_empty(g, 0.0, input.now);
+        g.rect(0.0, 0.0, w, h, rgb(0x0C0818, 0.6));
+        stage::draw_trio(g, x0 + 780.0 * u, 156.0 * u, 88.0 * u, 26.0 * u, input.now);
         g.text(x0, 52.0 * u, 8.0 * u, "DANCE ROUTINE", rgb(PAPER, 1.0));
         g.text(x0, 122.0 * u, 2.4 * u, "BE IN EACH POSE WHEN IT LANDS ON THE BEAT", rgb(MUTED, 1.0));
         let right = x0 + 1200.0 * u;

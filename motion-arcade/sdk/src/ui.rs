@@ -164,6 +164,52 @@ pub fn mirror(g: &mut Shapes, x: f32, y: f32, w: f32, h: f32, edge: u32) {
     g.camera_box(x, y, w, h, r);
 }
 
+/// The whole camera picture drawn small, for a scene that has it on a wall or
+/// a screen: where it is, and where things in the camera picture are in it.
+#[derive(Clone, Copy, Debug)]
+pub struct Inset {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// How large it is, as a share of the screen.
+    k: f32,
+}
+
+impl Inset {
+    /// `k` times as large as a screen of `w` by `h`, with its left and top
+    /// edges `left` and `top` of the way across and down it.
+    pub fn new(w: f32, h: f32, left: f32, top: f32, k: f32) -> Self {
+        Self { x: left * w, y: top * h, w: k * w, h: k * h, k }
+    }
+
+    pub fn middle(&self) -> f32 {
+        self.x + self.w / 2.0
+    }
+
+    /// Where a place in the full-screen camera picture is in this one.
+    pub fn at(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (self.x + self.k * x, self.y + self.k * y)
+    }
+
+    pub fn spot(&self, (x, y, r): crate::party::Spot) -> crate::party::Spot {
+        let (x, y) = self.at((x, y));
+        (x, y, self.k * r)
+    }
+
+    pub fn body(&self, body: &crate::Body) -> crate::Body {
+        crate::Body { id: body.id, joints: body.joints.map(|joint| joint.map(|at| self.at(at))) }
+    }
+
+    /// The picture, and a few pixels of plain glass round it for the edge of
+    /// a frame to cover.
+    pub fn draw(&self, g: &mut Shapes) {
+        let edge = 6.0 * g.unit();
+        g.fade_rect(self.x - edge, self.y - edge, self.w + 2.0 * edge, self.h + 2.0 * edge, rgb(0x56657A, 1.0), rgb(0x2B3442, 1.0));
+        g.camera_box(self.x, self.y, self.w, self.h, 0.0);
+    }
+}
+
 /// Darkens the camera picture behind a menu, with a glow of warm light from
 /// above. The room still shows through, so players can see where they stand.
 pub fn veil(g: &mut Shapes, alpha: f32) {
@@ -627,11 +673,16 @@ impl Popups {
     }
 
     pub fn draw(&self, g: &mut Shapes) {
+        self.draw_sized(g, 1.0);
+    }
+
+    /// The same, `k` times as large.
+    pub fn draw_sized(&self, g: &mut Shapes, k: f32) {
         let u = g.unit();
         for (x, y, text, color, age) in &self.list {
             // Points are big; a word or a longer message is smaller.
             let size = if text.chars().count() <= 4 { 5.6 } else { 4.2 };
-            points(g, *x, *y, size * u, text, *color, *age, 0.9);
+            points(g, *x, *y, size * k * u, text, *color, *age, 0.9);
         }
     }
 }

@@ -807,7 +807,7 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
         let legs = game.pose().is_some_and(|p| p.legs.is_some());
         if legs && !shot && into >= 3.0 && game.pose_number() == pose {
             shot = true;
-            rec.shoot(names[1], 0x1B222C, |g| game.render(g, &input))?;
+            rec.shoot_with_camera(names[1], &input.bodies, |g| game.render(g, &input))?;
         }
     }
     // One more frame, so the results screen has placed its buttons.

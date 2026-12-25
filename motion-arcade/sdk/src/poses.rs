@@ -17,7 +17,7 @@
 //! `judge` looks at one body in one frame and keeps nothing: how long a pose
 //! has to be held is up to the game.
 
-use crate::{Body, Joint, Level, Shapes};
+use crate::{Body, Joint, Level};
 
 /// A whole pose as eight directions in degrees on screen, 0 pointing right
 /// and 90 up: the upper arm and forearm on the screen's left, the upper arm
@@ -123,6 +123,12 @@ pub const POSES: [Pose; 36] = [
 /// The pose with this name. There must be one.
 pub fn named(name: &str) -> &'static Pose {
     POSES.iter().find(|p| p.name == name).expect("a pose by that name")
+}
+
+/// Part of the way from one set of directions to another: at `from` when `k`
+/// is 0 and at `to` when it is 1. Each limb turns the shorter way round.
+pub fn between(from: &Limbs, to: &Limbs, k: f32) -> Limbs {
+    std::array::from_fn(|i| from[i] + ((to[i] - from[i] + 180.0).rem_euclid(360.0) - 180.0) * k)
 }
 
 /// The direction from one point on screen to another, in degrees: 0 is
@@ -437,38 +443,6 @@ pub fn body_in_pose(id: u32, x: f32, y: f32, size: f32, limbs: Limbs) -> Body {
     set(Joint::LeftAnkle, toward(left_knee, limbs[5], size * 0.55));
     set(Joint::RightAnkle, toward(right_knee, limbs[7], size * 0.55));
     body
-}
-
-/// A stick figure in `pose`, its neck at (`x`, `y`), `size` from neck to
-/// hips. In a pose that leaves the legs be, they stand a little apart.
-pub fn draw_figure(g: &mut Shapes, x: f32, y: f32, size: f32, pose: &Pose, color: [f32; 4], width: f32) {
-    let (left, right) = ((x - size * 0.4, y), (x + size * 0.4, y));
-    let hips = ((x - size * 0.16, y + size), (x + size * 0.16, y + size));
-    // Head, shoulders, body and hips.
-    g.circle(x, y - size * 0.42, size * 0.27, color);
-    g.line(left.0, left.1, right.0, right.1, width, color);
-    g.line(x, y, x, y + size, width, color);
-    g.line(hips.0.0, hips.0.1, hips.1.0, hips.1.1, width, color);
-    let legs = pose.legs.unwrap_or([258.0, 262.0, 282.0, 278.0]);
-    let limbs = [
-        (left, pose.arms[0], pose.arms[1], 0.55, 0.5),
-        (right, pose.arms[2], pose.arms[3], 0.55, 0.5),
-        (hips.0, legs[0], legs[1], 0.5, 0.5),
-        (hips.1, legs[2], legs[3], 0.5, 0.5),
-    ];
-    for (i, (start, first, second, a, b)) in limbs.into_iter().enumerate() {
-        let joint = toward(start, first, size * a);
-        let end = toward(joint, second, size * b);
-        g.line(start.0, start.1, joint.0, joint.1, width, color);
-        g.line(joint.0, joint.1, end.0, end.1, width, color);
-        g.circle(joint.0, joint.1, width * 0.5, color);
-        // Hands are round; feet flat.
-        if i < 2 {
-            g.circle(end.0, end.1, width * 0.9, color);
-        } else {
-            g.circle(end.0, end.1, width * 0.6, color);
-        }
-    }
 }
 
 #[cfg(test)]

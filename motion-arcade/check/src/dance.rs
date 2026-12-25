@@ -15,7 +15,7 @@ use motion_arcade::music::jukebox::Jukebox;
 use motion_arcade::music::player::{Heard, Order, SongOrder};
 use motion_arcade::packages::Packages;
 
-use crate::stage::{DT, HEIGHT, Recorder, SAMPLE_RATE, WIDTH, draw_body, frame, level, settle};
+use crate::stage::{DT, HEIGHT, Recorder, SAMPLE_RATE, WIDTH, frame, level, settle};
 
 /// How old the camera's picture is, in seconds, and how often there is one.
 const CAMERA: f64 = 0.11;
@@ -159,10 +159,7 @@ fn round(rec: &mut Recorder, people: &mut [Dancer], pictures: &[(Moment, &str)],
 
     let mut left = pictures.to_vec();
     let mut shoot = |rec: &mut Recorder, moment: Moment, game: &DanceRoutine, input: &Input| match left.iter().position(|(at, _)| *at == moment) {
-        Some(at) => rec.shoot(left.remove(at).1, BACKDROP, |g| {
-            input.bodies.iter().for_each(|body| draw_body(g, body));
-            game.render(g, input);
-        }),
+        Some(at) => rec.shoot_with_camera(left.remove(at).1, &input.bodies, |g| game.render(g, input)),
         None => Ok(()),
     };
     let (mut seen, mut next_picture): (Vec<Body>, f64) = (Vec::new(), 0.0);
