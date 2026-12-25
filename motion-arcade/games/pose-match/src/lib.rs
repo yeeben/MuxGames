@@ -14,7 +14,7 @@
 mod look;
 
 use arcade_sdk::party::{self, Roster, Seat, Spot};
-use arcade_sdk::poses::{AT_REST, Grade, Leniency, Limbs, POSES, Pose, Steadiness, between, judge, legs_in_view};
+use arcade_sdk::poses::{AT_REST, Grade, Leniency, Limbs, POSES, Pose, Steadiness, between, follows, judge, legs_in_view};
 use arcade_sdk::ui::{self, AMBER, DIM, Front, GREEN, PAPER, Phase, Popups, Shell, Standing};
 use arcade_sdk::{Body, Game, Input, Joint, Level, Out, Pointer, Rng, Sfx, Shapes, Wave, note, rgb};
 
@@ -183,12 +183,18 @@ impl PoseMatch {
                 chosen.push(from.swap_remove(pick));
             }
         }
-        // Shuffled, so the leg poses come anywhere in the round.
-        self.order.clear();
-        while !chosen.is_empty() {
-            let pick = self.rng.below(chosen.len());
-            self.order.push(chosen.swap_remove(pick));
+        // Shuffled, so the leg poses come anywhere in the round, until none
+        // can be had by staying in the one before it. That is nearly always
+        // within a few goes, and there is always a way.
+        for _ in 0..1000 {
+            for i in (1..chosen.len()).rev() {
+                chosen.swap(i, self.rng.below(i + 1));
+            }
+            if chosen.windows(2).all(|pair| follows(&POSES[pair[0]], &POSES[pair[1]], self.level)) {
+                break;
+            }
         }
+        self.order = chosen;
     }
 
     /// The pose that is up, once the countdown is over.
@@ -785,6 +791,25 @@ mod tests {
         assert!(!game.uses_legs());
         assert_eq!(game.order.len(), ROUND_POSES);
         assert!(game.order.iter().all(|&i| POSES[i].legs.is_none()));
+    }
+
+    #[test]
+    fn no_pose_can_be_had_by_staying_in_the_one_before() {
+        let mut seen = std::collections::HashSet::new();
+        for (level, legs) in Level::ALL.into_iter().flat_map(|level| [(level, true), (level, false)]) {
+            for seed in 0..2000 {
+                let mut game = PoseMatch::new(false, seed);
+                (game.level, game.legs) = (level, legs);
+                game.pick_poses();
+                assert_eq!(game.order.len(), ROUND_POSES);
+                for pair in game.order.windows(2) {
+                    let [first, second] = [&POSES[pair[0]], &POSES[pair[1]]];
+                    assert!(follows(first, second, level), "{level:?}: {} then {}", first.name, second.name);
+                }
+                seen.extend(game.order);
+            }
+        }
+        assert_eq!(seen.len(), POSES.len(), "every pose comes up");
     }
 
     #[test]

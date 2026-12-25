@@ -9,7 +9,7 @@
 use arcade_sdk::Level;
 use arcade_sdk::Rng;
 use arcade_sdk::music::{BeatMap, Song};
-use arcade_sdk::poses::{Leniency, Pose, body_in_pose, judge, named};
+use arcade_sdk::poses::{Pose, follows, named};
 
 use crate::Tuning;
 
@@ -41,14 +41,32 @@ const ARMS: [&str; 12] = [
 ];
 /// Poses that take a little more looking at.
 const MORE_ARMS: [&str; 5] = ["ROBOT", "SALUTE", "TEAPOT", "LETTER M", "LETTER C"];
+/// The letters whose shape is plain at a glance.
+const LETTERS: [&str; 5] = ["LETTER I", "LETTER V", "LETTER U", "LETTER W", "LETTER F"];
+/// The letters whose arms do two different things, or fold.
+const MORE_LETTERS: [&str; 7] = ["LETTER J", "LETTER P", "LETTER D", "LETTER G", "LETTER N", "LETTER S", "LETTER Z"];
 /// Close to standing still, so clumsy children are often not given them.
 const CLOSE_TO_REST: [&str; 2] = ["HANDS ON HIPS", "PENGUIN"];
 /// Feet wide apart: a jump out and in.
 const FEET_WIDE: [&str; 4] = ["STAR", "LETTER X", "SUPERSTAR", "CROWN"];
 /// A step or a lean.
-const STEPS: [&str; 9] = ["SIDE LUNGE", "THIS WAY", "CHARLESTON", "BALLERINA", "LETTER A", "LETTER K", "ON ONE LEG", "FLAMINGO", "AIRPLANE"];
+const STEPS: [&str; 13] = [
+    "SIDE LUNGE",
+    "THIS WAY",
+    "CHARLESTON",
+    "BALLERINA",
+    "LETTER A",
+    "LETTER K",
+    "LETTER E",
+    "LETTER H",
+    "LETTER Q",
+    "LETTER R",
+    "ON ONE LEG",
+    "FLAMINGO",
+    "AIRPLANE",
+];
 /// Balances that are hard to land on a beat.
-const BALANCES: [&str; 3] = ["TREE", "STORK", "SIDE KICK"];
+const BALANCES: [&str; 4] = ["TREE", "STORK", "SIDE KICK", "LETTER B"];
 
 /// What is called out as a phrase begins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +175,9 @@ fn pool(level: Level, stage: usize) -> Vec<&'static str> {
     match level {
         Level::Kids => {
             names.extend(&ARMS[..if stage == 0 { 6 } else { 10 }]);
+            if stage >= 1 {
+                names.extend(LETTERS);
+            }
             if stage >= 2 {
                 names.extend(FEET_WIDE);
             }
@@ -164,16 +185,20 @@ fn pool(level: Level, stage: usize) -> Vec<&'static str> {
         Level::Normal => {
             names.extend(ARMS);
             if stage >= 1 {
+                names.extend(LETTERS);
                 names.extend(MORE_ARMS);
                 names.extend(FEET_WIDE);
             }
             if stage >= 2 {
+                names.extend(MORE_LETTERS);
                 names.extend(STEPS);
             }
         }
         Level::Advanced => {
             names.extend(ARMS);
+            names.extend(LETTERS);
             names.extend(MORE_ARMS);
+            names.extend(MORE_LETTERS);
             names.extend(CLOSE_TO_REST);
             if stage >= 1 {
                 names.extend(FEET_WIDE);
@@ -185,11 +210,6 @@ fn pool(level: Level, stage: usize) -> Vec<&'static str> {
         }
     }
     names
-}
-
-/// Somebody still in the first pose would not be given the second for it.
-fn follows(first: &Pose, second: &Pose, level: Level) -> bool {
-    !judge(&body_in_pose(0, 0.0, 0.0, 100.0, first.limbs()), second, &Leniency::at(level)).matches
 }
 
 /// Each pose may follow the one before it, going round.
@@ -396,10 +416,19 @@ mod tests {
                     if level != Level::Advanced {
                         assert!(!CLOSE_TO_REST.contains(&name) && !BALANCES.contains(&name), "{name} on {level:?}");
                     }
-                    assert!(level != Level::Kids || !STEPS.contains(&name) && !MORE_ARMS.contains(&name), "{name} on Kids");
+                    assert!(level != Level::Kids || ![&STEPS[..], &MORE_ARMS, &MORE_LETTERS].concat().contains(&name), "{name} on Kids");
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_whole_alphabet_can_be_danced_and_no_pose_is_listed_twice() {
+        let names = pool(Level::Advanced, 2);
+        for letter in 'A'..='Z' {
+            assert!(names.contains(&format!("LETTER {letter}").as_str()), "{letter}");
+        }
+        assert!(names.iter().enumerate().all(|(i, name)| !names[..i].contains(name)), "{names:?}");
     }
 
     #[test]

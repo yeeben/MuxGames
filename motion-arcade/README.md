@@ -439,22 +439,26 @@ plays, up to four.
 The round starts with whoever is in view when the 3-second count runs out,
 numbered from the left, and someone who walks in later joins.
 
-- There are 36 poses. 19 use only the arms: Arms up, the letters Y, T, L, O,
-  M and C, Muscles, Robot, Disco both ways, One out one up, Hands on head,
-  Hands on hips, Penguin, Wave hello, Salute, Teapot and Jazz hands. 17 use
-  the legs too: the letters X, K and A, Star, Tree, On one leg, Flamingo, Side
-  lunge, Side kick, Superhero, Superstar, Crown, Stork, Airplane, Ballerina,
-  Charleston and This way.
-- The letters are made with the whole body. M is elbows out and up with your
-  fingertips on your shoulders. C is one arm curled over your head and the
-  other held out low on the same side. K is one arm straight up, the other up
-  and out, and the leg under it out to the side. A is straight arms meeting
-  in a point over your head, with your feet wide apart.
-- Six poses are balanced on one leg: Tree (a foot against the other knee),
+- There are 53 poses, among them every letter of the alphabet. 31 use only
+  the arms: 18 of the letters, Arms up, Muscles, Robot, Disco both ways, One
+  out one up, Hands on head, Hands on hips, Penguin, Wave hello, Salute,
+  Teapot and Jazz hands. 22 use the legs too: the letters A, B, E, H, K, Q, R
+  and X, Star, Tree, On one leg, Flamingo, Side lunge, Side kick, Superhero,
+  Superstar, Crown, Stork, Airplane, Ballerina, Charleston and This way.
+- The letters are made with the whole body, and the statue shows how. All of
+  them read the right way round on the screen. Some that need a word: M is
+  elbows out and up with your fingertips on your shoulders. C is one arm
+  curled over your head and the other held out low on the same side, and G is
+  the same with the lower hand brought back to your waist. P is a hand on top
+  of your head and the other arm hanging. B and R are a P with one leg added:
+  the foot against the other knee, or a step out to the side.
+- Seven poses are balanced on one leg: Tree (a foot against the other knee),
   Stork (the same, one arm out and a hand on the hip), On one leg (arms up, a
   knee lifted to the side), Flamingo (arms out, a knee lifted to the side),
-  Airplane (arms out and tipped, a leg out to the side) and the letter K.
-- A round is 8 poses, none twice. If the camera saw everyone's feet for most
+  Airplane (arms out and tipped, a leg out to the side) and the letters K and
+  B.
+- A round is 8 poses, none twice, and none that you would have already by
+  staying in the one before: V does not follow Y, say. If the camera saw everyone's feet for most
   of the 3-second count, 3 of them use the legs; if not, all 8 are arm poses.
   The count says which it will be, and a leg pose is marked LEGS TOO. Each
   pose waits up to 15 seconds. It ends sooner once everyone in view has it.
@@ -933,6 +937,9 @@ so are scripts such as Arabic and Thai, whose letters join up or stack.
   song. A few new poses are shown, danced AGAIN!, a few more are shown, and
   then they come ALL TOGETHER! It ends with a BIG FINISH! The same song on
   the same difficulty always gets the same dance, so it can be learnt.
+- **The poses** are Pose Match's, all but Superhero. On Advanced any letter of
+  the alphabet can come up, on Normal any but B, which is a balance, and on
+  Kids the plainest: F, I, L, T, U, V, W, X and Y.
 - **Pose to pose** is a whole number of bars: 1, 2 or 4, the fewest that
   leave 1.8 seconds. So a fast song is not a harder one. A round is up to 105
   seconds of the song, from where it gets going, to the last pose. Then the
@@ -1283,9 +1290,10 @@ A few more pieces the built-in games use:
   `Roster::seat_bodies` seats the bodies in view, and `people_line` tells the
   start screen how many people the camera sees.
 - `ui::count_down` runs the count of three before a round, ticks included.
-- `arcade_sdk::poses` has the 36 whole-body poses, `judge`, which says how
-  close a body is to one and whether it matches at a difficulty level, and
-  `between`, for moving from one to another. `arcade_sdk::figure::Figure` is a
+- `arcade_sdk::poses` has the 53 whole-body poses, `judge`, which says how
+  close a body is to one and whether it matches at a difficulty level,
+  `follows`, which says whether one can be asked for straight after another,
+  and `between`, for moving from one to another. `arcade_sdk::figure::Figure` is a
   jointed figure that shows any of them: a marble statue, or a vinyl toy in
   the colours you give it.
 - `arcade_sdk::jump::Jumper` reads jumps from a body's shoulders, and
@@ -1491,8 +1499,8 @@ of it has been played by a person yet. In particular:
   no child has tried it since. Its limits were set with a made-up child: one
   who copies every pose with two limbs 35 to 45 degrees out and the rest up
   to 30 out, sways, jitters and loses a wrist now and then. Before, that
-  child got 1 pose in 100 on Kids and none on Normal; now it gets 96 in 100
-  on Kids, 91 on Normal and 4 on Advanced. A real child may be out in other
+  child got 1 pose in 100 on Kids and none on Normal; now it gets 97 in 100
+  on Kids, 93 on Normal and 4 on Advanced. A real child may be out in other
   ways.
 - Standing with arms at the sides, or held up to 20 degrees out, matched
   nothing in 100 tries at each pose on each level. Hands on hips,
@@ -1502,21 +1510,26 @@ of it has been played by a person yet. In particular:
   Somebody waiting with their hands on their hips and elbows wide is now and
   then given Robot, Wave hello or Teapot, mostly on Kids.
   Somebody scratching their head with an elbow out is given Wave hello about
-  one time in three on Kids and one in five on Normal, and Salute, which it is.
+  one time in three on Kids and one in five on Normal, and Salute and the
+  letter P, which it is.
 - Some poses in Pose Match accept each other, since only the one on screen
   is judged. An arm pose is matched by the same arms over any legs: a Star
-  is a letter T. On Kids and Normal, Hands on head also counts as the letters
-  O and M, and either letter as Hands on head, and leg poses whose arms are
-  the same or nearly so, such as Star and Side lunge, can count as each other.
+  is a letter T. On every level these pairs count as each other: I or V and
+  Arms up, V and Y, U and Muscles, W and Jazz hands, P and Salute, F and C, G
+  and S. On Kids and Normal so do Hands on head and O or M, J and One out one
+  up, and D and G or S, and on Kids a few more. So do leg poses whose arms are
+  the same or nearly so, such as Star and Side lunge, or Q and Ballerina.
+  Neither game asks for one straight after the other.
 - Twelve of the poses were taken from a chart of people's stances: Wave hello,
   Salute, Teapot, Jazz hands, Superhero, Superstar, Crown, Stork, Airplane,
   Ballerina, Charleston and This way. Only stand-in bodies have struck them.
   Crossed legs and sitting were left out: from the front the camera easily
   takes one crossed leg for the other, and players may have no chair.
-- The letters M, C, K and A and Flamingo in Pose Match were added without
-  anyone striking them. C and M ask for bent arms that a flat picture may
-  read badly, K and Flamingo are balances, and A's arms are only 27 degrees
-  from Arms up, so it is told apart by the feet.
+- Every letter but Y, T, L, O and X, and Flamingo, were added to Pose Match
+  without anyone striking them. C, D, E, F, G, M, N, S and Z ask for bent arms
+  that a flat picture may read badly, B, K and Flamingo are balances, and A's
+  arms are only 27 degrees from Arms up, so it is told apart by the feet. N, S
+  and Z are the most awkward to copy.
 - Placing a hand from its knuckles, wrist or forearm has only been tried
   with made-up camera frames. Nobody has made a fist or chopped in front of
   it. Not known: how much of a fist the camera really reads; how far body
@@ -1599,8 +1612,8 @@ of it has been played by a person yet. In particular:
   seconds late give or take 0.4, and whom the camera sees trembling and now
   and then without a wrist, got all of 102 poses on Kids.
 - Somebody going from one real pose to another at random, taking no notice of
-  the board, was given 7 poses in 100 on Kids and 4 on Normal and Advanced.
-  Waving the arms round and round got none, and flapping them up and down 5 in
+  the board, was given 10 poses in 100 on Kids, 6 on Normal and 2 on Advanced.
+  Waving the arms round and round got none, and flapping them up and down 3 in
   100 or fewer.
 - Whether the music, the clicks and the pictures agree on a real screen with
   real speakers has not been heard or seen by anyone. Neither has the app's

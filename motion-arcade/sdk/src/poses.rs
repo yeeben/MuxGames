@@ -56,9 +56,12 @@ const fn body(name: &'static str, arms: [f32; 4], legs: [f32; 4]) -> Pose {
 }
 
 /// How many of the poses use only the arms. They come first.
-pub const ARM_POSES: usize = 19;
+pub const ARM_POSES: usize = 31;
 
-pub const POSES: [Pose; 36] = [
+/// Every letter of the alphabet is here: A, B, E, H, K, Q, R and X use the
+/// legs. Some poses are near enough alike for one to pass for the other, such
+/// as LETTER U and MUSCLES, so ask `follows` before putting two in a row.
+pub const POSES: [Pose; 53] = [
     arms("ARMS UP", [95.0, 95.0, 85.0, 85.0]),
     arms("LETTER Y", [135.0, 135.0, 45.0, 45.0]),
     arms("LETTER T", [180.0, 180.0, 0.0, 0.0]),
@@ -85,6 +88,29 @@ pub const POSES: [Pose; 36] = [
     arms("TEAPOT", [225.0, 300.0, 20.0, 65.0]),
     // Elbows out low, hands up and out.
     arms("JAZZ HANDS", [225.0, 130.0, 315.0, 50.0]),
+    // One arm over the head, the other bent back to the hip: a D's bow.
+    arms("LETTER D", [105.0, 12.0, 340.0, 225.0]),
+    // One arm over the head, the other straight out below it.
+    arms("LETTER F", [100.0, 12.0, 0.0, 0.0]),
+    // A C whose lower arm comes back in to the waist.
+    arms("LETTER G", [100.0, 20.0, 315.0, 180.0]),
+    // Hands together over the head, as narrow as can be.
+    arms("LETTER I", [80.0, 86.0, 100.0, 94.0]),
+    // One arm straight up, the other a hook at the side.
+    arms("LETTER J", [225.0, 130.0, 88.0, 88.0]),
+    // One elbow up with the hand hanging, the other down with the hand up.
+    arms("LETTER N", [135.0, 270.0, 315.0, 90.0]),
+    // One hand on top of the head, the other arm hanging.
+    arms("LETTER P", [265.0, 270.0, 45.0, 157.0]),
+    // One arm over the head and one across the waist, a corner to each side.
+    arms("LETTER S", [128.0, 20.0, 315.0, 185.0]),
+    arms("LETTER Z", [225.0, 355.0, 52.0, 162.0]),
+    // Elbows out, hands straight up.
+    arms("LETTER U", [160.0, 90.0, 20.0, 90.0]),
+    arms("LETTER V", [118.0, 118.0, 62.0, 62.0]),
+    // Elbows low and out, hands up. Any lower and standing still, with both
+    // hands out of the camera's sight, would do for it on Kids.
+    arms("LETTER W", [225.0, 110.0, 315.0, 70.0]),
     // Arms up like a Y, feet wide apart.
     body("LETTER X", [135.0, 135.0, 45.0, 45.0], [235.0, 235.0, 305.0, 305.0]),
     body("STAR", [180.0, 180.0, 0.0, 0.0], [235.0, 235.0, 305.0, 305.0]),
@@ -118,7 +144,23 @@ pub const POSES: [Pose; 36] = [
     body("CHARLESTON", [190.0, 95.0, 305.0, 50.0], [245.0, 245.0, 295.0, 295.0]),
     // One arm hanging, the other showing the way, and a step towards it.
     body("THIS WAY", [258.0, 265.0, 315.0, 20.0], [268.0, 268.0, 303.0, 303.0]),
+    // One hand on top of the head, and that side's foot against the other knee.
+    body("LETTER B", [265.0, 270.0, 45.0, 157.0], [268.0, 268.0, 325.0, 205.0]),
+    // An F, and a step out to the side below it.
+    body("LETTER E", [100.0, 12.0, 0.0, 0.0], [268.0, 268.0, 310.0, 310.0]),
+    // Elbows out with the hands up, and knees out with the feet down.
+    body("LETTER H", [180.0, 90.0, 0.0, 90.0], [215.0, 270.0, 325.0, 270.0]),
+    // An O, and its tail.
+    body("LETTER Q", [110.0, 20.0, 70.0, 160.0], [268.0, 268.0, 310.0, 310.0]),
+    // A P, and a step out to the side below it.
+    body("LETTER R", [265.0, 270.0, 45.0, 157.0], [268.0, 268.0, 310.0, 310.0]),
 ];
+
+/// Whether `second` can be asked for straight after `first`: not if somebody
+/// still standing in the first pose would be given the second for it.
+pub fn follows(first: &Pose, second: &Pose, level: Level) -> bool {
+    !judge(&body_in_pose(0, 0.0, 0.0, 100.0, first.limbs()), second, &Leniency::at(level)).matches
+}
 
 /// The pose with this name. There must be one.
 pub fn named(name: &str) -> &'static Pose {
@@ -418,7 +460,7 @@ fn toward(from: (f32, f32), degrees: f32, length: f32) -> (f32, f32) {
 }
 
 /// A body standing in `limbs`, its neck at (`x`, `y`) and `size` pixels from
-/// neck to hips: for tests and the scripted checks.
+/// neck to hips: for `follows`, for tests and for the scripted checks.
 pub fn body_in_pose(id: u32, x: f32, y: f32, size: f32, limbs: Limbs) -> Body {
     let mut body = Body { id, joints: [None; Joint::COUNT] };
     let mut set = |joint: Joint, at: (f32, f32)| body.joints[joint as usize] = Some(at);
@@ -529,20 +571,45 @@ mod tests {
     }
 
     #[test]
+    fn every_letter_of_the_alphabet_has_a_pose() {
+        for letter in 'A'..='Z' {
+            assert!(POSES.iter().any(|pose| pose.name == format!("LETTER {letter}")), "{letter}");
+        }
+    }
+
+    #[test]
     fn only_poses_that_look_alike_accept_each_other() {
         for level in Level::ALL {
             let accepts = |pose: &Pose, other: &Pose| judge(&standing(other.limbs()), pose, &Leniency::at(level)).matches;
             let (arms, legs): (Vec<&Pose>, Vec<&Pose>) = POSES.iter().partition(|pose| pose.legs.is_none());
-            // Among the arm poses, only elbows out with the hands at the
-            // head, on it, over it or by it.
-            let alike: Vec<[&str; 2]> = arms
-                .iter()
-                .flat_map(|a| arms.iter().map(move |b| (a, b)))
-                .filter(|(a, b)| a.name != b.name && accepts(a, b))
-                .map(|(a, b)| [a.name, b.name])
-                .collect();
-            let (o, m, head) = ("LETTER O", "LETTER M", "HANDS ON HEAD");
-            assert_eq!(alike, if level == Level::Advanced { vec![] } else { vec![[o, head], [head, o], [head, m], [m, head]] }, "{level:?}");
+            // Among the arm poses, only those of the same shape. A new pose
+            // that lands in this list is hard to tell from an old one.
+            let mut alike: Vec<[&str; 2]> = Vec::new();
+            for (i, a) in arms.iter().enumerate() {
+                alike.extend(arms[i + 1..].iter().filter(|b| accepts(a, b) || accepts(b, a)).map(|b| [a.name, b.name]));
+            }
+            let always = [
+                ["ARMS UP", "LETTER I"],
+                ["ARMS UP", "LETTER V"],
+                ["LETTER Y", "LETTER V"],
+                ["MUSCLES", "LETTER U"],
+                ["LETTER C", "LETTER F"],
+                ["SALUTE", "LETTER P"],
+                ["JAZZ HANDS", "LETTER W"],
+                ["LETTER G", "LETTER S"],
+            ];
+            let normal = [
+                ["LETTER O", "HANDS ON HEAD"],
+                ["ONE OUT, ONE UP", "LETTER J"],
+                ["HANDS ON HEAD", "LETTER M"],
+                ["LETTER D", "LETTER G"],
+                ["LETTER D", "LETTER S"],
+            ];
+            let kids = [["LETTER Y", "LETTER U"], ["LETTER I", "LETTER V"], ["MUSCLES", "LETTER W"]];
+            let mut wanted = level.pick([&always[..], &normal, &kids].concat(), [&always[..], &normal].concat(), always.to_vec());
+            alike.sort();
+            wanted.sort();
+            assert_eq!(alike, wanted, "{level:?}");
             // A pose with legs is never had without them.
             for pose in &legs {
                 assert!(arms.iter().all(|other| !accepts(pose, other)), "{} on {level:?}", pose.name);
