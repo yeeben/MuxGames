@@ -1526,7 +1526,10 @@ of it has been played by a person yet. In particular:
   Crossed legs and sitting were left out: from the front the camera easily
   takes one crossed leg for the other, and players may have no chair.
 - Every letter but Y, T, L, O and X, and Flamingo, were added to Pose Match
-  without anyone striking them. C, D, E, F, G, M, N, S and Z ask for bent arms
+  without anyone striking them. Since then the app has been open on it for
+  one short go of under four minutes on Normal, with up to two people in view,
+  and the letters that came up worked. Which ones those were was not noted,
+  so any one of them may still be untried. C, D, E, F, G, M, N, S and Z ask for bent arms
   that a flat picture may read badly, B, K and Flamingo are balances, and A's
   arms are only 27 degrees from Arms up, so it is told apart by the feet. N, S
   and Z are the most awkward to copy.
@@ -1626,8 +1629,8 @@ of it has been played by a person yet. In particular:
 - Volleyball's slow fall and points, and Whack-a-Mole's timings (how long a mole stays up,
   how close the mallet must be, how far it must lift before it can hit the
   same mole again) are set by reasoning, not by play.
-- How Pose Match judges now has only been tried on stand-in bodies. Nobody
-  knows yet whether Vision finds elbows and wrists reliably with several
+- How Pose Match judges now has been tried on stand-in bodies and in that one
+  short go. Nobody knows yet whether Vision finds elbows and wrists reliably with several
   people in view, whether 32 degrees on average is right, whether holding
   about still for 0.25 seconds is easy for a child who cannot stop moving,
   or whether a pose such as Hands on head reads well when the hands
