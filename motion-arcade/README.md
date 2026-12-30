@@ -1268,6 +1268,10 @@ A few more pieces the built-in games use:
   a game is made, as in `games/catch/src/kitchen.wgsl`. Two pictures that
   overlap on a sheet do not compile. `arcade-check` fails if a sheet has a mistake in it and says on
   which line; in the app the pictures are left out and the log says so.
+  macOS can also give up on part of a sheet when the graphics chip is too busy,
+  which shows as a pink square and which wgpu does not report. So the app counts
+  the texels it draws, and makes a sheet that comes out short again, up to three
+  times. The log says when it does.
 - `arcade_sdk::effects` has what several games draw over a scene: `backdrop`,
   which puts the scene there, `ribbon`, `splash` and `sparks`. `ui::callout`
   and `ui::points` are the raised lettering, `ui::score_panel` the score, and

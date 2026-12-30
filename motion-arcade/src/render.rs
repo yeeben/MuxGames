@@ -289,6 +289,12 @@ impl Renderer {
         self.sheets.set_samples(samples);
     }
 
+    /// Leaves this many pieces of the next sheets of pictures undrawn.
+    #[cfg(test)]
+    pub fn lose_pieces(&mut self, pieces: usize) {
+        self.sheets.lose_pieces(pieces);
+    }
+
     /// Why a game's sheet of pictures could not be made, if one could not. Its
     /// pictures are left out, and the app carries on.
     pub fn wrong_sheet(&self) -> Option<&str> {

@@ -14,9 +14,9 @@ mkdir -p docs/play
 film() {
     set -euo pipefail
     raw=runs/film/$1
-    # Every take of a game should be the same to the last bit. Once, one was
-    # not: an apple was a plain pink square all through it. So a take is only
-    # used when it matches an earlier one.
+    # Every take of a game should be the same to the last bit. macOS can give
+    # up on drawing part of a picture when the graphics chip is busy, and says
+    # nothing. So a take is only used when it matches an earlier one.
     takes=" "
     while true; do
         rm -rf "$raw"

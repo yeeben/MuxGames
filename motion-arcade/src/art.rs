@@ -7,6 +7,11 @@
 //! Making a sheet can take a second, so the app does it on a thread of its
 //! own, a piece at a time, and carries on drawing. Until a sheet is ready its
 //! pictures are left out. For pictures of the screen it is made on the spot.
+//!
+//! macOS may give up on a piece, when the graphics chip is too busy to keep
+//! the screen moving, and wgpu then says that the piece was finished (its
+//! issue 9545). What it leaves behind is a bright pink square. So every texel
+//! drawn is counted, and a sheet that is short of any is made again.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -29,10 +34,14 @@ const PIECE: u32 = 256;
 /// where this takes 1 or 2.
 const BAND: u32 = 128;
 const PIECE_TIME: Duration = Duration::from_millis(20);
+/// How often to try to make a sheet that comes out short of texels.
+const TRIES: usize = 3;
 
 /// After a sheet's own shader: one triangle pair for each cell, and what each
 /// texel of it is.
 const MAKER: &str = r#"
+@group(0) @binding(0) var<storage, read_write> texels_drawn: atomic<u32>;
+
 struct Placed {
     @builtin(position) clip: vec4f,
     @location(0) at: vec2f,
@@ -70,6 +79,7 @@ fn make_model(i: Placed) -> Made {
         color += vec4f(look.color * open, 1.0);
         facing += vec4f(n.xy * 0.5 + 0.5, look.gloss, look.mask);
     }
+    atomicAdd(&texels_drawn, 1u);
     return Made(color / f32(SAMPLES * SAMPLES), facing / f32(SAMPLES * SAMPLES));
 }
 
@@ -83,6 +93,7 @@ fn make_picture(i: Placed) -> Made {
         let c = picture(i.cell, (i.at + off * step) * shape, step.y / step.x);
         color += vec4f(c.rgb * c.a, c.a);
     }
+    atomicAdd(&texels_drawn, 1u);
     return Made(color / f32(FEWER * FEWER), vec4f(0.0));
 }
 "#;
@@ -91,6 +102,7 @@ fn make_picture(i: Placed) -> Made {
 const HALVER: &str = r#"
 @group(0) @binding(0) var larger: texture_2d<f32>;
 @group(0) @binding(1) var smooth_edge: sampler;
+@group(0) @binding(2) var<storage, read_write> texels_drawn: atomic<u32>;
 struct Placed {
     @builtin(position) clip: vec4f,
     @location(0) at: vec2f,
@@ -102,6 +114,7 @@ fn place(@builtin(vertex_index) i: u32) -> Placed {
 }
 @fragment
 fn halve(i: Placed) -> @location(0) vec4f {
+    atomicAdd(&texels_drawn, 1u);
     return textureSampleLevel(larger, smooth_edge, i.at, 0.0);
 }
 "#;
@@ -145,6 +158,9 @@ struct Maker {
     /// Held while a sheet is drawn, so that they are drawn one after another
     /// and a frame never has to wait for a piece of each.
     turn: Arc<Mutex<()>>,
+    /// How many pieces to leave undrawn, as if macOS had given up on them.
+    #[cfg(test)]
+    lose: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// The sheets made so far.
@@ -226,7 +242,7 @@ impl Sheets {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, smooth: &wgpu::Sampler) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sheet"), entries: &[texture_entry(0), texture_entry(1)] });
         let halver = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("halver"), source: wgpu::ShaderSource::Wgsl(HALVER.into()) });
-        let maker = Maker { device: device.clone(), queue: queue.clone(), layout, halver, smooth: smooth.clone(), samples: 3, gentle: false, turn: Arc::default() };
+        let maker = Maker { device: device.clone(), queue: queue.clone(), layout, halver, smooth: smooth.clone(), samples: 3, gentle: false, turn: Arc::default(), #[cfg(test)] lose: Arc::default() };
         let blank = maker.group(&target(device, COLOR, (1, 1), 1), &target(device, FACING, (1, 1), 1));
         Self { maker, made: Vec::new(), making: Vec::new(), blank, frame: 0, wrong: None }
     }
@@ -239,6 +255,12 @@ impl Sheets {
     /// Follows this many rays each way for a texel of any sheet made from now on.
     pub fn set_samples(&mut self, samples: u32) {
         self.maker.samples = samples.max(1);
+    }
+
+    /// Leaves this many pieces undrawn, from the next sheet on.
+    #[cfg(test)]
+    pub fn lose_pieces(&mut self, pieces: usize) {
+        self.maker.lose.store(pieces, Ordering::Release);
     }
 
     /// Why a sheet could not be made, if one could not.
@@ -371,19 +393,47 @@ impl Maker {
             }
             return Err(wrong);
         }
-        let levels = (art.size.0.min(art.size.1).max(1).ilog2() + 1).min(6);
-        let (color, facing) = (target(device, COLOR, art.size, levels), target(device, FACING, art.size, levels));
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sheet"), bind_group_layouts: &[], immediate_size: 0 });
-        let (color_view, facing_view) = (level(&color, 0), level(&facing, 0));
+        let counted = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("texels drawn"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sheet"), bind_group_layouts: &[Some(&counted)], immediate_size: 0 });
         let has = |model| art.cells.iter().any(|cell| cell.model == model);
         let pipeline = |maker| pipeline(device, Some(&layout), &shader, maker, &[COLOR, FACING]);
         let pipelines = [(true, "make_model"), (false, "make_picture")].map(|(model, maker)| (model, has(model).then(|| pipeline(maker))));
         let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        for _ in 0..TRIES {
+            if let Some(group) = self.draw(art, &counted, &pipelines) {
+                return Ok(group);
+            }
+            eprintln!("Part of the pictures of \"{}\" was lost on its way through the graphics chip. Making them again.", art.name);
+        }
+        Err(format!("The pictures of \"{}\" could not be made: the graphics chip lost part of them {TRIES} times.", art.name))
+    }
+
+    /// Draws a sheet, or returns `None` if any texel of it was not drawn.
+    fn draw(&self, art: &Plan, counted: &wgpu::BindGroupLayout, pipelines: &[(bool, Option<wgpu::RenderPipeline>); 2]) -> Option<wgpu::BindGroup> {
+        let device = &self.device;
+        let count = device.create_buffer(&wgpu::BufferDescriptor { label: Some("texels drawn"), size: 4, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+        let counting = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("texels drawn"),
+            layout: counted,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: count.as_entire_binding() }],
+        });
+        let mut due = art.cells.iter().map(|cell| cell.w * cell.h).sum::<u32>();
+        let levels = (art.size.0.min(art.size.1).max(1).ilog2() + 1).min(6);
+        let (color, facing) = (target(device, COLOR, art.size, levels), target(device, FACING, art.size, levels));
+        let (color_view, facing_view) = (level(&color, 0), level(&facing, 0));
         let mut fresh = true;
         for (model, pipeline) in pipelines {
             let Some(pipeline) = pipeline else { continue };
             let (tall, mut wide) = if self.gentle { (BAND, BAND) } else { (PIECE, PIECE) };
-            for (index, cell) in art.cells.iter().enumerate().filter(|(_, cell)| cell.model == model) {
+            for (index, cell) in art.cells.iter().enumerate().filter(|(_, cell)| cell.model == *model) {
                 for y in (0..cell.h).step_by(tall as usize) {
                     let mut x = 0;
                     while x < cell.w {
@@ -391,10 +441,13 @@ impl Maker {
                         let mut encoder = device.create_command_encoder(&Default::default());
                         {
                             let mut pass = pass(&mut encoder, &[onto(&color_view, fresh), onto(&facing_view, fresh)]);
-                            pass.set_pipeline(&pipeline);
+                            pass.set_pipeline(pipeline);
+                            pass.set_bind_group(0, &counting, &[]);
                             pass.set_viewport(cell.x as f32, cell.y as f32, cell.w as f32, cell.h as f32, 0.0, 1.0);
                             pass.set_scissor_rect(cell.x + x, cell.y + y, across, tall.min(cell.h - y));
-                            pass.draw(0..6, index as u32..index as u32 + 1);
+                            if !self.loses_this() {
+                                pass.draw(0..6, index as u32..index as u32 + 1);
+                            }
                         }
                         let start = Instant::now();
                         self.submit(encoder);
@@ -408,13 +461,50 @@ impl Maker {
             }
         }
         for (texture, format) in [(&color, COLOR), (&facing, FACING)] {
-            self.halve(texture, format, levels);
+            due += self.halve(texture, format, levels, &count);
         }
-        Ok(self.group(&color, &facing))
+        (self.read(&count) == Some(due)).then(|| self.group(&color, &facing))
     }
 
-    /// Fills in a texture's smaller sizes, each from the one before.
-    fn halve(&self, texture: &wgpu::Texture, format: wgpu::TextureFormat, levels: u32) {
+    /// Whether to leave the next piece undrawn, which only a test asks for.
+    fn loses_this(&self) -> bool {
+        #[cfg(test)]
+        return self.lose.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1)).is_ok();
+        #[cfg(not(test))]
+        false
+    }
+
+    /// The number in a buffer, once all the work handed over before is done.
+    fn read(&self, count: &wgpu::Buffer) -> Option<u32> {
+        let copy = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("texels drawn"), size: 4, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(count, 0, &copy, 0, 4);
+        self.submit(encoder);
+        let (send, receive) = channel();
+        copy.map_async(wgpu::MapMode::Read, .., move |done| {
+            // Nobody is left to tell once this has given up waiting.
+            let _ = send.send(done.is_ok());
+        });
+        let mapped = loop {
+            // As in `submit`: the thread that draws must not be held up.
+            let poll = if self.gentle { wgpu::PollType::Poll } else { wgpu::PollType::wait_indefinitely() };
+            self.device.poll(poll).ok()?;
+            match receive.try_recv() {
+                Ok(mapped) => break mapped,
+                Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(1)),
+                Err(TryRecvError::Disconnected) => return None,
+            }
+        };
+        if !mapped {
+            return None;
+        }
+        let bytes = copy.get_mapped_range(..).ok()?;
+        Some(u32::from_ne_bytes(bytes[..4].try_into().ok()?))
+    }
+
+    /// Fills in a texture's smaller sizes, each from the one before. Returns
+    /// how many texels that should add to `count`.
+    fn halve(&self, texture: &wgpu::Texture, format: wgpu::TextureFormat, levels: u32, count: &wgpu::Buffer) -> u32 {
         let device = &self.device;
         let pipeline = pipeline(device, None, &self.halver, "halve", &[format]);
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -425,6 +515,7 @@ impl Maker {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&level(texture, to - 1)) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.smooth) },
+                    wgpu::BindGroupEntry { binding: 2, resource: count.as_entire_binding() },
                 ],
             });
             let view = level(texture, to);
@@ -434,6 +525,7 @@ impl Maker {
             pass.draw(0..3, 0..1);
         }
         self.submit(encoder);
+        (1..levels).map(|to| (texture.width() >> to).max(1) * (texture.height() >> to).max(1)).sum()
     }
 }
 
@@ -501,6 +593,29 @@ mod tests {
         assert_eq!(next_width(BAND, PIECE_TIME * 100), BAND);
         // Even the narrowest can grow again.
         assert!(next_width(BAND, Duration::ZERO) > BAND);
+    }
+
+    #[test]
+    fn a_sheet_that_loses_a_piece_is_made_again() {
+        let mut renderer = Renderer::offscreen(64, 64).unwrap();
+        renderer.lose_pieces(1);
+        assert_eq!(middle(&mut renderer, &SQUARE, 1), [255, 0, 0, 255]);
+        assert!(middle(&mut renderer, &SQUARE, 0)[0] > 60);
+        assert!(renderer.wrong_sheet().is_none());
+        // On a thread as well.
+        let mut renderer = Renderer::offscreen(64, 64).unwrap();
+        renderer.make_sheets_behind();
+        renderer.lose_pieces(1);
+        let start = Instant::now();
+        while middle(&mut renderer, &SQUARE, 0)[0] <= 60 {
+            assert!(start.elapsed() < Duration::from_secs(20), "the sheet was never ready");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // If it goes on losing them, that is said and the sheet left out.
+        let mut renderer = Renderer::offscreen(64, 64).unwrap();
+        renderer.lose_pieces(1000);
+        assert_eq!(middle(&mut renderer, &SQUARE, 1), [0, 0, 255, 255]);
+        assert!(renderer.wrong_sheet().is_some_and(|wrong| wrong.contains("square")));
     }
 
     #[test]
