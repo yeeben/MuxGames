@@ -11,12 +11,17 @@
 //!
 //!   arcade-check DIR --packages target/games
 //!
+//! To film a stretch of one game's round, as a picture for each frame:
+//!
+//!   arcade-check DIR --film dodge
+//!
 //! Here are the lists of what is run, and the rounds of the games played with
 //! the whole body or the face. `hands.rs` has the games played with the hands,
 //! `dance.rs` Dance Routine and its music, `host.rs` the library, pausing and
-//! packages, and `stage.rs` what every round uses.
+//! packages, `film.rs` the filming, and `stage.rs` what every round uses.
 
 mod dance;
+mod film;
 mod hands;
 mod host;
 mod stage;
@@ -41,6 +46,7 @@ use motion_arcade::library::Entry;
 use motion_arcade::render::Renderer;
 
 use dance::dance_routine;
+use film::Film;
 use hands::{blade_rush, bubble_pop, catch, chop_chop, drum_roll, goalie, just_fruit, two_players, volleyball, whack_a_mole};
 use host::{host_screens, library, packages};
 use stage::{DT, HEIGHT, LEVEL, Recorder, SAMPLE_RATE, WIDTH, draw_body, draw_face, frame, level, settle, strict};
@@ -168,6 +174,7 @@ fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&st
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         // A bar halfway across, with something else on the way.
         let bar = game.obstacles().iter().any(|o| o.kind == Kind::Bar && o.warning == 0.0 && o.moving > o.crossing * 0.35);
         if bar && game.obstacles().len() >= 2 && !shot && game.clock() > 15.0 {
@@ -249,6 +256,7 @@ fn open_wide_round(rec: &mut Recorder, seed: u64, people: &mut [Muncher], names:
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         // Food nearly in an open mouth, with something gross in the air too.
         let mouth = Muncher::Y + Muncher::RADIUS * 0.45;
         let things = game.things();
@@ -332,6 +340,7 @@ fn jump_rope_round(rec: &mut Recorder, people: &mut [Hopper], tires: &[Option<f3
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         if until.is_some_and(|until| until < 0.05) && !shot && game.clock() > 9.0 {
             shot = true;
             rec.shoot(names[1], backdrop, |g| {
@@ -413,6 +422,7 @@ fn hurdles_round(rec: &mut Recorder, seed: u64, people: &mut [Hopper], skips: &[
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         if until.is_some_and(|until| until < 0.04) && number >= 8 && number % 6 != 0 && !shot {
             shot = true;
             rec.shoot(names[1], backdrop, |g| {
@@ -489,6 +499,7 @@ fn balloon_pump_round(rec: &mut Recorder, people: &[(f32, f32)], names: [&str; 3
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         let most = game.standings().iter().map(|s| s.0).max().unwrap_or(0);
         if most * 10 >= needed * 7 && !shot {
             shot = true;
@@ -566,6 +577,7 @@ fn hippo_chomp_round(rec: &mut Recorder, people: &mut [Chomper], names: [&str; 3
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         // Someone's jaws part of the way shut on a fruit, with more afloat.
         if !shot && game.clock() > 12.0 && game.fruit().len() >= 3 && people.iter().any(Chomper::biting) {
             shot = true;
@@ -667,6 +679,7 @@ fn red_light_round(rec: &mut Recorder, seed: u64, people: &mut [Dancer], picture
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         let caught = game.standings().iter().map(|player| player.caught).sum::<u32>();
         since_slip = if caught > slips { 0.0 } else { since_slip + DT };
         slips = caught;
@@ -803,6 +816,7 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
         // A picture of the first pose that uses the legs.
         let legs = game.pose().is_some_and(|p| p.legs.is_some());
         if legs && !shot && into >= 3.0 && game.pose_number() == pose {
@@ -957,9 +971,10 @@ const ROUNDS: [(&str, Round); 18] = [
 /// What else `--only` can name.
 const OTHERS: [(&str, Round); 2] = [("library", library), ("two-players", two_players)];
 
-fn run(dir: &Path, packed: Option<&Path>, only: Option<&str>) -> Result<(), String> {
+/// A run's pictures and sound, which go in `dir`.
+fn recorder(dir: &Path) -> Result<Recorder<'_>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
-    let mut rec = Recorder {
+    Ok(Recorder {
         dir,
         renderer: Renderer::offscreen(WIDTH, HEIGHT)?,
         mixer: Mixer::new(SAMPLE_RATE as f32),
@@ -967,7 +982,24 @@ fn run(dir: &Path, packed: Option<&Path>, only: Option<&str>) -> Result<(), Stri
         sounds: 0,
         pictures: 0,
         quiet: false,
-    };
+        film: None,
+    })
+}
+
+/// Plays one game's rounds and saves nothing but the clip of it.
+fn film(dir: &Path, id: &str) -> Result<(), String> {
+    let (_, play) = ROUNDS.iter().find(|round| round.0 == id).ok_or(format!("There is no game called {id}."))?;
+    let mut rec = recorder(dir)?;
+    (rec.quiet, rec.film) = (true, Some(Film::of(id)?));
+    play(&mut rec)?;
+    let film = rec.film.take().ok_or("The film was lost.")?;
+    film.finish()?;
+    println!("{} pictures of {id} in {}. Nothing else was checked.", film.frames, dir.display());
+    Ok(())
+}
+
+fn run(dir: &Path, packed: Option<&Path>, only: Option<&str>) -> Result<(), String> {
+    let mut rec = recorder(dir)?;
     if let Some(only) = only {
         // Quick looks at a few games while working on them. This is no check.
         for id in only.split(',') {
@@ -998,12 +1030,21 @@ fn run(dir: &Path, packed: Option<&Path>, only: Option<&str>) -> Result<(), Stri
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [dir, flag, id] = args.as_slice() {
+        if flag == "--film" {
+            if let Err(e) = film(Path::new(dir), id) {
+                eprintln!("Filming failed: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
     let (dir, packed, only) = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [dir] => (PathBuf::from(dir), None, None),
         [dir, "--packages", folder] => (PathBuf::from(dir), Some(PathBuf::from(folder)), None),
         [dir, "--only", ids] => (PathBuf::from(dir), None, Some(ids.to_string())),
         _ => {
-            eprintln!("arcade-check DIR [--packages FOLDER | --only GAME,GAME]\n  Plays scripted rounds of the built-in games and saves pictures and sound to DIR.\n  With --packages, also loads and tries every game package in FOLDER.\n  With --only, plays only the rounds of those games, by their ids.");
+            eprintln!("arcade-check DIR [--packages FOLDER | --only GAME,GAME | --film GAME]\n  Plays scripted rounds of the built-in games and saves pictures and sound to DIR.\n  With --packages, also loads and tries every game package in FOLDER.\n  With --only, plays only the rounds of those games, by their ids.\n  With --film, saves only a clip of one game, as a picture for each frame.");
             std::process::exit(2);
         }
     };

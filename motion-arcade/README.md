@@ -1453,6 +1453,23 @@ changing its numbers:
 cargo test --release -p pose-match -- --ignored --nocapture
 ```
 
+## Filming the games
+
+To film a few seconds of a game, for the clips in the
+[README at the top of the repository](../README.md#gameplay):
+
+```bash
+./film.sh dodge open-wide
+```
+
+With no names it films all seventeen, in about a minute, into
+`docs/play/`. It needs ffmpeg and img2webp, to make the clips
+(`brew install ffmpeg webp`). They are the scripted rounds again, drawn as the
+app draws them, with a camera picture of a plain room behind: a toy stands in it
+for each player, with its hands, body or mouth where the stand-in's are. Which
+seconds of which round are filmed is set in `CLIPS`, at the top of
+`check/src/film.rs`.
+
 ## What is here
 
 | Folder or file | What it does |
@@ -1478,9 +1495,10 @@ cargo test --release -p pose-match -- --ignored --nocapture
 | `games/` | The seventeen built-in games, one crate each, with their manifests |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `looks/` | Mockups of how every game could look, and what draws them. Not part of the app |
-| `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/dance.rs` Dance Routine and its music, `src/host.rs` the library, pausing and packages, and `src/stage.rs` what they all use |
+| `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/dance.rs` Dance Routine and its music, `src/host.rs` the library, pausing and packages, `src/film.rs` the filming of clips, and `src/stage.rs` what they all use |
 | `setup.sh` | Checks the machine, builds everything and runs every check |
 | `run.sh` | Builds the app with its games inside, and starts it |
+| `film.sh` | Films the clips of the games in the README at the top of the repository |
 
 ## Not tried with real hands
 

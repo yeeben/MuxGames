@@ -59,6 +59,7 @@ Run these from `motion-arcade/`.
 | Run the unit tests | `cargo test --release --workspace --locked` |
 | Play scripted rounds with no camera | `target/release/arcade-check runs/check --packages target/games` |
 | Pack one game for the line above | `target/release/arcade pack games/blade-rush` |
+| Film a game's clip for the README again (needs ffmpeg and img2webp) | `./film.sh whack-a-mole` |
 | Start the app in a window | `./run.sh --windowed` |
 | Start one game and quit after 8 seconds | `./run.sh --windowed --game whack-a-mole --seconds 8` |
 | The same on another difficulty, for this run only | `./run.sh --windowed --game whack-a-mole --level kids --seconds 8` |
@@ -83,9 +84,10 @@ into `runs/check/`. To look at a picture, convert it first:
 sips -s format png runs/check/0-library.bmp --out /tmp/0-library.png
 ```
 
-After changing how a game looks, look at its pictures. After changing a game's
-rules, update its unit tests (in the game's own `src/lib.rs`) and its scripted
-round (in `check/src/hands.rs` for a game played with the hands, in
+After changing how a game looks, look at its pictures, and film its clip for the
+README at the top of the repository again with `./film.sh GAME`. After changing
+a game's rules, update its unit tests (in the game's own `src/lib.rs`) and its
+scripted round (in `check/src/hands.rs` for a game played with the hands, in
 `check/src/main.rs` for one played with the whole body or the face).
 
 ## Running the real app

@@ -183,6 +183,7 @@ fn round(rec: &mut Recorder, people: &mut [Dancer], pictures: &[(Moment, &str)],
         let mut out = Out::default();
         game.update(&input, WIDTH as f32, HEIGHT as f32, &mut out);
         room.hear(rec, out);
+        rec.roll(&game, &input)?;
 
         let Some((mark, lands_now)) = game.on_the_mark() else { continue };
         since_landing += DT as f64;

@@ -130,6 +130,7 @@ pub fn blade_rush(rec: &mut Recorder) -> Result<(), String> {
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
 
         // Queue a picture shortly after each kind of moment first happens.
         let (sliced, combos, lives, score) = game.progress();
@@ -293,6 +294,7 @@ pub fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&game, &input)?;
 
         let playing = game.button(wanted).is_none();
         let (popped, chain, score) = game.progress();
@@ -462,6 +464,7 @@ fn shell_round<G: Scripted>(
         let mut out = Out::default();
         game.update(&input, w, h, &mut out);
         rec.hear(out);
+        rec.roll(&*game, &input)?;
 
         let playing = game.start_button().is_none();
         if playing && !was_playing {

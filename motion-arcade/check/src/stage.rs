@@ -9,6 +9,8 @@ use motion_arcade::audio::{Mixer, write_wav};
 use motion_arcade::capture::CamFrame;
 use motion_arcade::render::{CamRect, Renderer};
 
+use crate::film::Film;
+
 pub const WIDTH: u32 = 1440;
 pub const HEIGHT: u32 = 900;
 pub const DT: f32 = 1.0 / 120.0;
@@ -25,6 +27,8 @@ pub struct Recorder<'a> {
     /// While set, no pictures or sound files are written: the rounds played
     /// again on other levels would only write over Normal's.
     pub quiet: bool,
+    /// The clip being filmed, if this run is for one.
+    pub film: Option<Film>,
 }
 
 impl Recorder<'_> {
@@ -57,14 +61,27 @@ impl Recorder<'_> {
         }
         let (w, h) = (WIDTH as f32, HEIGHT as f32);
         let mut room = Shapes::new(w, h);
-        draw_room(&mut room, bodies);
-        let seen = self.renderer.draw_offscreen(&room)?;
+        draw_room(&mut room);
+        draw_people(&mut room, bodies);
+        self.show_camera(&room)?;
+        let mut g = Shapes::new(w, h);
+        draw(&mut g);
+        self.take_over_camera(name, &g, 0.3)
+    }
+
+    /// Makes `scene` what the camera sees.
+    pub fn show_camera(&mut self, scene: &Shapes) -> Result<(), String> {
+        let seen = self.renderer.draw_offscreen(scene)?;
         // The app turns the camera picture round, like a mirror.
         let data = seen.chunks_exact(WIDTH as usize * 4).flat_map(|row| row.chunks_exact(4).rev().flat_map(|p| [p[2], p[1], p[0], 255])).collect();
         self.renderer.upload_camera(&CamFrame { width: WIDTH, height: HEIGHT, stride: WIDTH * 4, data });
-        let mut g = Shapes::new(w, h);
-        draw(&mut g);
-        self.take(name, &g, Some((CamRect::fill(w, h, w / h), Some(0.3))))
+        Ok(())
+    }
+
+    /// Saves a picture of `g` over what the camera sees, that `bright`.
+    pub fn take_over_camera(&mut self, name: &str, g: &Shapes, bright: f32) -> Result<(), String> {
+        let (w, h) = (WIDTH as f32, HEIGHT as f32);
+        self.take(name, g, Some((CamRect::fill(w, h, w / h), Some(bright))))
     }
 
     fn take(&mut self, name: &str, g: &Shapes, camera: Option<(CamRect, Option<f32>)>) -> Result<(), String> {
@@ -87,7 +104,9 @@ impl Recorder<'_> {
             return Err(format!("{name}: {wrong}"));
         }
         save_bmp(&self.dir.join(format!("{name}.bmp")), &pixels)?;
-        println!("  saved {name}.bmp");
+        if self.film.is_none() {
+            println!("  saved {name}.bmp");
+        }
         self.pictures += 1;
         Ok(())
     }
@@ -220,12 +239,20 @@ pub fn draw_face(g: &mut Shapes, face: &arcade_sdk::Face) {
     g.ellipse(face.mouth.0, face.mouth.1, face.mouth_width / 2.0, gap / 2.0 + r * 0.03, 0.0, rgb(0x5A1F26, 1.0));
 }
 
-/// A room with nothing in it but the people playing, who are toys.
-fn draw_room(g: &mut Shapes, bodies: &[Body]) {
-    let (w, h, u) = (g.w, g.h, g.unit());
+/// A room with nothing in it.
+pub fn draw_room(g: &mut Shapes) {
+    let (w, h) = (g.w, g.h);
     g.fade_rect(0.0, 0.0, w, 0.72 * h, rgb(0x9FB6BE, 1.0), rgb(0xD9DFDA, 1.0));
     g.fade_rect(0.0, 0.72 * h, w, 0.28 * h, rgb(0xB58A5E, 1.0), rgb(0x8C6440, 1.0));
     g.rect(0.0, 0.71 * h, w, 0.014 * h, rgb(0xF4F1EA, 1.0));
+}
+
+/// The colours of the toys' hair.
+pub const HAIR: [u32; 4] = [0x5A2E14, 0x22181A, 0xD9A03C, 0x8A3A1E];
+
+/// The people playing, who are toys.
+pub fn draw_people(g: &mut Shapes, bodies: &[Body]) {
+    let u = g.unit();
     for (i, body) in bodies.iter().enumerate() {
         use Joint::*;
         let Some((x, y)) = body.joint(Neck) else { continue };
@@ -244,9 +271,8 @@ fn draw_room(g: &mut Shapes, bodies: &[Body]) {
             way(RightKnee, RightAnkle),
         ];
         let size = body.joint(LeftHip).map_or(150.0 * u, |hip| hip.1 - y);
-        let hair = [0x5A2E14, 0x22181A, 0xD9A03C, 0x8A3A1E][i % 4];
         g.glow(x, y + 2.15 * size, 0.9 * size, 0.16 * size, rgb(0x2A1A10, 0.5));
-        Figure::new(Cast::Vinyl { coat: party::COLORS[i % 4], hair, shades: false }, x, y, size, limbs).draw(g);
+        Figure::new(Cast::Vinyl { coat: party::COLORS[i % 4], hair: HAIR[i % 4], shades: false }, x, y, size, limbs).draw(g);
     }
 }
 
