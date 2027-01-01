@@ -188,8 +188,9 @@ one app for both, held sideways, for iOS 17 or newer.
 ![The library on an iPhone](docs/ios-iphone.png)
 ![Hurdles on an iPad](docs/ios-ipad.png)
 
-**It has only been run in Apple's simulator, which has no camera.** See
-[Not tried on a real iPhone or iPad](#not-tried-on-a-real-iphone-or-ipad).
+It has been played on one real iPhone, and on an iPad only in Apple's
+simulator, which has no camera. See
+[Hardly tried on a real iPhone or iPad](#hardly-tried-on-a-real-iphone-or-ipad).
 
 Besides what the Mac app needs, building it takes full Xcode (it was built with
 27.3) and Rust's support for iOS:
@@ -1754,18 +1755,23 @@ of it has been played by a person yet. In particular:
   jump. The camera's delay is allowed for from the measured figure, up to
   0.2 seconds, and may still make a well-timed jump feel late.
 
-### Not tried on a real iPhone or iPad
+### Hardly tried on a real iPhone or iPad
 
-The iPhone and iPad app was run in the simulator: on an iPhone 17 Pro with iOS
+The app has been played once on a real iPhone, a 12 Pro with iOS 27.3.1. Its
+front camera gave 1280 by 720 at 60 pictures a second, and the person playing
+said it plays well. Which games they played, and whether they turned the phone
+round, was not written down. It has never run on a real iPad.
+
+Before that the iPhone and iPad app was run in the simulator: on an iPhone 17 Pro with iOS
 26.4, and an iPhone 18 Pro and a 13-inch iPad Pro with iOS 27.3. Every game's
 scripted rounds were also played and looked at on those shapes of screen, and
-on that of a smaller iPad. The app builds for a real device, but has never run
-on one. So nobody knows yet:
+on that of a smaller iPad. What is still not known:
 
-- whether the front camera's picture arrives the right way up and mirrored,
-  both ways round the device can be held;
-- how fast hands and bodies are tracked, and whether the device gets hot or
-  slows down. The Mac app's timings do not carry over;
+- whether the front camera's picture is the right way up and mirrored both
+  ways round the device can be held, and on an iPad at all;
+- how fast hands and bodies are tracked, in numbers, and whether the device
+  gets hot or slows down in a long session. The Mac app's timings do not carry
+  over. The app writes its numbers to its log each time it is left;
 - whether the camera sees enough from where the device stands, above all for
   the games that need a whole body in view;
 - what happens to the sound after a phone call, and with the silent switch on;
