@@ -11,7 +11,7 @@ use goalie::Goalie;
 use volleyball::Volleyball;
 use whack_a_mole::WhackAMole;
 
-use crate::stage::{DT, HEIGHT, Press, Recorder, WIDTH, frame, level, open_hand, settle, strict};
+use crate::stage::{DT, HEIGHT, Press, Recorder, width, frame, level, open_hand, settle, strict};
 
 /// How fast the stand-in hand swipes, in pixels per second.
 const SWIPE_SPEED: f32 = 3000.0;
@@ -115,7 +115,7 @@ impl Bot {
 
 pub fn blade_rush(rec: &mut Recorder) -> Result<(), String> {
     println!("Blade Rush");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = BladeRush::new(false, 20261212);
     let mut bot = Bot { x: 0.0, y: 0.0, visible: false, press: Press::default(), click: None, path: Vec::new(), rest_until: 0.0 };
 
@@ -177,7 +177,7 @@ pub fn blade_rush(rec: &mut Recorder) -> Result<(), String> {
 /// plays it, and no spike ball may ever appear.
 pub fn just_fruit(rec: &mut Recorder) -> Result<(), String> {
     println!("Blade Rush, just fruit");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = BladeRush::new(false, 20261223);
     let mut input = frame(0.0, Vec::new(), Vec::new());
     input.typed = Some('2');
@@ -272,7 +272,7 @@ impl PopBot {
 
 pub fn bubble_pop(rec: &mut Recorder) -> Result<(), String> {
     println!("Bubble Pop");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = BubblePop::new(false, 20261213);
     let mut bot = PopBot { x: w / 2.0, y: h / 2.0, gesture: Gesture::None, press: Press::default(), click: None };
     // A grey like the mockup's, standing in for the bright camera picture.
@@ -439,7 +439,7 @@ fn shell_round<G: Scripted>(
     mut hands: impl FnMut(&G, f64) -> Vec<Cursor>,
 ) -> Result<(), String> {
     println!("{slug}");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let need = if strict() { need } else { need.min(5) };
     // Stands in for the camera picture at the brightness these games use.
     let backdrop = 0x3A4250;
@@ -502,7 +502,7 @@ fn shell_round<G: Scripted>(
 /// Volleyball: one palm slides under whichever ball will come down soonest.
 /// For two seconds in every fifteen it drops out of view, so a ball falls.
 pub fn volleyball(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = Volleyball::new(false, 20261214);
     let line = h * 0.72;
     let mut palm = (w / 2.0, line);
@@ -539,7 +539,7 @@ pub fn volleyball(rec: &mut Recorder) -> Result<(), String> {
 /// Catch: one palm carries the pan under the lowest fruit, and steps aside
 /// from a spike ball about to land in it.
 pub fn catch(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = Catch::new(false, 20261215);
     let line = h * 0.74;
     let mut palm = (w / 2.0, line);
@@ -562,7 +562,7 @@ pub fn catch(rec: &mut Recorder) -> Result<(), String> {
 /// seconds they drop out of view, so three goals go in and the round ends.
 /// On Kids there are no lives, and the round ends by itself after a minute.
 pub fn goalie(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = Goalie::new(false, 20261216);
     let home = [(w * 0.36, h * 0.6), (w * 0.64, h * 0.6)];
     let mut palms = home;
@@ -604,7 +604,7 @@ fn mole_aim(moles: &[(f32, f32, usize, bool)], side: usize, at: (f32, f32), now:
 /// hits each as often as it can, so some get away late in the round when
 /// they come three at a time.
 pub fn whack_a_mole(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = WhackAMole::new(false, 20261222);
     let mut palm = (w / 2.0, h * 0.3);
     shell_round(rec, 42, "whack-a-mole", &mut game, 60, |game, now| {
@@ -623,7 +623,7 @@ pub fn whack_a_mole(rec: &mut Recorder) -> Result<(), String> {
 /// Chop Chop: two hands chopping, one three times a second and the other a
 /// little over twice.
 pub fn chop_chop(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = ChopChop::new(false, 20270105);
     let choppers = [Chopper::new(w * 0.4, 3.0, 0.2), Chopper::new(w * 0.6, 2.2, 0.2)];
     shell_round(rec, 83, "chop-chop", &mut game, 120, |game, _| (0..2).map(|i| choppers[i].hand(i as u32 + 1, 0, game.clock(), h)).collect())
@@ -632,7 +632,7 @@ pub fn chop_chop(rec: &mut Recorder) -> Result<(), String> {
 /// Drum Roll: a hand on each drum, the left one hitting four times a second
 /// and the right one three.
 pub fn drum_roll(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = DrumRoll::new(false, 20270108);
     let drummers = [Drummer::new(w * 0.36, 4.0, 0.2), Drummer::new(w * 0.64, 3.0, 0.2)];
     shell_round(rec, 95, "drum-roll", &mut game, 160, |game, _| (0..2).map(|i| drummers[i].hand(i as u32 + 1, 0, game.clock(), h)).collect())
@@ -650,7 +650,7 @@ fn versus_round<G: Game>(
     mut hands: impl FnMut(&G, f64) -> (Vec<Cursor>, Vec<HandPose>),
 ) -> Result<(), String> {
     println!("{slug}, two players");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut now = 0.0f64;
     let mut input = Input { players: 2, ..frame(now, Vec::new(), Vec::new()) };
     game.update(&input, w, h, &mut Out::default());
@@ -698,7 +698,7 @@ struct TwoPalms {
 
 impl TwoPalms {
     fn new(y: f32, speed: [f32; 2]) -> Self {
-        Self { at: [(WIDTH as f32 * 0.25, y), (WIDTH as f32 * 0.75, y)], speed }
+        Self { at: [(width() as f32 * 0.25, y), (width() as f32 * 0.75, y)], speed }
     }
 
     fn step(&mut self, aim: impl Fn(usize, (f32, f32)) -> Option<(f32, f32)>) -> Vec<Cursor> {
@@ -713,11 +713,11 @@ impl TwoPalms {
 
 /// Whether screen x is on `player`'s half.
 fn on_side(player: usize, x: f32) -> bool {
-    (x >= WIDTH as f32 / 2.0) == (player == 1)
+    (x >= width() as f32 / 2.0) == (player == 1)
 }
 
 pub fn two_players(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
 
     // Blade Rush: each palm sweeps side to side through the highest fruit on
     // its half. Player 2 rests three seconds in every four.

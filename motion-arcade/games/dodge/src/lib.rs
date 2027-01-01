@@ -631,7 +631,7 @@ impl Dodge {
         }
         if of == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
+            g.text(ui::edge(g, 28.0) + 24.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
         }
         for (o, pulse) in coming() {
             match o.kind {
@@ -653,7 +653,7 @@ impl Dodge {
 
         if self.countdown > 0.0 {
             ui::callout(g, w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
-            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, "HEADS FALL: STEP ASIDE.   LOGS SWING: DUCK.", rgb(PAPER, 1.0));
+            ui::words(g, h * 0.5 + 60.0 * u, 3.0 * u, "HEADS FALL: STEP ASIDE.   LOGS SWING: DUCK.", rgb(PAPER, 1.0));
         }
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD AND BODY", AMBER))
@@ -663,10 +663,10 @@ impl Dodge {
             None
         };
         if let Some((text, color)) = hint {
-            g.text_centered(w / 2.0, h - 120.0 * u, 3.0 * u, text, rgb(color, 1.0));
+            ui::words(g, h - 120.0 * u, 3.0 * u, text, rgb(color, 1.0));
         }
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
     }
 }
 

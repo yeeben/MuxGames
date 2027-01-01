@@ -127,7 +127,7 @@ pub fn draw_mirror(g: &mut Shapes, two: bool) {
     let (w, h, u) = (g.w, g.h, g.unit());
     let tall = if two { 118.0 } else { 144.0 } * u;
     let wide = tall * (w / h).min(1.8);
-    let (x, y) = if two { ((w - wide) / 2.0, h - 28.0 * u - tall) } else { (w - 44.0 * u - wide, 122.0 * u) };
+    let (x, y) = if two { ((w - wide) / 2.0, h - 28.0 * u - tall) } else { (w - ui::edge(g, 44.0) - wide, 122.0 * u) };
     ui::mirror(g, x, y, wide, tall, 0xBFE4F7);
 }
 

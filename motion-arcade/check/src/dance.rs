@@ -8,14 +8,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use arcade_sdk::music::{BUILT_IN, BeatMap, Job, Music, Song, SongLine};
-use arcade_sdk::{Body, Game, Input, Out};
+use arcade_sdk::{Body, Game, Input, Out, device};
 use dance_routine::{Call, DanceRoutine, Dancer};
 use motion_arcade::audio::Mixer;
 use motion_arcade::music::jukebox::Jukebox;
 use motion_arcade::music::player::{Heard, Order, SongOrder};
 use motion_arcade::packages::Packages;
 
-use crate::stage::{DT, HEIGHT, Recorder, SAMPLE_RATE, WIDTH, frame, level, settle};
+use crate::stage::{DT, HEIGHT, Recorder, SAMPLE_RATE, width, frame, level, settle};
 
 /// How old the camera's picture is, in seconds, and how often there is one.
 const CAMERA: f64 = 0.11;
@@ -103,7 +103,7 @@ impl MusicRoom {
         let mut input = self.input(rec);
         change(&mut input);
         let mut out = Out::default();
-        game.update(&input, WIDTH as f32, HEIGHT as f32, &mut out);
+        game.update(&input, width() as f32, HEIGHT as f32, &mut out);
         self.hear(rec, out);
         input
     }
@@ -181,7 +181,7 @@ fn round(rec: &mut Recorder, people: &mut [Dancer], pictures: &[(Moment, &str)],
         }
         input.bodies = seen.clone();
         let mut out = Out::default();
-        game.update(&input, WIDTH as f32, HEIGHT as f32, &mut out);
+        game.update(&input, width() as f32, HEIGHT as f32, &mut out);
         room.hear(rec, out);
         rec.roll(&game, &input)?;
 
@@ -229,8 +229,8 @@ fn round(rec: &mut Recorder, people: &mut [Dancer], pictures: &[(Moment, &str)],
     }
     let mut input = room.input(rec);
     input.bodies = seen;
-    game.update(&input, WIDTH as f32, HEIGHT as f32, &mut Out::default());
-    settle(&mut game, &mut input, WIDTH as f32, HEIGHT as f32);
+    game.update(&input, width() as f32, HEIGHT as f32, &mut Out::default());
+    settle(&mut game, &mut input, width() as f32, HEIGHT as f32);
     shoot(rec, Moment::Results, &game, &input)?;
     if !rec.quiet && !left.is_empty() {
         return Err(format!("Dance Routine: the moment for {} never came.", left[0].1));
@@ -276,11 +276,15 @@ fn made_up() -> (Vec<SongLine>, Song) {
 /// Pictures of the set-up screen as a grown-up goes through it. The songs and
 /// the news are made up here: nothing is fetched.
 fn set_up(rec: &mut Recorder) -> Result<(), String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut game = DanceRoutine::new(false, 1);
     let mut room = MusicRoom::new(rec);
     let input = room.wait_for_the_tune(rec, &mut game)?;
     rec.shoot("117-dance-setup", BACKDROP, |g| game.render(g, &input))?;
+    if device::touch() {
+        // There is no more to it where no song can be added.
+        return Ok(());
+    }
 
     let (songs, song) = made_up();
     let mut input = frame(5.0, Vec::new(), Vec::new());
@@ -326,6 +330,9 @@ fn input_songs(songs: &[SongLine]) -> std::sync::Arc<Vec<SongLine>> {
 
 /// Hears a song with a click on every beat, as the set-up screen plays it.
 fn sound_check(rec: &mut Recorder) -> Result<(), String> {
+    if device::touch() {
+        return Ok(());
+    }
     let mut room = MusicRoom::new(rec);
     let mut game = DanceRoutine::new(false, 1);
     let input = room.wait_for_the_tune(rec, &mut game)?;
@@ -375,7 +382,7 @@ pub fn packed(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
 /// together: one in time, one late, one sloppy, and one who never moves.
 pub fn dance_routine(rec: &mut Recorder) -> Result<(), String> {
     println!("dance-routine");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     rec.samples.clear();
     rec.sounds = 0;
     if !rec.quiet {

@@ -1,2 +1,4 @@
 target/
 runs/
+xcuserdata/
+ios/Local.xcconfig

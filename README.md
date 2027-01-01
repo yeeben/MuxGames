@@ -29,6 +29,10 @@ camera. If something is missing it says what, and how to get it. Then:
 The first run asks for camera access. The app opens fullscreen on the library;
 `./run.sh --windowed` keeps it in a window.
 
+There is an iPhone and iPad version too, built from the same code with Xcode. It
+has been started on a real iPhone, and on an iPad only in Apple's simulator:
+[how to build it](motion-arcade/README.md#on-an-iphone-or-ipad).
+
 [motion-arcade/README.md](motion-arcade/README.md) has the full instructions,
 every game's rules and how to write a new game.
 

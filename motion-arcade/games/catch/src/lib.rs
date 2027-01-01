@@ -369,12 +369,12 @@ impl Game for Catch {
                 if self.streak[0] >= 3 && !self.two {
                     ui::callout(g, w / 2.0, 126.0 * u, 4.4 * u, &format!("STREAK {}", self.streak[0]), AMBER, 1.0);
                 } else if input.cursors.is_empty() {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
                 } else if self.caught == [0; 2] {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "THE PAN FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "THE PAN FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = PAUSE", None);
+                ui::pause_chip(g);
             }
             Phase::Over { .. } => {
                 look::draw_kitchen(g);

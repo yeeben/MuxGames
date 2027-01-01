@@ -94,7 +94,7 @@ pub fn draw_hint(g: &mut Shapes, text: &str, color: u32) {
     let (picture, u) = (picture(g.w, g.h), g.unit());
     let px = (2.7 * u).min(0.62 * g.w / Shapes::text_width(1.0, text).max(1.0));
     let w = Shapes::text_width(px, text) + 44.0 * u;
-    let x = (picture.middle() - w / 2.0).max(28.0 * u);
+    let x = (picture.middle() - w / 2.0).max(ui::edge(g, 28.0));
     let y = 0.752 * g.h;
     ui::panel(g, x, y, w, 46.0 * u, 23.0 * u, 0.9);
     g.text_centered(x + w / 2.0, y + 23.0 * u - 3.5 * px, px, text, rgb(color, 1.0));

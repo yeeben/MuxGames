@@ -425,12 +425,12 @@ impl Game for Goalie {
                 if self.streak[0] >= 3 && !self.two {
                     ui::callout(g, w / 2.0, top + 40.0 * u, 5.0 * u, &format!("{} SAVES IN A ROW", self.streak[0]), AMBER, 1.0);
                 } else if input.cursors.is_empty() {
-                    g.text_centered(w / 2.0, top + 44.0 * u, 3.0 * u, "RAISE YOUR HANDS", rgb(AMBER, 1.0));
+                    ui::words(g, top + 44.0 * u, 3.0 * u, "RAISE YOUR HANDS", rgb(AMBER, 1.0));
                 } else if self.saves == [0; 2] {
-                    g.text_centered(w / 2.0, top + 44.0 * u, 3.0 * u, "GET A HAND TO THE RING BEFORE THE BALL", rgb(MUTED, 1.0));
+                    ui::words(g, top + 44.0 * u, 3.0 * u, "GET A HAND TO THE RING BEFORE THE BALL", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = PAUSE", None);
+                ui::pause_chip(g);
             }
             Phase::Over { .. } => {
                 look::draw_lake(g);

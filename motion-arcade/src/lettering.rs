@@ -9,7 +9,7 @@ use std::ffi::c_void;
 
 use arcade_sdk::lettering::{ADVANCE, CAPITAL, CELL, COLUMNS, EM, FIRST, Face, LETTERS, ORIGIN, LOWEST, OTHERS, REACH, ROWS, SQUARE, TALLEST, cell, is_square, other, other_cell};
 use objc2::rc::{Retained, autoreleasepool};
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{class, msg_send};
 
 pub const WIDTH: usize = COLUMNS * CELL;
@@ -34,10 +34,18 @@ unsafe extern "C" {
     fn CFRelease(what: Ref);
 }
 
-#[link(name = "AppKit", kind = "framework")]
+#[cfg_attr(target_os = "macos", link(name = "AppKit", kind = "framework"))]
+#[cfg_attr(target_os = "ios", link(name = "UIKit", kind = "framework"))]
 unsafe extern "C" {
-    /// The name AppKit gives the rounded design of the system font.
-    static NSFontDescriptorSystemDesignRounded: Ref;
+    /// The name the system gives the rounded design of its font.
+    #[cfg_attr(target_os = "macos", link_name = "NSFontDescriptorSystemDesignRounded")]
+    #[cfg_attr(target_os = "ios", link_name = "UIFontDescriptorSystemDesignRounded")]
+    static ROUNDED_DESIGN: Ref;
+}
+
+/// The system's class for fonts. AppKit's and UIKit's take the same messages.
+fn font_class() -> &'static AnyClass {
+    if cfg!(target_os = "ios") { class!(UIFont) } else { class!(NSFont) }
 }
 
 #[link(name = "CoreText", kind = "framework")]
@@ -70,14 +78,14 @@ fn font(face: Face, size: f64) -> Option<Retained<AnyObject>> {
         Face::Text => 0.4,
         Face::Title => 0.62,
     };
-    // Safe: plain AppKit calls with the argument types they are declared with.
+    // Safe: plain AppKit and UIKit calls with the argument types they are declared with.
     unsafe {
-        let plain: Option<Retained<AnyObject>> = msg_send![class!(NSFont), systemFontOfSize: size, weight: weight];
+        let plain: Option<Retained<AnyObject>> = msg_send![font_class(), systemFontOfSize: size, weight: weight];
         let plain = plain?;
         let descriptor: Retained<AnyObject> = msg_send![&plain, fontDescriptor];
-        let design = NSFontDescriptorSystemDesignRounded as *const AnyObject;
+        let design = ROUNDED_DESIGN as *const AnyObject;
         let rounded: Option<Retained<AnyObject>> = msg_send![&descriptor, fontDescriptorWithDesign: design];
-        let font: Option<Retained<AnyObject>> = rounded.and_then(|rounded| msg_send![class!(NSFont), fontWithDescriptor: &*rounded, size: size]);
+        let font: Option<Retained<AnyObject>> = rounded.and_then(|rounded| msg_send![font_class(), fontWithDescriptor: &*rounded, size: size]);
         Some(font.unwrap_or(plain))
     }
 }

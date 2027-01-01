@@ -60,6 +60,8 @@ Run these from `motion-arcade/`.
 | Play scripted rounds with no camera | `target/release/arcade-check runs/check --packages target/games` |
 | Pack one game for the line above | `target/release/arcade pack games/blade-rush` |
 | Film a game's clip for the README again (needs ffmpeg and img2webp) | `./film.sh whack-a-mole` |
+| Play scripted rounds on an iPhone's or iPad's screen | `target/release/arcade-check runs/iphone --only blade-rush,pause --screen iphone` (or `ipad`, `ipad-large`) |
+| Build the iPhone and iPad app for the simulator (needs Xcode) | `xcodebuild -project ios/MotionArcade.xcodeproj -scheme MotionArcade -destination 'generic/platform=iOS Simulator' -derivedDataPath target/xcode build` |
 | Start the app in a window | `./run.sh --windowed` |
 | Start one game and quit after 8 seconds | `./run.sh --windowed --game whack-a-mole --seconds 8` |
 | The same on another difficulty, for this run only | `./run.sh --windowed --game whack-a-mole --level kids --seconds 8` |
@@ -149,6 +151,9 @@ scripted round (in `check/src/hands.rs` for a game played with the hands, in
   The app loads them as packages (`.mgame` folders) when it starts.
 - `motion-arcade/cli/` is the `arcade` tool: `new`, `pack`, `install`, `dev`.
 - `motion-arcade/check/` is `arcade-check`.
+- `motion-arcade/ios/` is the iPhone and iPad app: an Xcode project around the
+  same host, with every game linked in. The README's "On an iPhone or iPad"
+  says how to build, sign and try it.
 
 `motion-arcade/README.md` explains each of these, every game's rules, and how
 to make a new game.
@@ -162,7 +167,14 @@ Things that are easy to get wrong:
 - **A new built-in game** is started with `target/release/arcade new NAME`.
   It also needs a line in `check/Cargo.toml`, an entry in `built_in_entries()`
   in `check/src/main.rs`, a scripted round that `run()` and `levels()` there
-  call, and a section in the README.
+  call, and a section in the README. For iPhone and iPad it needs a line in
+  `ios/Cargo.toml` and one in `ios/src/lib.rs`; a unit test there fails
+  until it has them.
+- **Screens are not all the Mac's shape.** An iPad's is narrower and an
+  iPhone's is wider, with its ends covered. Keep things off the edges with
+  `ui::edge`, and look at a changed screen with `--screen` too.
+- **Signing details for iOS go in `ios/Local.xcconfig`**, which git ignores.
+  Never put a team or a bundle id of somebody's in the project file.
 - **Hand tracking is in `src/tracker.rs`.** It has no camera in its tests:
   they feed it made-up camera frames. Whether a real fist or chop is
   followed can only be seen by a person playing; the `Hands:` line in the

@@ -49,6 +49,8 @@ use objc2_vision::{
     VNHumanHandPoseObservationJointNameThumbTip, VNRequest,
     VNSequenceRequestHandler,
 };
+#[cfg(target_os = "ios")]
+use objc2_av_foundation::AVCaptureDeviceRotationCoordinator;
 
 /// Joints below this confidence are dropped, as the design doc's tracker does.
 pub const MIN_CONFIDENCE: f32 = 0.3;
@@ -410,9 +412,52 @@ pub struct CameraInfo {
 /// Keeps the capture session alive. Dropping it stops the camera.
 pub struct Camera {
     session: Retained<AVCaptureSession>,
+    #[cfg(target_os = "ios")]
+    level: Level,
     _delegate: Retained<FrameDelegate>,
     _queue: DispatchRetained<DispatchQueue>,
     pub info: CameraInfo,
+}
+
+/// Keeps the picture the right way up on a phone or tablet, which can be
+/// stood on either of its long sides.
+#[cfg(target_os = "ios")]
+struct Level {
+    device: Retained<AVCaptureDevice>,
+    output: Retained<AVCaptureVideoDataOutput>,
+    coordinator: Option<Retained<AVCaptureDeviceRotationCoordinator>>,
+}
+
+// SAFETY: on iOS the camera is opened on a thread of its own, because that
+// waits for somebody to allow it, and is then handed to the main thread, which
+// is the only one to use it from there on. AVFoundation's capture classes may
+// be used from any thread, one at a time.
+#[cfg(target_os = "ios")]
+unsafe impl Send for Camera {}
+
+#[cfg(target_os = "ios")]
+impl Camera {
+    /// Turns the picture if the device has been turned. Call it now and then,
+    /// on the main thread.
+    pub fn keep_level(&mut self) {
+        let level = &mut self.level;
+        let coordinator = level.coordinator.get_or_insert_with(|| unsafe {
+            AVCaptureDeviceRotationCoordinator::initWithDevice_previewLayer(AVCaptureDeviceRotationCoordinator::alloc(), &level.device, None)
+        });
+        unsafe {
+            let angle = coordinator.videoRotationAngleForHorizonLevelCapture();
+            // The app is only ever wider than it is tall. Held upright the
+            // camera would give a tall picture, which fits no screen here.
+            if angle != 0.0 && angle != 180.0 {
+                return;
+            }
+            let Some(connection) = AVMediaTypeVideo.and_then(|media| level.output.connectionWithMediaType(media)) else { return };
+            if connection.videoRotationAngle() != angle && connection.isVideoRotationAngleSupported(angle) {
+                connection.setVideoRotationAngle(angle);
+                println!("Camera: turned to {angle:.0} degrees");
+            }
+        }
+    }
 }
 
 impl Drop for Camera {
@@ -438,6 +483,11 @@ fn format_max_rate(format: &AVCaptureDeviceFormat) -> (f64, Option<CMTime>) {
     best
 }
 
+#[cfg(target_os = "macos")]
+const DENIED: &str = "Camera access is denied for this app. Allow it in System Settings > Privacy & Security > Camera, then run again.";
+#[cfg(target_os = "ios")]
+const DENIED: &str = "The camera is turned off for this app. Turn it on in Settings > Apps > Motion Arcade.";
+
 fn ensure_camera_access() -> Result<(), String> {
     let media = unsafe { AVMediaTypeVideo }.ok_or("AVMediaTypeVideo is unavailable")?;
     let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(media) };
@@ -445,9 +495,7 @@ fn ensure_camera_access() -> Result<(), String> {
         return Ok(());
     }
     if status != AVAuthorizationStatus::NotDetermined {
-        return Err("Camera access is denied for this app. Allow it in System Settings > \
-                    Privacy & Security > Camera, then run again."
-            .into());
+        return Err(DENIED.into());
     }
     let (tx, rx) = mpsc::channel();
     let block = RcBlock::new(move |granted: Bool| {
@@ -467,12 +515,14 @@ pub fn start(shared: Arc<Shared>, target_fps: f64, max_hands: usize) -> Result<C
     ensure_camera_access()?;
     let media = unsafe { AVMediaTypeVideo }.ok_or("AVMediaTypeVideo is unavailable")?;
 
-    // The built-in camera only: no iPhone (Continuity) or external camera.
+    // The built-in camera only: no iPhone (Continuity) or external camera. A
+    // phone or tablet has several, and it is the one facing the players.
+    let facing = if cfg!(target_os = "ios") { AVCaptureDevicePosition::Front } else { AVCaptureDevicePosition::Unspecified };
     let device = unsafe {
         AVCaptureDevice::defaultDeviceWithDeviceType_mediaType_position(
             AVCaptureDeviceTypeBuiltInWideAngleCamera,
             Some(media),
-            AVCaptureDevicePosition::Unspecified,
+            facing,
         )
     }
     .ok_or("No built-in camera found.")?;
@@ -536,6 +586,12 @@ pub fn start(shared: Arc<Shared>, target_fps: f64, max_hands: usize) -> Result<C
             return Err("The capture session rejected the video output.".into());
         }
         session.addOutput(&output);
+        // The app mirrors the picture itself, when it draws it.
+        #[cfg(target_os = "ios")]
+        if let Some(connection) = output.connectionWithMediaType(media) {
+            connection.setAutomaticallyAdjustsVideoMirroring(false);
+            connection.setVideoMirrored(false);
+        }
 
         device
             .lockForConfiguration()
@@ -558,6 +614,8 @@ pub fn start(shared: Arc<Shared>, target_fps: f64, max_hands: usize) -> Result<C
     let name = unsafe { device.localizedName() }.to_string();
     Ok(Camera {
         session,
+        #[cfg(target_os = "ios")]
+        level: Level { device, output, coordinator: None },
         _delegate: delegate,
         _queue: queue,
         info: CameraInfo { name, width, height, fps },

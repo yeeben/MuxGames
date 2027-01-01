@@ -205,7 +205,8 @@ pub fn score_row(g: &mut Shapes, row: usize, of: usize, tag: &str, color: u32, s
     let y = 24.0 * u + (if row < on_left { row } else { row - on_left }) as f32 * 78.0 * u;
     let width = if lives.is_some() { 392.0 } else { 270.0 };
     // Everything below is placed from the row's left edge.
-    let x = if row < on_left { 0.0 } else { g.w - (56.0 + width) * u };
+    let edge = ui::edge(g, 28.0) - 28.0 * u;
+    let x = if row < on_left { edge } else { g.w - edge - (56.0 + width) * u };
     ui::panel(g, x + 28.0 * u, y, width * u, 68.0 * u, 18.0 * u, 0.88);
     portrait(g, x + 66.0 * u, y + 34.0 * u, 25.0 * u, if alpha < 1.0 { DIM } else { color }, face);
     g.text(x + 104.0 * u, y + 25.0 * u, 2.4 * u, tag, rgb(color, alpha));

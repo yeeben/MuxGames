@@ -984,6 +984,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "motion-arcade-ios"
+version = "0.1.0"
+dependencies = [
+ "arcade-sdk",
+ "balloon-pump",
+ "blade-rush",
+ "bubble-pop",
+ "catch",
+ "chop-chop",
+ "dance-routine",
+ "dodge",
+ "drum-roll",
+ "goalie",
+ "hippo-chomp",
+ "hurdles",
+ "jump-rope",
+ "motion-arcade",
+ "open-wide",
+ "pose-match",
+ "red-light",
+ "volleyball",
+ "whack-a-mole",
+]
+
+[[package]]
 name = "naga"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

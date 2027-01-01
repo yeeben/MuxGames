@@ -70,7 +70,8 @@ const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrg
 impl Renderer {
     /// Renders to a window, FIFO with up to `frame_latency` frames queued.
     pub fn new(window: Arc<Window>, frame_latency: u32) -> Result<Self, String> {
-        let size = window.inner_size();
+        // On iOS the inner size leaves out what the camera and the home bar cover.
+        let size = if cfg!(target_os = "ios") { window.outer_size() } else { window.inner_size() };
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(window).map_err(|e| e.to_string())?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -80,8 +81,13 @@ impl Renderer {
         }))
         .map_err(|e| e.to_string())?;
         let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .map_err(|e| e.to_string())?;
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                // The usual limits, or the GPU's own where it has less. The iOS
+                // simulator's has, in places where the app needs less still.
+                required_limits: wgpu::Limits::default().or_worse_values_from(&adapter.limits()),
+                ..Default::default()
+            }))
+            .map_err(|e| e.to_string())?;
 
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))

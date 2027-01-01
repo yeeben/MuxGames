@@ -288,7 +288,7 @@ impl Game for DrumRoll {
                     ui::callout(g, w / 2.0, 366.0 * u, 3.8 * u, text, color, 1.0);
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = PAUSE", None);
+                ui::pause_chip(g);
             }
             Phase::Over { .. } => {
                 look::draw_sky(g, now);

@@ -10,6 +10,7 @@
 
 pub mod abi;
 pub mod art;
+pub mod device;
 pub mod effects;
 pub mod figure;
 pub mod fruit;

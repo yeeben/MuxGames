@@ -422,18 +422,21 @@ impl JumpRope {
         }
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
+            g.text(ui::edge(g, 28.0) + 24.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
         }
         // How quick the rope is now, under the clock.
         if self.countdown <= 0.0 {
             let turn = turn_seconds(&t, self.turns);
-            ui::callout(g, w / 2.0, 124.0 * u, 4.2 * u, &format!("{:.0} TURNS A MINUTE", 60.0 / turn), AMBER, 1.0);
+            let words = format!("{:.0} TURNS A MINUTE", 60.0 / turn);
+            // Clear of the second row of hearts, if there are that many players.
+            let room = if self.players.len() > 2 { w - 2.0 * (ui::edge(g, 28.0) + 410.0 * u) } else { w };
+            ui::callout(g, w / 2.0, 124.0 * u, (4.2 * u).min(room / Shapes::title_width(1.0, &words)), &words, AMBER, 1.0);
         }
         self.popups.draw(g);
 
         if self.countdown > 0.0 {
             ui::callout(g, w / 2.0, h * 0.5 - 100.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
-            g.text_centered(w / 2.0, h * 0.5 + 60.0 * u, 3.0 * u, "JUMP AS THE VINE REACHES THE FLOOR.", rgb(PAPER, 1.0));
+            ui::words(g, h * 0.5 + 60.0 * u, 3.0 * u, "JUMP AS THE VINE REACHES THE FLOOR.", rgb(PAPER, 1.0));
         }
         let hint = if input.bodies.is_empty() {
             Some(("STAND BACK SO THE CAMERA SEES YOUR HEAD AND SHOULDERS", AMBER))
@@ -443,10 +446,10 @@ impl JumpRope {
             None
         };
         if let Some((text, color)) = hint {
-            g.text_centered(w / 2.0, 184.0 * u, 3.0 * u, text, rgb(color, 1.0));
+            ui::words(g, 184.0 * u, 3.0 * u, text, rgb(color, 1.0));
         }
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
     }
 }
 

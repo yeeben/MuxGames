@@ -10,7 +10,7 @@ use std::collections::{HashMap, VecDeque};
 
 use arcade_sdk::effects;
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{Button, Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note};
+use arcade_sdk::{Button, Game, Input, Level, Out, Pointer, Rng, Sfx, Wave, note, device};
 use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, Phase, Scores};
 use arcade_sdk::fruit::{self as art, Kind};
 
@@ -719,14 +719,15 @@ impl BladeRush {
 
         // Lives only count where there are spike balls to lose them to.
         if self.mode == Mode::JustFruit && !self.two {
-            ui::panel(g, w - 28.0 * u - 236.0 * u, 26.0 * u, 236.0 * u, 74.0 * u, 20.0 * u, 0.8);
-            g.text_centered(w - 146.0 * u, 52.0 * u, 3.2 * u, self.mode.name(), rgb(0x9BE8AE, 1.0));
+            let right = w - ui::edge(g, 28.0);
+            ui::panel(g, right - 236.0 * u, 26.0 * u, 236.0 * u, 74.0 * u, 20.0 * u, 0.8);
+            g.text_centered(right - 118.0 * u, 52.0 * u, 3.2 * u, self.mode.name(), rgb(0x9BE8AE, 1.0));
         } else if !self.two {
             ui::hearts(g, self.lives, tuning(self.level).lives);
         }
 
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
 
         if self.hurt > 0.0 {
             g.rect(0.0, 0.0, w, h, rgb(0xFF3B3B, 0.14 * self.hurt));
@@ -745,13 +746,13 @@ impl BladeRush {
             art::draw(g, *kind, x, 150.0 * u, kind.radius() * h * 0.95, tilt, false);
         }
         ui::game_name(g, "BLADE RUSH");
-        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "SWEEP A HAND THROUGH THE FRUIT.", rgb(PAPER, 1.0));
+        ui::words(g, 396.0 * u, 3.5 * u, "SWEEP A HAND THROUGH THE FRUIT.", rgb(PAPER, 1.0));
         let rules = if input.players == 2 {
             "60 SECONDS   2 PLAYERS: LEFT HALF AGAINST RIGHT HALF   3 FRUIT IN ONE SWIPE IS A COMBO"
         } else {
             "60 SECONDS   3 FRUIT IN ONE SWIPE IS A COMBO"
         };
-        g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, rules, rgb(MUTED, 1.0));
+        ui::words(g, 446.0 * u, 2.5 * u, rules, rgb(MUTED, 1.0));
 
         self.start.draw(g, "CLASSIC", CYAN, INK);
         self.just_fruit.draw(g, "JUST FRUIT", 0x7BD88F, 0x0B2A14);
@@ -761,12 +762,12 @@ impl BladeRush {
         let spikes = if input.players == 2 { "A SPIKE BALL COSTS 30 POINTS" } else { lives.as_str() };
         for (button, text, index) in [(&self.start, spikes, 0), (&self.just_fruit, "NO SPIKE BALLS   NO LIVES", 1)] {
             let x = button.x + button.w / 2.0;
-            g.text_centered(x, button.y + button.h + 14.0 * u, 2.0 * u, text, rgb(MUTED, 1.0));
+            g.text_centered(x, button.y + button.h + 14.0 * u, 2.0 * device::larger() * u, text, rgb(MUTED, 1.0));
             if let Some(best) = self.scores[index].best().filter(|_| input.players != 2) {
-                g.text_centered(x, button.y + button.h + 38.0 * u, 2.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
+                g.text_centered(x, button.y + button.h + 42.0 * u, 2.0 * device::larger() * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
             }
         }
-        g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, "CLICK A MODE, OR PRESS 1 OR 2", rgb(MUTED, 1.0));
+        ui::keys_centered(g, w / 2.0, 620.0 * u, 2.2 * u, "CLICK A MODE, OR PRESS 1 OR 2", rgb(MUTED, 1.0));
         ui::draw_back(g, &self.library, "LIBRARY");
     }
 

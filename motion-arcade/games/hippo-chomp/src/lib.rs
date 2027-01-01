@@ -458,7 +458,7 @@ impl HippoChomp {
         }
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
+            g.text(ui::edge(g, 28.0) + 24.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
         }
         self.popups.draw(g);
 
@@ -478,7 +478,7 @@ impl HippoChomp {
             ui::callout(g, w / 2.0, h - 146.0 * u, 3.8 * u, text, color, 1.0);
         }
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
     }
 }
 

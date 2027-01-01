@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use arcade_sdk::{Cursor, Game, Input, Level, Out, Shapes};
+use arcade_sdk::{Cursor, Game, Input, Level, Out, Shapes, device};
 use catch::Catch;
 use motion_arcade::app::entries;
 use motion_arcade::library::Library;
@@ -12,11 +12,11 @@ use motion_arcade::pause::{Pauser, Step};
 use motion_arcade::players::Headcount;
 
 use crate::built_in_entries;
-use crate::stage::{DT, HEIGHT, Recorder, WIDTH, frame, open_hand};
+use crate::stage::{DT, HEIGHT, Recorder, width, frame, open_hand};
 
 pub fn library(rec: &mut Recorder) -> Result<(), String> {
     println!("Library");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut library = Library::new(built_in_entries(), false);
     library.update(&frame(0.0, Vec::new(), Vec::new()), w, h, &mut Out::default());
     let input = frame(0.0, Vec::new(), Vec::new());
@@ -124,7 +124,7 @@ pub fn library(rec: &mut Recorder) -> Result<(), String> {
 /// pause screens. The pause screens are the host's, so they need no game.
 pub fn host_screens(rec: &mut Recorder) -> Result<(), String> {
     println!("Player count and pause");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let backdrop = 0x4A5261;
 
     // Nobody chooses how many play. The app counts the faces in view while a
@@ -251,12 +251,52 @@ pub fn host_screens(rec: &mut Recorder) -> Result<(), String> {
         }
     }
     println!("  an open hand held still for 5 seconds did not pause the round, and Esc did");
+    if device::touch() {
+        by_touch(w, h)?;
+    }
     rec.shoot("23-paused-menu", backdrop, |g| {
         game.render(g, &resting);
         pauser.render(g);
     })?;
     rec.samples.clear();
     rec.sounds = 0;
+    Ok(())
+}
+
+/// Without a keyboard: a tap on the button in the corner pauses a round and a
+/// tap elsewhere does not, until the round waits for its players.
+fn by_touch(w: f32, h: f32) -> Result<(), String> {
+    // A frame of a round, with a hand in view or nobody, and perhaps a tap.
+    let step = |pauser: &mut Pauser, here: bool, tap: Option<(f32, f32)>| {
+        let (cursor, pose) = open_hand(1, 0, w * 0.6, h * 0.4, 84.0);
+        let (cursors, hands) = if here { (vec![cursor], vec![pose]) } else { (Vec::new(), Vec::new()) };
+        pauser.update(&Input { click: tap, ..frame(0.0, cursors, hands) }, true, false, w, h, &mut Out::default())
+    };
+    let middle = Some((w / 2.0, h / 2.0));
+
+    let mut pauser = Pauser::new();
+    step(&mut pauser, true, None);
+    let button = pauser.pause_button();
+    if button.0 > w - device::side() || button.1 > h {
+        return Err(format!("The pause button is at {button:?}, where the screen is covered."));
+    }
+    if step(&mut pauser, true, middle) != Step::Run {
+        return Err("A tap in the middle of a round paused it.".into());
+    }
+    if step(&mut pauser, true, Some(button)) != Step::Hold || step(&mut pauser, true, None) != Step::Hold {
+        return Err("A tap on the pause button did not pause the round.".into());
+    }
+
+    let mut pauser = Pauser::new();
+    if (0..(4.0 / DT) as usize).all(|_| step(&mut pauser, false, None) == Step::Run) {
+        return Err("A round with nobody in view never paused.".into());
+    }
+    // On the pause screen a player coming back does not carry the round on.
+    step(&mut pauser, false, middle);
+    if (0..(4.0 / DT) as usize).any(|_| step(&mut pauser, true, None) != Step::Hold) {
+        return Err("A tap while the round waited for its players did not open the pause screen.".into());
+    }
+    println!("  a tap on the button in the corner paused the round, and a tap while it waited opened the pause screen");
     Ok(())
 }
 
@@ -275,7 +315,7 @@ fn copy_package(from: &Path, to: &Path) -> Result<(), String> {
 /// and one whose library is not a library.
 pub fn packages(rec: &mut Recorder, folder: &Path) -> Result<(), String> {
     println!("Packages in {}", folder.display());
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let found = Packages::new(vec![folder.to_path_buf()]);
     if found.list.is_empty() {
         return Err(format!("No packages in {}. Pack the games first:  arcade pack blade-rush", folder.display()));

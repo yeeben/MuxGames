@@ -1,0 +1,11 @@
+// Who signs the app, which a real iPhone or iPad insists on. Nothing about
+// that belongs in this repository, so put it in a file named Local.xcconfig
+// beside this one, which git leaves out:
+//
+//     DEVELOPMENT_TEAM = the ten letters and digits of your team
+//     PRODUCT_BUNDLE_IDENTIFIER = a name nobody else has used, such as com.example.motionarcade
+//
+// The simulator needs neither.
+PRODUCT_BUNDLE_IDENTIFIER = local.motion-arcade.ios
+CODE_SIGN_STYLE = Automatic
+#include? "Local.xcconfig"

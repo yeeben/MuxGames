@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 
 use arcade_sdk::poses::{AT_REST, Limbs, body_in_pose};
 use arcade_sdk::steps::runner;
-use arcade_sdk::{Body, Game, Input, Level, Out, Shapes};
+use arcade_sdk::{Body, Game, Input, Level, Out, Shapes, effects, fruit, rgb};
 use blade_rush::BladeRush;
 use goalie::Goalie;
 use pose_match::PoseMatch;
@@ -49,7 +49,7 @@ use dance::dance_routine;
 use film::Film;
 use hands::{blade_rush, bubble_pop, catch, chop_chop, drum_roll, goalie, just_fruit, two_players, volleyball, whack_a_mole};
 use host::{host_screens, library, packages};
-use stage::{DT, HEIGHT, LEVEL, Recorder, SAMPLE_RATE, WIDTH, draw_body, draw_face, frame, level, settle, strict};
+use stage::{DT, HEIGHT, LEVEL, Recorder, SAMPLE_RATE, width, draw_body, draw_face, frame, level, settle, strict};
 
 /// The library's cards for the built-in games, linked in.
 fn built_in_entries() -> Vec<Entry> {
@@ -128,7 +128,7 @@ impl Dodger {
         rocks.iter().for_each(|&r| spots.extend([r - gap, r + gap]));
         let x = spots
             .into_iter()
-            .filter(|&x| x > 80.0 && x < WIDTH as f32 - 80.0 && (x - self.home).abs() <= 3.0 * size)
+            .filter(|&x| x > 80.0 && x < width() as f32 - 80.0 && (x - self.home).abs() <= 3.0 * size)
             .filter(|&x| rocks.iter().all(|&r| (x - r).abs() >= gap - 1.0))
             .min_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs()))
             .unwrap_or(now);
@@ -142,7 +142,7 @@ impl Dodger {
 /// Plays a round of Dodge with stand-in bodies, saving pictures named from
 /// `names`: the start screen, play with a bar flying, and the results.
 fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&str; 3]) -> Result<Dodge, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let size = if people.len() > 1 { h * 0.16 } else { h * 0.2 };
     let neck = h * 0.4;
     let bodies = |people: &[Dodger]| -> Vec<Body> {
@@ -199,7 +199,7 @@ fn dodge_round(rec: &mut Recorder, seed: u64, people: &mut [Dodger], names: [&st
 /// and a slow one.
 fn dodge(rec: &mut Recorder) -> Result<(), String> {
     println!("dodge");
-    let w = WIDTH as f32;
+    let w = width() as f32;
     let mut solo = [Dodger { home: w * 0.45, react: Some(0.25), moved: (0.0, 0.0) }];
     let game = dodge_round(rec, 20261227, &mut solo, ["55-dodge-start", "56-dodge", "57-dodge-results"])?;
     let (score, dodged, hits, lives) = game.standings().first().copied().ok_or("Dodge: the stand-in never became a player.")?;
@@ -229,7 +229,7 @@ fn dodge(rec: &mut Recorder) -> Result<(), String> {
 /// from `names`: the start screen, play with something gross on the way
 /// down, and the results.
 fn open_wide_round(rec: &mut Recorder, seed: u64, people: &mut [Muncher], names: [&str; 3]) -> Result<OpenWide, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let backdrop = 0x2A313C;
     let faces = |people: &[Muncher]| people.iter().enumerate().map(|(i, p)| p.face(i as u32 + 1)).collect::<Vec<_>>();
     let mut game = OpenWide::new(false, seed);
@@ -285,7 +285,7 @@ fn open_wide_round(rec: &mut Recorder, seed: u64, people: &mut [Muncher], names:
 /// people: a quick fussy one, one who eats everything, and a slow one.
 fn open_wide(rec: &mut Recorder) -> Result<(), String> {
     println!("open-wide");
-    let w = WIDTH as f32;
+    let w = width() as f32;
     let mut solo = [Muncher::new(w * 0.5, 500.0, true)];
     let game = open_wide_round(rec, 20270101, &mut solo, ["65-open-wide-start", "66-open-wide", "67-open-wide-results"])?;
     let (score, eaten, gross, best) = game.standings().first().copied().ok_or("Open Wide: the stand-in never became a player.")?;
@@ -311,7 +311,7 @@ fn open_wide(rec: &mut Recorder) -> Result<(), String> {
 /// from `names`: the start screen, play with the rope at the floor, and the
 /// results. Anyone with a time in `tires` stops jumping then.
 fn jump_rope_round(rec: &mut Recorder, people: &mut [Hopper], tires: &[Option<f32>], names: [&str; 3]) -> Result<JumpRope, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let backdrop = 0x2A313C;
     let mut game = JumpRope::new(false, 1);
     let mut input = frame(0.0, Vec::new(), Vec::new());
@@ -363,7 +363,7 @@ fn jump_rope_round(rec: &mut Recorder, people: &mut [Hopper], tires: &[Option<f3
 /// every turn, one who never jumps, and one who stops after 25 seconds.
 fn jump_rope(rec: &mut Recorder) -> Result<(), String> {
     println!("jump-rope");
-    let w = WIDTH as f32;
+    let w = width() as f32;
     let mut solo = [Hopper::new(w * 0.5, true, 0.0)];
     let game = jump_rope_round(rec, &mut solo, &[None], ["71-jump-rope-start", "72-jump-rope", "73-jump-rope-results"])?;
     let (jumps, trips, lives, best) = game.standings().first().copied().ok_or("Jump Rope: the stand-in never became a player.")?;
@@ -390,7 +390,7 @@ fn jump_rope(rec: &mut Recorder) -> Result<(), String> {
 /// results. Each person skips every hurdle whose number divides by their
 /// entry in `skips` (0 for none).
 fn hurdles_round(rec: &mut Recorder, seed: u64, people: &mut [Hopper], skips: &[usize], names: [&str; 3]) -> Result<Hurdles, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let backdrop = 0x2A313C;
     let mut game = Hurdles::new(false, seed);
     let mut input = frame(0.0, Vec::new(), Vec::new());
@@ -445,7 +445,7 @@ fn hurdles_round(rec: &mut Recorder, seed: u64, people: &mut [Hopper], skips: &[
 /// them all, one who never jumps, and one who misses every third.
 fn hurdles(rec: &mut Recorder) -> Result<(), String> {
     println!("hurdles");
-    let w = WIDTH as f32;
+    let w = width() as f32;
     let mut solo = [Hopper::new(w * 0.5, true, 0.0)];
     let game = hurdles_round(rec, 20270103, &mut solo, &[0], ["77-hurdles-start", "78-hurdles", "79-hurdles-results"])?;
     let (score, cleared, hits, best) = game.standings().first().copied().ok_or("Hurdles: the stand-in never became a player.")?;
@@ -472,7 +472,7 @@ fn hurdles(rec: &mut Recorder) -> Result<(), String> {
 /// `names`: the start screen, the race with the leader's balloon most of the
 /// way full, and the results.
 fn balloon_pump_round(rec: &mut Recorder, people: &[(f32, f32)], names: [&str; 3]) -> Result<BalloonPump, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let backdrop = 0x2A313C;
     let mut game = BalloonPump::new(false, 1);
     let bodies = |game: &BalloonPump| people.iter().enumerate().map(|(i, &(x, rate))| runner(i as u32 + 1, x, h * 0.36, 140.0, game.clock(), rate)).collect::<Vec<Body>>();
@@ -523,7 +523,7 @@ fn balloon_pump_round(rec: &mut Recorder, people: &[(f32, f32)], names: [&str; 3
 /// then three people at different paces, the quickest on the left.
 fn balloon_pump(rec: &mut Recorder) -> Result<(), String> {
     println!("balloon-pump");
-    let w = WIDTH as f32;
+    let w = width() as f32;
     let needed = balloon_pump::tuning(level()).pumps;
     let game = balloon_pump_round(rec, &[(w * 0.5, 3.0)], ["89-balloon-pump-start", "90-balloon-pump", "91-balloon-pump-results"])?;
     let (pumps, full_at) = game.standings().first().copied().ok_or("Balloon Pump: the stand-in never became a player.")?;
@@ -548,7 +548,7 @@ fn balloon_pump(rec: &mut Recorder) -> Result<(), String> {
 /// Plays a round of Hippo Chomp with stand-in people, saving pictures named
 /// from `names`: the start screen, a bite, and the results.
 fn hippo_chomp_round(rec: &mut Recorder, people: &mut [Chomper], names: [&str; 3]) -> Result<HippoChomp, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let backdrop = 0x2A313C;
     let mut game = HippoChomp::new(false, 20261224);
     let bodies = |people: &[Chomper]| people.iter().enumerate().map(|(i, person)| person.body(i as u32 + 1)).collect::<Vec<Body>>();
@@ -601,7 +601,7 @@ fn hippo_chomp_round(rec: &mut Recorder, people: &mut [Chomper], names: [&str; 3
 /// then three people: a quick one, one who hardly moves and a middling one.
 fn hippo_chomp(rec: &mut Recorder) -> Result<(), String> {
     println!("hippo-chomp");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let mut solo = [Chomper::new(w * 0.5, h * 0.34, 150.0, 900.0)];
     let game = hippo_chomp_round(rec, &mut solo, ["101-hippo-chomp-start", "102-hippo-chomp", "103-hippo-chomp-results"])?;
     let (eaten, chomps, most) = game.standings().first().copied().ok_or("Hippo Chomp: the stand-in never became a player.")?;
@@ -620,8 +620,10 @@ fn hippo_chomp(rec: &mut Recorder) -> Result<(), String> {
     let s = game.standings();
     let line: Vec<String> = s.iter().enumerate().map(|(i, p)| format!("player {} {} fruit", i + 1, p.0)).collect();
     println!("  round over after {:.0} s: {}", game.clock(), line.join(", "));
-    // Where fruit is slow, on Kids, even middling jaws get to all of it.
-    let in_order = s.len() == 3 && s[0].0 >= s[2].0 && s[2].0 > s[1].0 && (s[0].0 > s[2].0 || !strict());
+    // Where fruit is slow, on Kids, even middling jaws get to all of it. So
+    // they do on a screen so narrow that none of it is far from them.
+    let strict = strict() && w > 1250.0;
+    let in_order = s.len() == 3 && s[0].0 >= s[2].0 && s[2].0 > s[1].0 && (s[0].0 > s[2].0 || !strict);
     if !in_order {
         return Err(format!("Hippo Chomp: the quickest jaws should eat the most and the slowest the least; got {s:?}."));
     }
@@ -645,7 +647,7 @@ enum Moment {
 /// Plays a round of Red Light Green Light with stand-in dancers, saving a
 /// picture of each moment in `pictures`.
 fn red_light_round(rec: &mut Recorder, seed: u64, people: &mut [Dancer], pictures: &[(Moment, &str)]) -> Result<RedLight, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let backdrop = 0x2A313C;
     let mut game = RedLight::new(false, seed);
     let bodies = |people: &[Dancer]| people.iter().enumerate().map(|(i, person)| person.body(i as u32 + 1)).collect::<Vec<Body>>();
@@ -711,7 +713,7 @@ fn red_light(rec: &mut Recorder) -> Result<(), String> {
     println!("red-light");
     rec.samples.clear();
     rec.sounds = 0;
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     let t = red_light::tuning(level());
     // Seconds to react to red, and to stop: slower on the easier levels.
     let stops = Some(level().pick((0.85, 0.4), (0.5, 0.3), (0.3, 0.25)));
@@ -772,7 +774,7 @@ const EXACT: Limbs = [0.0; 8];
 /// from `names` (start, mid-round, results) and returns the game when the
 /// round is over.
 fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3]) -> Result<PoseMatch, String> {
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     // Neck to hips: people further back, to fit more of them in.
     let size = if people.len() > 1 { h * 0.16 } else { h * 0.22 };
     let mut game = PoseMatch::new(false, seed);
@@ -836,7 +838,7 @@ fn pose_round(rec: &mut Recorder, seed: u64, people: &[Poser], names: [&str; 3])
 /// speeds, then three people of different speeds.
 fn pose_match(rec: &mut Recorder) -> Result<(), String> {
     println!("pose-match");
-    let solo = [Poser { x: WIDTH as f32 * 0.4, ready: |pose| (pose != 5).then_some(1.0 + (pose % 3) as f32 * 2.0), out: CLUMSY }];
+    let solo = [Poser { x: width() as f32 * 0.4, ready: |pose| (pose != 5).then_some(1.0 + (pose % 3) as f32 * 2.0), out: CLUMSY }];
     let game = pose_round(rec, 20261225, &solo, ["48-pose-match-start", "49-pose-match", "50-pose-match-results"])?;
     if !game.uses_legs() {
         return Err("Pose Match: a person whose feet are in view got no leg poses.".into());
@@ -852,7 +854,7 @@ fn pose_match(rec: &mut Recorder) -> Result<(), String> {
     rec.save_sound("pose-match")?;
 
     println!("pose-match, three people");
-    let w = WIDTH as f32;
+    let w = width() as f32;
     let group = [
         Poser { x: w * 0.2, ready: |_| Some(0.8), out: EXACT },
         Poser { x: w * 0.42, ready: |_| Some(2.5), out: CLUMSY },
@@ -874,7 +876,7 @@ fn pose_match(rec: &mut Recorder) -> Result<(), String> {
 /// Dodge, and how little is in the air in Blade Rush next to picture 3.
 fn kids_pictures(rec: &mut Recorder) -> Result<(), String> {
     println!("Pictures on KIDS");
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (width() as f32, HEIGHT as f32);
     LEVEL.with(|at| at.set(Level::Kids));
     let body = || vec![standing_body(1, w * 0.45, h * 0.4, 150.0, 0.0)];
     let mut games: [(&str, Box<dyn Game>, f64, bool, u32); 3] = [
@@ -969,14 +971,14 @@ const ROUNDS: [(&str, Round); 18] = [
 ];
 
 /// What else `--only` can name.
-const OTHERS: [(&str, Round); 2] = [("library", library), ("two-players", two_players)];
+const OTHERS: [(&str, Round); 3] = [("library", library), ("two-players", two_players), ("pause", host_screens)];
 
 /// A run's pictures and sound, which go in `dir`.
 fn recorder(dir: &Path) -> Result<Recorder<'_>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     Ok(Recorder {
         dir,
-        renderer: Renderer::offscreen(WIDTH, HEIGHT)?,
+        renderer: Renderer::offscreen(width(), HEIGHT)?,
         mixer: Mixer::new(SAMPLE_RATE as f32),
         samples: Vec::new(),
         sounds: 0,
@@ -1028,12 +1030,62 @@ fn run(dir: &Path, packed: Option<&Path>, only: Option<&str>) -> Result<(), Stri
     Ok(())
 }
 
+/// Draws the iPhone and iPad app's icon, which `ios/draw-icon.sh` puts in
+/// its place: a melon from Blade Rush, as it is cut.
+fn icon(to: &Path) -> Result<(), String> {
+    const SIZE: u32 = 1024;
+    let s = SIZE as f32;
+    let mut renderer = Renderer::offscreen(SIZE, SIZE)?;
+    let mut g = Shapes::new(s, s);
+    g.fade_rect(0.0, 0.0, s, s, rgb(0x6A3FD0, 1.0), rgb(0x1B1552, 1.0));
+    g.shine(0.5 * s, 0.46 * s, 0.62 * s, 0.62 * s, rgb(0xFF8AD0, 0.55));
+    for (x, y, r, color) in [(0.15, 0.2, 0.035, 0xFFD166), (0.84, 0.72, 0.045, 0x5CE1E6), (0.2, 0.8, 0.028, 0xFF8AD0), (0.72, 0.13, 0.022, 0xFFFFFF)] {
+        g.shine(x * s, y * s, 3.0 * r * s, 3.0 * r * s, rgb(color, 0.35));
+        g.ball(x * s, y * s, r * s, r * s, 0.0, rgb(color, 1.0), 0.8);
+    }
+    let (x, y, angle) = (0.5 * s, 0.52 * s, -0.66f32);
+    g.glow(x + 0.01 * s, y + 0.05 * s, 0.4 * s, 0.38 * s, rgb(0x0A0628, 0.6));
+    for side in [-1.0f32, 1.0] {
+        let (nx, ny) = (-angle.sin() * side, angle.cos() * side);
+        let (hx, hy) = (x + nx * 0.035 * s, y + ny * 0.035 * s);
+        g.set_clip(0, hx, hy, nx, ny);
+        fruit::draw(&mut g, fruit::Kind::Watermelon, hx, hy, 0.31 * s, 0.5, true);
+        g.clear_clip(0);
+    }
+    let cut = [(0.07, 0.853, 0.0), (1.12, 0.039, 1.0)];
+    effects::ribbon(&mut g, &cut.map(|(x, y, k)| (x * s, y * s, k)), 0.03 * s, 0x49D6FF);
+    let pixels = renderer.draw_offscreen(&g)?;
+    stage::save_bmp(to, SIZE as usize, SIZE as usize, &pixels)
+}
+
+/// The sorts of screen `--screen` can name: width, height and how much of each
+/// side is covered, in points.
+const SCREENS: [(&str, [f32; 3]); 3] = [("iphone", [874.0, 402.0, 62.0]), ("ipad", [1180.0, 820.0, 0.0]), ("ipad-large", [1376.0, 1032.0, 0.0])];
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(at) = args.iter().position(|arg| arg == "--screen") {
+        let name = args.get(at + 1).cloned().unwrap_or_default();
+        let Some((_, [wide, tall, side])) = SCREENS.iter().find(|screen| screen.0 == name) else {
+            eprintln!("--screen needs iphone, ipad or ipad-large.");
+            std::process::exit(2);
+        };
+        stage::use_screen(*wide, *tall, *side);
+        args.drain(at..at + 2);
+    }
     if let [dir, flag, id] = args.as_slice() {
         if flag == "--film" {
             if let Err(e) = film(Path::new(dir), id) {
                 eprintln!("Filming failed: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
+    if let [flag, to] = args.as_slice() {
+        if flag == "--icon" {
+            if let Err(e) = icon(Path::new(to)) {
+                eprintln!("The icon was not drawn: {e}");
                 std::process::exit(1);
             }
             return;
@@ -1044,7 +1096,7 @@ fn main() {
         [dir, "--packages", folder] => (PathBuf::from(dir), Some(PathBuf::from(folder)), None),
         [dir, "--only", ids] => (PathBuf::from(dir), None, Some(ids.to_string())),
         _ => {
-            eprintln!("arcade-check DIR [--packages FOLDER | --only GAME,GAME | --film GAME]\n  Plays scripted rounds of the built-in games and saves pictures and sound to DIR.\n  With --packages, also loads and tries every game package in FOLDER.\n  With --only, plays only the rounds of those games, by their ids.\n  With --film, saves only a clip of one game, as a picture for each frame.");
+            eprintln!("arcade-check DIR [--packages FOLDER | --only GAME,GAME | --film GAME]\n  Plays scripted rounds of the built-in games and saves pictures and sound to DIR.\n  With --packages, also loads and tries every game package in FOLDER.\n  With --only, plays only the rounds of those games, by their ids.\n  With --film, saves only a clip of one game, as a picture for each frame.\n  With --screen iphone, ipad or ipad-large as well, does it on a screen of that shape, worked by touch.\narcade-check --icon FILE\n  Draws the iPhone and iPad app's icon, as a BMP.");
             std::process::exit(2);
         }
     };

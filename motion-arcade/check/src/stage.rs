@@ -2,7 +2,9 @@
 //! the pictures and sound taken of it, and the difficulty it is played at.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
+use arcade_sdk::device::{self, Device};
 use arcade_sdk::figure::{Cast, Figure};
 use arcade_sdk::{Body, Cursor, Game, Gesture, HandPose, Input, Joint, Level, Out, Shapes, party, rgb};
 use motion_arcade::audio::{Mixer, write_wav};
@@ -11,8 +13,26 @@ use motion_arcade::render::{CamRect, Renderer};
 
 use crate::film::Film;
 
-pub const WIDTH: u32 = 1440;
+/// Every screen is laid out as if it were 900 units tall, so the stage always
+/// is, and only its width tells one sort of screen from another.
 pub const HEIGHT: u32 = 900;
+
+static WIDE: AtomicU32 = AtomicU32::new(1440);
+
+/// A Mac's, unless `--screen` said otherwise.
+pub fn width() -> u32 {
+    WIDE.load(Ordering::Relaxed)
+}
+
+/// Plays everything that follows on another sort of screen: its width and
+/// height in points, and how many of those its camera or corners cover at
+/// each side.
+pub fn use_screen(wide: f32, tall: f32, side: f32) {
+    let scale = HEIGHT as f32 / tall;
+    WIDE.store((wide * scale).round() as u32, Ordering::Relaxed);
+    device::set(Device::touch_screen(HEIGHT as f32, scale, side));
+}
+
 pub const DT: f32 = 1.0 / 120.0;
 pub const SAMPLE_RATE: u32 = 48000;
 
@@ -46,7 +66,7 @@ impl Recorder<'_> {
         if self.quiet {
             return Ok(());
         }
-        let (w, h) = (WIDTH as f32, HEIGHT as f32);
+        let (w, h) = (width() as f32, HEIGHT as f32);
         let mut g = Shapes::new(w, h);
         g.rect(0.0, 0.0, w, h, rgb(backdrop, 1.0));
         draw(&mut g);
@@ -59,7 +79,7 @@ impl Recorder<'_> {
         if self.quiet {
             return Ok(());
         }
-        let (w, h) = (WIDTH as f32, HEIGHT as f32);
+        let (w, h) = (width() as f32, HEIGHT as f32);
         let mut room = Shapes::new(w, h);
         draw_room(&mut room);
         draw_people(&mut room, bodies);
@@ -73,14 +93,14 @@ impl Recorder<'_> {
     pub fn show_camera(&mut self, scene: &Shapes) -> Result<(), String> {
         let seen = self.renderer.draw_offscreen(scene)?;
         // The app turns the camera picture round, like a mirror.
-        let data = seen.chunks_exact(WIDTH as usize * 4).flat_map(|row| row.chunks_exact(4).rev().flat_map(|p| [p[2], p[1], p[0], 255])).collect();
-        self.renderer.upload_camera(&CamFrame { width: WIDTH, height: HEIGHT, stride: WIDTH * 4, data });
+        let data = seen.chunks_exact(width() as usize * 4).flat_map(|row| row.chunks_exact(4).rev().flat_map(|p| [p[2], p[1], p[0], 255])).collect();
+        self.renderer.upload_camera(&CamFrame { width: width(), height: HEIGHT, stride: width() * 4, data });
         Ok(())
     }
 
     /// Saves a picture of `g` over what the camera sees, that `bright`.
     pub fn take_over_camera(&mut self, name: &str, g: &Shapes, bright: f32) -> Result<(), String> {
-        let (w, h) = (WIDTH as f32, HEIGHT as f32);
+        let (w, h) = (width() as f32, HEIGHT as f32);
         self.take(name, g, Some((CamRect::fill(w, h, w / h), Some(bright))))
     }
 
@@ -103,7 +123,7 @@ impl Recorder<'_> {
         if let Some(wrong) = self.renderer.wrong_sheet() {
             return Err(format!("{name}: {wrong}"));
         }
-        save_bmp(&self.dir.join(format!("{name}.bmp")), &pixels)?;
+        save_bmp(&self.dir.join(format!("{name}.bmp")), width() as usize, HEIGHT as usize, &pixels)?;
         if self.film.is_none() {
             println!("  saved {name}.bmp");
         }
@@ -135,8 +155,7 @@ impl Recorder<'_> {
     }
 }
 
-fn save_bmp(path: &Path, rgba: &[u8]) -> Result<(), String> {
-    let (w, h) = (WIDTH as usize, HEIGHT as usize);
+pub fn save_bmp(path: &Path, w: usize, h: usize, rgba: &[u8]) -> Result<(), String> {
     let row = (w * 3).div_ceil(4) * 4;
     let mut out = Vec::with_capacity(54 + row * h);
     out.extend_from_slice(b"BM");

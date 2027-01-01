@@ -415,14 +415,14 @@ impl Game for Volleyball {
                 }
                 ui::timer_bar(g, self.time_left, ROUND_SECONDS);
                 if input.cursors.is_empty() {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
                 } else if self.bounces == [0; 2] {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "GET A PALM UNDER THE BALL", rgb(MUTED, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "GET A PALM UNDER THE BALL", rgb(MUTED, 1.0));
                 } else if self.best_rally == [1; 2] || self.best_rally.iter().all(|&n| n < 2) {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "KEEP THE SAME BALL UP: EACH TOUCH IN A ROW IS WORTH MORE", rgb(MUTED, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "KEEP THE SAME BALL UP: EACH TOUCH IN A ROW IS WORTH MORE", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = PAUSE", None);
+                ui::pause_chip(g);
             }
             Phase::Over { .. } => {
                 look::draw_beach(g);

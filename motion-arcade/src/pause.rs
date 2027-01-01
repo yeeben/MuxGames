@@ -5,6 +5,10 @@
 //! - Esc means "back": out of a round to the pause screen, and out of a
 //!   game's menus to the library.
 //!
+//! Without a keyboard there is a button in the corner that does what Esc does
+//! in a round, and a tap while a round waits for its players opens the pause
+//! screen.
+//!
 //! Nothing a hand does pauses a round. The design doc had an open palm held
 //! still mean "back", but a hand resting in view at the side of a game did
 //! that by accident, so only stepping away and Esc pause.
@@ -12,8 +16,8 @@
 //! The host runs this around whichever game is loaded, so no game has to
 //! handle pausing itself.
 
+use arcade_sdk::{Button, Input, Out, device};
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{Button, Input, Out};
 use arcade_sdk::ui::{self, AMBER, CYAN, INK, MUTED, PAPER, PLAYER_COLORS};
 
 /// A round pauses when a player's hands have been gone this long.
@@ -53,6 +57,8 @@ pub struct Pauser {
     was_in_play: bool,
     resume: Button,
     library: Button,
+    /// On a touch screen, in the corner during a round.
+    pause: Button,
 }
 
 impl Pauser {
@@ -64,6 +70,7 @@ impl Pauser {
             was_in_play: false,
             resume: Button::new(),
             library: Button::new(),
+            pause: Button::new(),
         }
     }
 
@@ -81,6 +88,7 @@ impl Pauser {
             self.away = [0.0; 2];
         }
 
+        let back = back || device::touch() && self.tapped_back(input, in_play, w, h);
         let players = input.players.clamp(1, 2) as usize;
         // In a game played with the whole body or the face, anyone in view counts.
         let here = |player: usize| {
@@ -155,6 +163,32 @@ impl Pauser {
         }
     }
 
+    /// For the test bot: the centre of the button that pauses a round.
+    pub fn pause_button(&self) -> (f32, f32) {
+        (self.pause.x + self.pause.w / 2.0, self.pause.y + self.pause.h / 2.0)
+    }
+
+    /// A tap that means what Esc does on a Mac.
+    fn tapped_back(&mut self, input: &Input, in_play: bool, w: f32, h: f32) -> bool {
+        let (u, device) = (h / 900.0, device::get());
+        let size = device.tap.max(68.0 * u);
+        let right = (28.0 * u).max(device.side + 8.0 * u);
+        self.pause.place(w - right - size, h - 20.0 * u - size, size, size);
+        match self.state {
+            State::Off | State::Resuming(_) => self.pause.update(input) && in_play,
+            State::Away(_) => input.click.is_some(),
+            State::Menu => false,
+        }
+    }
+
+    /// Pauses a round that is being played, when something else has come in
+    /// front of the app.
+    pub fn hold(&mut self) {
+        if self.was_in_play {
+            self.state = State::Menu;
+        }
+    }
+
     /// Back to not paused, for when the game is left or changed.
     pub fn reset(&mut self) {
         self.state = State::Off;
@@ -166,6 +200,7 @@ impl Pauser {
     pub fn render(&self, g: &mut Shapes) {
         let (w, h, u) = (g.w, g.h, g.unit());
         match self.state {
+            State::Off if self.was_in_play && device::touch() => self.draw_pause(g),
             State::Off => {}
             State::Away(who) => {
                 ui::veil(g, 1.0);
@@ -174,9 +209,10 @@ impl Pauser {
                     Some(player) => (format!("PLAYER {}, STEP BACK INTO YOUR SIDE", player + 1), PLAYER_COLORS[player as usize % 2]),
                     None => ("STEP BACK INTO VIEW".to_string(), AMBER),
                 };
-                g.text_centered(w / 2.0, 400.0 * u, 4.0 * u, &line, rgb(color, 1.0));
-                g.text_centered(w / 2.0, 470.0 * u, 2.5 * u, "THE ROUND CARRIES ON WHEN YOUR HANDS ARE BACK", rgb(MUTED, 1.0));
-                g.text_centered(w / 2.0, 520.0 * u, 2.2 * u, "ESC = MORE CHOICES", rgb(ui::DIM, 1.0));
+                ui::words(g, 400.0 * u, 4.0 * u, &line, rgb(color, 1.0));
+                ui::words(g, 470.0 * u, 2.5 * u, "THE ROUND CARRIES ON WHEN YOUR HANDS ARE BACK", rgb(MUTED, 1.0));
+                let more = if device::touch() { "TAP FOR MORE CHOICES" } else { "ESC = MORE CHOICES" };
+                ui::words(g, 520.0 * u, 2.2 * u, more, rgb(ui::DIM, 1.0));
             }
             State::Menu => {
                 ui::veil(g, 1.0);
@@ -184,7 +220,7 @@ impl Pauser {
                 paused(g);
                 self.resume.draw(g, "RESUME", CYAN, INK);
                 ui::draw_back(g, &self.library, "LIBRARY");
-                g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, "CLICK A BUTTON   RETURN = RESUME   ESC = LIBRARY", rgb(MUTED, 1.0));
+                ui::keys_centered(g, w / 2.0, 620.0 * u, 2.2 * u, "CLICK A BUTTON   RETURN = RESUME   ESC = LIBRARY", rgb(MUTED, 1.0));
             }
             State::Resuming(left) => {
                 g.rect(0.0, 0.0, w, h, rgb(0x080A0E, 0.4));
@@ -196,6 +232,21 @@ impl Pauser {
                 g.shine(w / 2.0, 454.0 * u, 260.0 * u, 260.0 * u, rgb(CYAN, 0.25));
                 g.title(w / 2.0, 454.0 * u - 3.5 * px, px, &count.to_string(), rgb(0xFFFFFF, 1.0), rgb(CYAN, 1.0), rgb(0x0B2338, 1.0));
             }
+        }
+    }
+}
+
+impl Pauser {
+    /// Two bars on a dark round button, seen through where the camera picture
+    /// or a game is behind it.
+    fn draw_pause(&self, g: &mut Shapes) {
+        let b = &self.pause;
+        let (cx, cy, r) = (b.x + b.w / 2.0, b.y + b.h / 2.0, b.w * 0.36);
+        g.circle(cx, cy, r, rgb(0x0B0E16, 0.62));
+        g.arc(cx, cy, r, r * 0.06, 1.0, rgb(PAPER, 0.4));
+        for side in [-1.0, 1.0] {
+            let (wide, tall) = (r * 0.24, r * 0.84);
+            g.rrect(cx + side * r * 0.26 - wide / 2.0, cy - tall / 2.0, wide, tall, wide * 0.35, rgb(PAPER, 0.95));
         }
     }
 }
