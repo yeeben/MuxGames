@@ -180,6 +180,66 @@ each game and mode at each difficulty, with the chosen difficulty in
 `level.txt` beside them. The songs added to Dance Routine are in the `songs`
 folder there.
 
+## On an iPhone or iPad
+
+The same games run as an iPhone and iPad app, built from the same code. It is
+one app for both, held sideways, for iOS 17 or newer.
+
+![The library on an iPhone](docs/ios-iphone.png)
+![Hurdles on an iPad](docs/ios-ipad.png)
+
+**It has only been run in Apple's simulator, which has no camera.** See
+[Not tried on a real iPhone or iPad](#not-tried-on-a-real-iphone-or-ipad).
+
+Besides what the Mac app needs, building it takes full Xcode (it was built with
+27.3) and Rust's support for iOS:
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+```
+
+To try it in the simulator, open the project, pick a simulated iPhone or iPad
+at the top of Xcode's window, and press Run:
+
+```bash
+open ios/MotionArcade.xcodeproj
+```
+
+A finger on the screen stands in for a player there: a hand, a body and a face
+follow it, and stay where it left them.
+
+To put it on a real iPhone or iPad, Apple wants to know who signs it. Add your
+Apple Account in Xcode's settings, then make a file named
+`ios/Local.xcconfig`, which git leaves out, with these two lines:
+
+```
+DEVELOPMENT_TEAM = the ten letters and digits of your team
+PRODUCT_BUNDLE_IDENTIFIER = a name nobody else has used, such as com.example.motionarcade
+```
+
+Then plug the device in, pick it at the top of Xcode's window and press Run.
+The device asks for Developer Mode to be turned on, and the app asks for camera
+access.
+
+Stand the device up sideways, where the front camera sees you from an arm's
+length away or more, or all of you for the games played with the whole body.
+
+What is different from the Mac app:
+
+- Everything is tapped. In the library, swipe or tap the arrows to turn the
+  page, and tap SOUND to turn the sound off.
+- A round has a pause button in the bottom right corner. While a round waits
+  for its players to come back, a tap anywhere opens the pause screen.
+- Leaving the app pauses the round.
+- A tap on the small panel in the bottom left corner shows the tracking and
+  sound numbers.
+- Dance Routine plays the app's own tune only. Adding a song needs yt-dlp and
+  ffmpeg, which cannot run there.
+- The games are built into the app, as iOS does not let an app load code it
+  was not built with. So `arcade install` and hot reload are for the Mac only.
+- On an iPhone the library has larger cards and its buttons in one row, and
+  everything keeps clear of the camera at the end of the screen.
+
 ## Starting a round
 
 Picking a game opens its start screen at once. There is no check of where you
@@ -1457,6 +1517,14 @@ changing its numbers:
 cargo test --release -p pose-match -- --ignored --nocapture
 ```
 
+To play the same rounds on the screen of an iPhone or iPad, worked by touch,
+add `--screen iphone`, `--screen ipad` or `--screen ipad-large`. It goes with
+`--only`, which plays just the games named:
+
+```bash
+cargo run --release -p arcade-check -- runs/iphone --only blade-rush,pause --screen iphone
+```
+
 ## Filming the games
 
 To film a few seconds of a game, for the clips in the
@@ -1489,6 +1557,8 @@ seconds of which round are filmed is set in `CLIPS`, at the top of
 | `src/bodies.rs` | Gives each body in view an id that stays the same from frame to frame |
 | `src/capture.rs` | Camera and Apple Vision hand, body and face tracking (hands from the M0 spike) |
 | `src/tracker.rs` | Smooths and predicts a fingertip or palm into a cursor; places a hand from its knuckles, wrist or forearm when the fingers cannot be read; reads gestures |
+| `src/ios.rs` | What only the iPhone and iPad app needs: its window, how much of the screen is covered, and keeping the screen on |
+| `src/stand_in.rs` | The player that follows a finger in the iOS simulator |
 | `src/render.rs`, `src/shapes.wgsl` | Draws the camera picture, a game's shapes, and cut-outs of the camera picture on the GPU |
 | `src/lettering.rs` | Makes the texture of letters from the system's font |
 | `src/art.rs`, `src/noise.rs` | Makes games' sheets of pictures, and the roughness of wood, dirt and grass |
@@ -1497,6 +1567,7 @@ seconds of which round are filmed is set in `CLIPS`, at the top of
 | `src/clipboard.rs` | Reads the clipboard when something is pasted |
 | `sdk/` | `arcade-sdk`, what a game is built against: input, shapes, sounds, the shared screens, seats for several players, the poses and how they are judged, jump, step and stroke reading, songs and their beats, the fruit drawings, the manifest reader and the export line |
 | `games/` | The seventeen built-in games, one crate each, with their manifests |
+| `ios/` | The iPhone and iPad app: the list of games linked into it (`src/lib.rs`), the Xcode project, and its icon, which `draw-icon.sh` draws |
 | `cli/` | The `arcade` tool and the template for a new game |
 | `looks/` | Mockups of how every game could look, and what draws them. Not part of the app |
 | `check/` | `arcade-check`, the scripted test rounds: `src/main.rs` has the list of what is run and the rounds of the games played with the body or the face, `src/hands.rs` the hand games, `src/dance.rs` Dance Routine and its music, `src/host.rs` the library, pausing and packages, `src/film.rs` the filming of clips, and `src/stage.rs` what they all use |
@@ -1683,8 +1754,27 @@ of it has been played by a person yet. In particular:
   jump. The camera's delay is allowed for from the measured figure, up to
   0.2 seconds, and may still make a well-timed jump feel late.
 
+### Not tried on a real iPhone or iPad
+
+The iPhone and iPad app was run in the simulator: on an iPhone 17 Pro with iOS
+26.4, and an iPhone 18 Pro and a 13-inch iPad Pro with iOS 27.3. Every game's
+scripted rounds were also played and looked at on those shapes of screen, and
+on that of a smaller iPad. The app builds for a real device, but has never run
+on one. So nobody knows yet:
+
+- whether the front camera's picture arrives the right way up and mirrored,
+  both ways round the device can be held;
+- how fast hands and bodies are tracked, and whether the device gets hot or
+  slows down. The Mac app's timings do not carry over;
+- whether the camera sees enough from where the device stands, above all for
+  the games that need a whole body in view;
+- what happens to the sound after a phone call, and with the silent switch on;
+- whether the games can be read from across a room on a phone.
+
 ## Where it differs from the design document
 
+- The design document is for a Mac app alone. The iPhone and iPad app is an
+  addition, and its games are linked in and not loaded as packages.
 - The motion grid is worked out on the CPU from the camera picture, not in a
   GPU pass.
 - A game's library card picture is drawn by the game's own code. There is no

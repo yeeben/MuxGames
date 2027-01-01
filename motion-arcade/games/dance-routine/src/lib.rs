@@ -25,7 +25,7 @@ use arcade_sdk::music::{Ask, Job, Song};
 use arcade_sdk::party::{self, Roster, Spot};
 use arcade_sdk::poses::{Leniency, Limbs, Pose, Steadiness, judge, legs_in_view};
 use arcade_sdk::ui::{self, AMBER, CYAN, GREEN, PAPER, Phase, Popups, Shell, Standing};
-use arcade_sdk::{Body, Button, Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave};
+use arcade_sdk::{Body, Button, Game, Input, Level, Out, Pointer, Sfx, Shapes, Wave, device};
 
 pub use dancer::Dancer;
 pub use routine::{Call, Routine, Slot};
@@ -547,7 +547,9 @@ impl DanceRoutine {
                 g.text(ui::left_edge(g.w, g.h), 552.0 * u, 2.2 * u, &text, arcade_sdk::rgb(ui::MUTED, 1.0));
             }
         }
-        self.change.draw_quiet(g, "SONGS");
+        if !device::touch() {
+            self.change.draw_quiet(g, "SONGS");
+        }
     }
 }
 
@@ -584,7 +586,10 @@ impl Game for DanceRoutine {
                 }
             }
             Phase::Over { .. } => {
-                self.change.place(ui::left_edge(w, h) + 728.0 * u, 620.0 * u, 260.0 * u, 110.0 * u);
+                // There are no songs to choose from where none can be added.
+                if !device::touch() {
+                    self.change.place(ui::left_edge(w, h) + 728.0 * u, 620.0 * u, 260.0 * u, 110.0 * u);
+                }
                 if self.shell.menus(input, w, h, out) {
                     self.begin();
                 } else if self.change.update(input) || input.typed == Some('s') {

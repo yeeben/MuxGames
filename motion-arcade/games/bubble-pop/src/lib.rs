@@ -11,7 +11,7 @@ mod look;
 use std::collections::HashMap;
 
 use arcade_sdk::{Shapes, rgb};
-use arcade_sdk::{Button, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, distance_to_stretch, note};
+use arcade_sdk::{Button, Game, Gesture, HandPose, Input, Level, Out, Rng, Sfx, Wave, distance_to_stretch, note, device};
 use arcade_sdk::ui::{self, AMBER, INK, MUTED, PANEL, PAPER, Phase, Scores};
 
 const ROUND_SECONDS: f32 = 60.0;
@@ -523,7 +523,7 @@ impl BubblePop {
 
         if self.mode == Mode::ColorMatch {
             let (kw, kh) = (320.0 * u, 134.0 * u);
-            let kx = w - 28.0 * u - kw;
+            let kx = w - ui::edge(g, 28.0) - kw;
             ui::panel(g, kx, 24.0 * u, kw, kh, 20.0 * u, 0.86);
             g.text(kx + 20.0 * u, 42.0 * u, 2.2 * u, self.mode.name(), rgb(MUTED, 1.0));
             for (i, (tint, text)) in [(Tint::Blue, "PINCH POPS BLUE"), (Tint::Pink, "OPEN PALM POPS PINK")].into_iter().enumerate() {
@@ -534,7 +534,7 @@ impl BubblePop {
         }
 
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
     }
 
     fn draw_ready(&self, g: &mut Shapes, input: &Input) {
@@ -557,14 +557,14 @@ impl BubblePop {
             look::draw_bubble(g, w / 2.0 + dx * u, (dy + bob) * u, r * u, tint, 0.0);
         }
         ui::game_name(g, "BUBBLE POP");
-        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, "POP BUBBLES WITH ANY PART OF YOUR HAND.", rgb(PAPER, 1.0));
-        g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, "60 SECONDS   QUICK POPS BUILD A CHAIN   SMALL BUBBLES SCORE MORE", rgb(MUTED, 1.0));
+        ui::words(g, 396.0 * u, 3.5 * u, "POP BUBBLES WITH ANY PART OF YOUR HAND.", rgb(PAPER, 1.0));
+        ui::words(g, 446.0 * u, 2.5 * u, "60 SECONDS   QUICK POPS BUILD A CHAIN   SMALL BUBBLES SCORE MORE", rgb(MUTED, 1.0));
 
         ui::level_line(g, 492.0 * u, input.level);
         ui::players_line(g, 556.0 * u, input);
         if input.players == 2 {
             self.zen.draw(g, "START", 0x3DD9FF, INK);
-            g.text_centered(w / 2.0, self.zen.y + self.zen.h + 16.0 * u, 2.5 * u, "PLAYER 1 POPS BLUE ON THE LEFT   PLAYER 2 POPS PINK ON THE RIGHT", rgb(MUTED, 1.0));
+            ui::words(g, self.zen.y + self.zen.h + 16.0 * u, 2.5 * u, "PLAYER 1 POPS BLUE ON THE LEFT   PLAYER 2 POPS PINK ON THE RIGHT", rgb(MUTED, 1.0));
         } else {
             self.zen.draw(g, "ZEN", 0x3DD9FF, INK);
             self.color.draw(g, "COLOR MATCH", PINK, PINK_INK);
@@ -572,14 +572,14 @@ impl BubblePop {
         let notes = [(&self.zen, "ANY TOUCH POPS", 0), (&self.color, "PINCH = BLUE   OPEN PALM = PINK", 1)];
         for (button, text, index) in notes.into_iter().filter(|_| input.players != 2) {
             let x = button.x + button.w / 2.0;
-            g.text_centered(x, button.y + button.h + 14.0 * u, 2.0 * u, text, rgb(MUTED, 1.0));
+            g.text_centered(x, button.y + button.h + 14.0 * u, 2.0 * device::larger() * u, text, rgb(MUTED, 1.0));
             if let Some(best) = self.scores[index].best() {
-                g.text_centered(x, button.y + button.h + 38.0 * u, 2.0 * u, &format!("BEST {best}"), rgb(0xFFB020, 1.0));
+                g.text_centered(x, button.y + button.h + 42.0 * u, 2.0 * device::larger() * u, &format!("BEST {best}"), rgb(0xFFB020, 1.0));
             }
         }
 
         let hint = if input.players == 2 { "CLICK START, OR PRESS RETURN" } else { "CLICK A MODE, OR PRESS 1 OR 2" };
-        g.text_centered(w / 2.0, 620.0 * u, 2.2 * u, hint, rgb(MUTED, 1.0));
+        ui::keys_centered(g, w / 2.0, 620.0 * u, 2.2 * u, hint, rgb(MUTED, 1.0));
         ui::draw_back(g, &self.library, "LIBRARY");
     }
 

@@ -414,14 +414,14 @@ impl Game for WhackAMole {
                 if self.cheer > 0.0 {
                     ui::callout(g, w / 2.0, 126.0 * u, 5.4 * u, "MOLE IN ONE!", 0x8FE08A, (self.cheer * 4.0).min(1.0));
                 } else if input.cursors.is_empty() {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "RAISE A HAND", rgb(AMBER, 1.0));
                 } else if self.hits == [0; 2] {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "THE MALLET FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "THE MALLET FOLLOWS YOUR PALM", rgb(MUTED, 1.0));
                 } else if self.most_on_one.iter().all(|&most| most < 2) {
-                    g.text_centered(w / 2.0, 130.0 * u, 3.0 * u, "LIFT THE MALLET AND HIT THE SAME MOLE AGAIN", rgb(MUTED, 1.0));
+                    ui::words(g, 130.0 * u, 3.0 * u, "LIFT THE MALLET AND HIT THE SAME MOLE AGAIN", rgb(MUTED, 1.0));
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = PAUSE", None);
+                ui::pause_chip(g);
             }
             Phase::Over { .. } => {
                 look::draw_green(g);

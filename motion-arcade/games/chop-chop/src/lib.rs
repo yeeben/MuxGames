@@ -263,11 +263,14 @@ impl Game for ChopChop {
                 }
                 if self.two {
                     ui::versus_scores(g, self.score, None);
-                    // Between the clock and player 2's score.
-                    ui::mirror(g, (w / 2.0 + 270.0 * u + w - 278.0 * u) / 2.0 - 68.0 * u, 36.0 * u, 136.0 * u, 85.0 * u, 0xC98A4A);
+                    // Between the clock and player 2's score, or under that on a
+                    // screen with no room there.
+                    let (from, to) = (w / 2.0 + 270.0 * u, w - ui::edge(g, 28.0) - 250.0 * u);
+                    let (x, y) = if to - from > 160.0 * u { ((from + to) / 2.0 - 68.0 * u, 36.0 * u) } else { (w - ui::edge(g, 28.0) - 136.0 * u, 184.0 * u) };
+                    ui::mirror(g, x, y, 136.0 * u, 85.0 * u, 0xC98A4A);
                 } else {
                     self.shell.draw_score(g, self.score[0]);
-                    ui::mirror(g, w - 274.0 * u, 34.0 * u, 230.0 * u, 144.0 * u, 0xC98A4A);
+                    ui::mirror(g, w - ui::edge(g, 44.0) - 230.0 * u, 34.0 * u, 230.0 * u, 144.0 * u, 0xC98A4A);
                 }
                 ui::timer_bar(g, if self.countdown > 0.0 { ROUND_SECONDS } else { ROUND_SECONDS - self.clock }, ROUND_SECONDS);
                 let (lines, chalk) = if input.cursors.is_empty() {
@@ -292,7 +295,7 @@ impl Game for ChopChop {
                     ui::callout(g, w / 2.0, 330.0 * u, 18.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
                 }
                 ui::tracking_chip(g, input);
-                ui::chip(g, true, "ESC = PAUSE", None);
+                ui::pause_chip(g);
             }
             Phase::Over { .. } => {
                 look::draw_kitchen(g);

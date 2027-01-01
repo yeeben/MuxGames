@@ -1,5 +1,5 @@
 [workspace]
-members = ["sdk", "games/*", "check", "cli"]
+members = ["sdk", "games/*", "check", "cli", "ios"]
 resolver = "3"
 
 # The host: the app itself. The games are not linked into it; it loads them

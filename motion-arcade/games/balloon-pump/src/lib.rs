@@ -296,11 +296,11 @@ impl BalloonPump {
         }
 
         ui::timer_bar(g, if self.countdown > 0.0 { t.seconds } else { t.seconds - self.clock }, t.seconds);
-        ui::mirror(g, w - 274.0 * u, 34.0 * u, 230.0 * u, 144.0 * u, 0xC8743A);
+        ui::mirror(g, w - ui::edge(g, 44.0) - 230.0 * u, 34.0 * u, 230.0 * u, 144.0 * u, 0xC8743A);
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b} STEPS A MINUTE"));
-            ui::panel(g, 28.0 * u, 34.0 * u, Shapes::text_width(2.4 * u, &best) + 40.0 * u, 50.0 * u, 16.0 * u, 0.86);
-            g.text(48.0 * u, 50.0 * u, 2.4 * u, &best, rgb(PAPER, 1.0));
+            ui::panel(g, ui::edge(g, 28.0), 34.0 * u, Shapes::text_width(2.4 * u, &best) + 40.0 * u, 50.0 * u, 16.0 * u, 0.86);
+            g.text(ui::edge(g, 28.0) + 20.0 * u, 50.0 * u, 2.4 * u, &best, rgb(PAPER, 1.0));
         }
         if self.countdown > 0.0 {
             ui::callout(g, w / 2.0, 220.0 * u, 20.0 * u, &format!("{}", self.countdown.ceil() as u32), PAPER, 1.0);
@@ -318,7 +318,7 @@ impl BalloonPump {
             ui::callout(g, w / 2.0, 130.0 * u, 3.8 * u, text, color, 1.0);
         }
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
     }
 }
 

@@ -1,12 +1,15 @@
 //! The set-up screen, for a grown-up with a mouse and a keyboard: choose a
 //! song or paste a link to a new one, hear whether the clicks land on its
 //! beat, and put them right if they do not.
+//!
+//! An iPhone or an iPad cannot run the tool that fetches a song, so there it is
+//! a plain start screen for the tune that comes with the game.
 
 use std::sync::Arc;
 
 use arcade_sdk::music::{Ask, BUILT_IN, Job, Song, UNSURE, plain};
 use arcade_sdk::ui::{self, AMBER, CARD, CYAN, DIM, GREEN, INK, MUTED, PANEL, PAPER};
-use arcade_sdk::{Button, Input, Level, Out, Sfx, Shapes, Wave, rgb};
+use arcade_sdk::{Button, Input, Level, Out, Sfx, Shapes, Wave, device, rgb};
 
 use crate::routine::Routine;
 use crate::{AHEAD, stage, tuning};
@@ -161,6 +164,9 @@ impl Setup {
         let x0 = ui::left_edge(w, h);
         self.buttons.iter_mut().for_each(|button| button.place(0.0, 0.0, 0.0, 0.0));
         let [start, library] = &mut self.buttons[..2] else { unreachable!() };
+        if device::touch() {
+            return ui::place_back_and_main(library, start, w / 2.0, 730.0 * u, 360.0 * u, 110.0 * u, h);
+        }
         ui::place_back_and_main(library, start, w / 2.0, 742.0 * u, 360.0 * u, 100.0 * u, h);
         self.at_mut(Press::Paste).place(x0 + 24.0 * u, 594.0 * u, 472.0 * u, 74.0 * u);
         for (i, row) in self.rows.iter_mut().enumerate() {
@@ -447,7 +453,36 @@ fn small(g: &mut Shapes, button: &Button, label: &str, fill: u32, ink: u32, work
 const QUIET: u32 = 0x2C3442;
 
 impl Setup {
+    /// The start screen where no song can be added.
+    fn draw_front(&self, g: &mut Shapes, input: &Input, best: Option<u32>) {
+        let (w, h, u) = (g.w, g.h, g.unit());
+        stage::draw_empty(g, 0.0, input.now);
+        g.rect(0.0, 0.0, w, h, rgb(0x0C0818, 0.6));
+        stage::draw_trio(g, w / 2.0, 196.0 * u, 150.0 * u, 26.0 * u, input.now);
+        ui::game_name(g, "DANCE ROUTINE");
+        ui::words(g, 396.0 * u, 3.5 * u, "BE IN EACH POSE WHEN IT LANDS ON THE BEAT.", rgb(PAPER, 1.0));
+        let (rules, color) = match (&self.plan, self.note, &input.music.job) {
+            (.., Job::Failed(why)) => (plain(why, 80), AMBER),
+            (_, Some(note), _) => (note.to_string(), AMBER),
+            (Some((_, _, Some(plan))), ..) => (summary(plan, input), MUTED),
+            _ => ("ONE MOMENT".to_string(), MUTED),
+        };
+        ui::words(g, 446.0 * u, 2.5 * u, &rules, rgb(color, 1.0));
+        if let Some(best) = best {
+            g.text_centered(w / 2.0, 500.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
+        }
+        let (people, color) = people(input);
+        ui::words(g, 556.0 * u, 2.4 * u, &people, rgb(color, 1.0));
+        ui::level_line(g, 628.0 * u, input.level);
+        ui::draw_back(g, self.at(Press::Library), "LIBRARY");
+        self.at(Press::Start).draw(g, "START", CYAN, INK);
+        ui::tracking_chip(g, input);
+    }
+
     pub fn draw(&self, g: &mut Shapes, input: &Input, best: Option<u32>) {
+        if device::touch() {
+            return self.draw_front(g, input, best);
+        }
         let (w, h, u) = (g.w, g.h, g.unit());
         let x0 = ui::left_edge(w, h);
         stage::draw_empty(g, 0.0, input.now);
@@ -457,11 +492,7 @@ impl Setup {
         g.text(x0, 122.0 * u, 2.4 * u, "BE IN EACH POSE WHEN IT LANDS ON THE BEAT", rgb(MUTED, 1.0));
         let right = x0 + 1200.0 * u;
         g.text_right(right, 56.0 * u, 2.4 * u, &format!("DIFFICULTY: {}", input.level.name()), rgb(ui::level_color(input.level), 1.0));
-        let (people, color) = match input.bodies.len() {
-            0 => ("NOBODY IN VIEW YET".to_string(), AMBER),
-            1 => ("1 PERSON IN VIEW".to_string(), GREEN),
-            n => (format!("{n} PEOPLE IN VIEW, UP TO 4 DANCE"), GREEN),
-        };
+        let (people, color) = people(input);
         g.text_right(right, 88.0 * u, 2.4 * u, &people, rgb(color, 1.0));
         if let Some(best) = best {
             g.text_right(right, 120.0 * u, 2.4 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
@@ -663,6 +694,15 @@ impl Setup {
             let at = x + (input.music.at / song.seconds.max(1.0)) as f32 * wide;
             g.rect(at - 1.5 * u, y - 5.0 * u, 3.0 * u, tall + 10.0 * u, rgb(AMBER, 1.0));
         }
+    }
+}
+
+/// How many the camera sees, in words, and the colour to say it in.
+fn people(input: &Input) -> (String, u32) {
+    match input.bodies.len() {
+        0 => ("NOBODY IN VIEW YET".to_string(), AMBER),
+        1 => ("1 PERSON IN VIEW".to_string(), GREEN),
+        n => (format!("{n} PEOPLE IN VIEW, UP TO 4 DANCE"), GREEN),
     }
 }
 

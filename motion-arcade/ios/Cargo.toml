@@ -1,0 +1,28 @@
+[package]
+name = "motion-arcade-ios"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+description = "Motion Arcade for iPhone and iPad: the app with every built-in game linked in. Built by the Xcode project beside this file."
+
+[dependencies]
+arcade-sdk = { path = "../sdk" }
+motion-arcade = { path = ".." }
+balloon-pump = { path = "../games/balloon-pump" }
+blade-rush = { path = "../games/blade-rush" }
+bubble-pop = { path = "../games/bubble-pop" }
+catch = { path = "../games/catch" }
+chop-chop = { path = "../games/chop-chop" }
+dance-routine = { path = "../games/dance-routine" }
+dodge = { path = "../games/dodge" }
+drum-roll = { path = "../games/drum-roll" }
+goalie = { path = "../games/goalie" }
+hippo-chomp = { path = "../games/hippo-chomp" }
+hurdles = { path = "../games/hurdles" }
+jump-rope = { path = "../games/jump-rope" }
+open-wide = { path = "../games/open-wide" }
+pose-match = { path = "../games/pose-match" }
+red-light = { path = "../games/red-light" }
+volleyball = { path = "../games/volleyball" }
+whack-a-mole = { path = "../games/whack-a-mole" }

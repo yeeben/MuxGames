@@ -457,11 +457,11 @@ impl Hurdles {
         ui::panel(g, bar_x - 20.0 * u, 34.0 * u, bar_w + 40.0 * u, 78.0 * u, 20.0 * u, 0.95);
         ui::meter(g, bar_x, 52.0 * u, bar_w, bar_h, self.passed as f32 / self.times.len().max(1) as f32, AMBER);
         let text = if self.passed >= self.times.len() { "TO THE FINISH".to_string() } else { format!("HURDLE {} OF {}", self.passed + 1, self.times.len()) };
-        g.text_centered(w / 2.0, 80.0 * u, 3.0 * u, &text, rgb(PAPER, 1.0));
+        ui::words(g, 80.0 * u, 3.0 * u, &text, rgb(PAPER, 1.0));
         if self.players.len() == 1 {
             let best = self.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-            ui::panel(g, 28.0 * u, 42.0 * u, Shapes::text_width(2.4 * u, &best) + 40.0 * u, 52.0 * u, 16.0 * u, 0.95);
-            g.text(48.0 * u, 60.0 * u, 2.4 * u, &best, rgb(MUTED, 1.0));
+            ui::panel(g, ui::edge(g, 28.0), 42.0 * u, Shapes::text_width(2.4 * u, &best) + 40.0 * u, 52.0 * u, 16.0 * u, 0.95);
+            g.text(ui::edge(g, 28.0) + 20.0 * u, 60.0 * u, 2.4 * u, &best, rgb(MUTED, 1.0));
         }
         // The players as the camera sees them, tagged so each knows their lane.
         let heads: Vec<(Spot, String, u32)> = self
@@ -491,7 +491,7 @@ impl Hurdles {
             g.text_centered(w / 2.0, 140.0 * u, 2.8 * u, text, rgb(color, 1.0));
         }
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
     }
 }
 

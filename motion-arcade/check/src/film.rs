@@ -11,7 +11,7 @@ use arcade_sdk::figure::{Cast, Figure};
 use arcade_sdk::poses::AT_REST;
 use arcade_sdk::{Body, Cursor, Face, Game, Input, Shapes, party, rgb};
 
-use crate::stage::{DT, HEIGHT, HAIR, Recorder, WIDTH, draw_people, draw_room};
+use crate::stage::{DT, HEIGHT, HAIR, Recorder, width, draw_people, draw_room};
 
 /// Pictures a second. `film.sh` plays them back at the same speed.
 const FPS: f32 = 20.0;
@@ -108,7 +108,7 @@ impl Recorder<'_> {
         }
         film.frames += 1;
         let name = format!("{:04}", film.frames);
-        let (w, h) = (WIDTH as f32, HEIGHT as f32);
+        let (w, h) = (width() as f32, HEIGHT as f32);
         let mut room = Shapes::new(w, h);
         draw_room(&mut room);
         if !film.people.is_empty() {
@@ -156,7 +156,7 @@ struct HandPlayer {
 
 impl Default for HandPlayer {
     fn default() -> Self {
-        let x = WIDTH as f32 * 0.5;
+        let x = width() as f32 * 0.5;
         Self { x, palms: [Self::rest(x, 0), Self::rest(x, 1)] }
     }
 }

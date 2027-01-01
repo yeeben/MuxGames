@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Shapes, mix, rgb, shade};
+use crate::{Shapes, device, mix, rgb, shade};
 use crate::{Button, Input, Level, Out, Sfx, Wave, note};
 
 pub const CYAN: u32 = 0x3DD9FF;
@@ -224,16 +224,25 @@ pub fn veil(g: &mut Shapes, alpha: f32) {
 /// A game's name across its start screen, 250 design units from the top.
 pub fn game_name(g: &mut Shapes, name: &str) {
     let (w, u) = (g.w, g.unit());
-    let px = (16.0f32).min(1300.0 / Shapes::title_width(1.0, name).max(1.0)) * u;
+    let room = (1300.0 * u).min(w - 2.0 * edge(g, 28.0));
+    let px = (16.0 * u).min(room / Shapes::title_width(1.0, name).max(1.0));
     g.shine(w / 2.0, 306.0 * u, 620.0 * u, 150.0 * u, rgb(0xFFB35C, 0.12));
     g.title(w / 2.0, 250.0 * u, px, name, rgb(TITLE[0], 1.0), rgb(TITLE[1], 1.0), rgb(TITLE[2], 1.0));
+}
+
+/// A line of words across the middle of a start screen, larger on a phone,
+/// and smaller if it would not fit between the edges.
+pub fn words(g: &mut Shapes, y: f32, px: f32, text: &str, color: [f32; 4]) {
+    let room = g.w - 2.0 * edge(g, 28.0);
+    let px = (px * device::larger()).min(room / Shapes::text_width(1.0, text).max(1.0));
+    g.text_centered(g.w / 2.0, y, px, text, color);
 }
 
 /// A line naming the level, centred at `y`, for a start screen.
 pub fn level_line(g: &mut Shapes, y: f32, level: Level) {
     let u = g.unit();
     let text = format!("DIFFICULTY: {}", level.name());
-    let px = 2.2 * u;
+    let px = 2.2 * device::larger() * u;
     let width = Shapes::text_width(px, &text) + 36.0 * u;
     let (x, tall) = (g.w / 2.0 - width / 2.0, 20.0 * u + 7.0 * px);
     g.fade_rrect(x, y - 10.0 * u, width, tall, tall / 2.0, rgb(0x0A0E17, 0.75), rgb(level_color(level), 0.22));
@@ -247,14 +256,45 @@ pub fn left_edge(w: f32, h: f32) -> f32 {
     (w / 2.0 - 600.0 * u).max(40.0 * u)
 }
 
+/// How far in from the left or the right edge of the screen something goes that
+/// is `units` from it where nothing is covered: further on a phone, to be clear
+/// of its camera and its corners.
+pub fn edge(g: &Shapes, units: f32) -> f32 {
+    let u = g.unit();
+    (units * u).max(device::side() + 8.0 * u)
+}
+
+/// A line that says which keys do what. Without keys there is nothing to say.
+pub fn keys_line(g: &mut Shapes, x: f32, y: f32, px: f32, text: &str, color: [f32; 4]) {
+    if !device::touch() {
+        g.text(x, y, px, text, color);
+    }
+}
+
+/// The same, centred on `x`.
+pub fn keys_centered(g: &mut Shapes, x: f32, y: f32, px: f32, text: &str, color: [f32; 4]) {
+    if !device::touch() {
+        g.text_centered(x, y, px, text, color);
+    }
+}
+
+/// During a round: the key that pauses it. On a touch screen the host has a
+/// button there.
+pub fn pause_chip(g: &mut Shapes) {
+    if !device::touch() {
+        chip(g, true, "ESC = PAUSE", None);
+    }
+}
+
 /// A small dark pill of text in a bottom corner. `dot` adds a status light.
 pub fn chip(g: &mut Shapes, right: bool, text: &str, dot: Option<u32>) {
     let (w, h, u) = (g.w, g.h, g.unit());
     let px = 2.0 * u;
     let pad = 16.0 * u;
     let width = Shapes::text_width(px, text) + pad * 2.0 + if dot.is_some() { 20.0 * u } else { 0.0 };
-    let x = if right { w - 48.0 * u - width } else { 48.0 * u };
-    let y = h - 36.0 * u - 34.0 * u;
+    let x = if right { w - edge(g, 48.0) - width } else { edge(g, 48.0) };
+    // On an iPad's squarer screen the buttons reach over it, so it goes lower.
+    let y = h - if w < 1300.0 * u { 14.0 } else { 36.0 } * u - 34.0 * u;
     g.fade_rrect(x, y, width, 34.0 * u, 17.0 * u, rgb(0x252D3D, 0.82), rgb(PANEL, 0.86));
     g.outline(x, y, width, 34.0 * u, 17.0 * u, 1.2 * u, rgb(0xC9DBFF, 0.12));
     let mut text_x = x + pad;
@@ -311,9 +351,9 @@ pub fn draw_back(g: &mut Shapes, back: &Button, label: &str) {
 pub fn players_line(g: &mut Shapes, y: f32, input: &Input) {
     let u = g.unit();
     if input.players == 2 {
-        g.text_centered(g.w / 2.0, y, 3.0 * u, "2 PLAYERS IN VIEW: LEFT HALF AGAINST RIGHT HALF", rgb(PAPER, 1.0));
+        words(g, y, 3.0 * u, "2 PLAYERS IN VIEW: LEFT HALF AGAINST RIGHT HALF", rgb(PAPER, 1.0));
     } else {
-        g.text_centered(g.w / 2.0, y, 2.4 * u, "1 PLAYER. WITH TWO OF YOU IN VIEW, IT IS LEFT HALF AGAINST RIGHT HALF.", rgb(MUTED, 1.0));
+        words(g, y, 2.4 * u, "1 PLAYER. WITH TWO OF YOU IN VIEW, IT IS LEFT HALF AGAINST RIGHT HALF.", rgb(MUTED, 1.0));
     }
 }
 
@@ -375,7 +415,8 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
     }
 
     // Top five. This round's row is highlighted if it made the list.
-    let panel_w = 440.0 * u;
+    // Beside the three boxes, which leave it less room on a squarer screen.
+    let panel_w = (440.0 * u).min(w - 40.0 * u - (x0 + 716.0 * u));
     let px0 = (x0 + 760.0 * u).min(w - panel_w - 40.0 * u);
     panel(g, px0, 90.0 * u, panel_w, 434.0 * u, 24.0 * u, 1.0);
     g.text(px0 + 28.0 * u, 118.0 * u, 3.0 * u, "TOP 5 ROUNDS", rgb(PAPER, 1.0));
@@ -395,7 +436,7 @@ pub fn draw_results(g: &mut Shapes, r: &Results) {
         g.text_right(px0 + panel_w - 34.0 * u, text_y, 3.0 * u, &score.to_string(), rgb(if mine { INK } else { PAPER }, 1.0));
     }
 
-    g.text(x0, 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+    keys_line(g, x0, 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
 /// A button was selected.
@@ -542,8 +583,8 @@ impl Shell {
         let (w, u) = (g.w, g.unit());
         veil(g, 0.85);
         game_name(g, front.title);
-        g.text_centered(w / 2.0, 396.0 * u, 3.5 * u, front.tagline, rgb(PAPER, 1.0));
-        g.text_centered(w / 2.0, 446.0 * u, 2.5 * u, front.rules, rgb(MUTED, 1.0));
+        words(g, 396.0 * u, 3.5 * u, front.tagline, rgb(PAPER, 1.0));
+        words(g, 446.0 * u, 2.5 * u, front.rules, rgb(MUTED, 1.0));
         if let Some(best) = self.scores.best().filter(|_| input.players != 2) {
             g.text_centered(w / 2.0, 500.0 * u, 3.0 * u, &format!("BEST {best}"), rgb(AMBER, 1.0));
         }
@@ -552,7 +593,7 @@ impl Shell {
         }
         level_line(g, 628.0 * u, input.level);
         self.start.draw(g, "START", CYAN, INK);
-        g.text_centered(w / 2.0, 690.0 * u, 2.2 * u, "CLICK START, OR PRESS RETURN", rgb(MUTED, 1.0));
+        keys_centered(g, w / 2.0, 690.0 * u, 2.2 * u, "CLICK START, OR PRESS RETURN", rgb(MUTED, 1.0));
         draw_back(g, &self.library, "LIBRARY");
         // How many hands the camera sees, so players can tell before they start.
         tracking_chip(g, input);
@@ -577,16 +618,19 @@ pub fn score_panel(g: &mut Shapes, score: u32, best: Option<u32>) {
     let u = g.unit();
     let text = score.to_string();
     let width = Shapes::text_width(10.0 * u, &text).max(150.0 * u);
-    panel(g, 28.0 * u, 24.0 * u, width + 40.0 * u, 134.0 * u, 20.0 * u, 0.86);
-    figures(g, 48.0 * u, 42.0 * u, 9.4 * u, &text, rgb(0xFFE9B8, 1.0));
+    let x = edge(g, 28.0);
+    panel(g, x, 24.0 * u, width + 40.0 * u, 134.0 * u, 20.0 * u, 0.86);
+    figures(g, x + 20.0 * u, 42.0 * u, 9.4 * u, &text, rgb(0xFFE9B8, 1.0));
     let best = best.map_or("NO BEST YET".to_string(), |best| format!("BEST {best}"));
-    g.text(48.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
+    g.text(x + 20.0 * u, 126.0 * u, 2.5 * u, &best, rgb(MUTED, 1.0));
 }
 
 /// The round's time left as a bar and a clock, top centre.
 pub fn timer_bar(g: &mut Shapes, time_left: f32, total: f32) {
     let (w, u) = (g.w, g.unit());
-    let (bar_w, bar_h) = (500.0 * u, 14.0 * u);
+    // Between the players' rows of hearts, however near each other they are.
+    let bar_w = (500.0 * u).min(w - 2.0 * (edge(g, 28.0) + 428.0 * u));
+    let bar_h = 14.0 * u;
     let bar_x = w / 2.0 - bar_w / 2.0;
     panel(g, bar_x - 20.0 * u, 34.0 * u, bar_w + 40.0 * u, 78.0 * u, 20.0 * u, 0.8);
     let color = if time_left < 10.0 { 0xFF6B81 } else { CYAN };
@@ -597,7 +641,7 @@ pub fn timer_bar(g: &mut Shapes, time_left: f32, total: f32) {
 
 /// Lives as hearts, top right. Lost ones are greyed out.
 pub fn hearts(g: &mut Shapes, lives: u32, of: u32) {
-    let (w, u) = (g.w, g.unit());
+    let (w, u) = (g.w - edge(g, 28.0) + 28.0 * g.unit(), g.unit());
     panel(g, w - 70.0 * u - (of - 1) as f32 * 58.0 * u - 36.0 * u, 26.0 * u, of as f32 * 58.0 * u + 14.0 * u, 74.0 * u, 20.0 * u, 0.8);
     for i in 0..of {
         let x = w - 70.0 * u - (of - 1 - i) as f32 * 58.0 * u;
@@ -730,7 +774,7 @@ pub fn versus_scores(g: &mut Shapes, scores: [u32; 2], lives: Option<([u32; 2], 
         // With hearts to fit in, the score is a little smaller.
         let (size, tall) = if lives.is_some() { (8.0, 146.0) } else { (10.0, 134.0) };
         let width = Shapes::text_width(size * u, &text).max(210.0 * u) + 40.0 * u;
-        let x = if player == 0 { 28.0 * u } else { w - 28.0 * u - width };
+        let x = if player == 0 { edge(g, 28.0) } else { w - edge(g, 28.0) - width };
         panel(g, x, 24.0 * u, width, tall * u, 20.0 * u, 0.86);
         g.rrect(x + 6.0 * u, 44.0 * u, 7.0 * u, (tall - 40.0) * u, 3.5 * u, rgb(PLAYER_COLORS[player], 1.0));
         g.text(x + 24.0 * u, 34.0 * u, 2.5 * u, &format!("PLAYER {}", player + 1), rgb(PLAYER_COLORS[player], 1.0));
@@ -770,7 +814,7 @@ pub fn draw_versus(g: &mut Shapes, heading: &str, scores: [u32; 2], rows: &[(&st
             g.text_right(x + 230.0 * u, y, 3.5 * u, &values[player], rgb(PAPER, 1.0));
         }
     }
-    g.text(left_edge(w, h), 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+    keys_line(g, left_edge(w, h), 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
 /// Who won, in the winner's colour with a glow behind it.
@@ -831,7 +875,7 @@ pub fn draw_standings(g: &mut Shapes, heading: &str, standings: &[Standing]) {
         let score = standing.score.to_string();
         figures(g, x0 + row_w - 30.0 * u - Shapes::title_width(6.8 * u, &score), middle - 24.0 * u, 6.8 * u, &score, rgb(0xFFE9B8, 1.0));
     }
-    g.text(x0, 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
+    keys_line(g, x0, 760.0 * u, 2.0 * u, "CLICK A BUTTON   RETURN = PLAY AGAIN   ESC = LIBRARY", rgb(DIM, 1.0));
 }
 
 impl Shell {

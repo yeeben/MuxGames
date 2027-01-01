@@ -4,11 +4,14 @@
 //!
 //! Above the cards is the difficulty: three buttons, one per level.
 //!
-//! Everything here is chosen with the mouse or the keyboard. Hands do
-//! nothing on this screen.
+//! Everything here is chosen with the mouse or the keyboard, or by touch.
+//! Hands in front of the camera do nothing on this screen.
+//!
+//! A phone's screen is wide and small, so there the title, the levels and the
+//! page buttons share one row, and the cards are as large as will fit.
 
 use arcade_sdk::ui::{self, AMBER, DIM, INK, MUTED, PAPER, Scores};
-use arcade_sdk::{Button, Grain, Input, Level, Out, Sfx, Shapes, Wave, mix, rgb, shade};
+use arcade_sdk::{Button, Grain, Input, Level, Out, Sfx, Shapes, Wave, device, mix, rgb, shade};
 
 /// Draws a card's picture centred on (`cx`, `cy`), where one unit is `unit` pixels.
 pub type Cover = Box<dyn Fn(&mut Shapes, f32, f32, f32)>;
@@ -30,6 +33,9 @@ pub struct Entry {
 /// The top and the height of the difficulty buttons, in design units.
 const LEVELS_Y: f32 = 124.0;
 const LEVELS_H: f32 = 58.0;
+
+/// The same for the row at the top of a phone's screen.
+const PHONE_ROW: (f32, f32) = (14.0, 92.0);
 
 /// Cards on one page: two rows of three.
 pub const PER_PAGE: usize = 6;
@@ -55,6 +61,9 @@ pub struct Library {
     page: usize,
     previous: Button,
     next: Button,
+    /// Turns the sound off and on, where there is no M key to do it.
+    sound: Button,
+    sound_pressed: bool,
     /// The difficulty every game is played at, and a button for each level.
     level: Level,
     levels: [Button; 3],
@@ -64,6 +73,8 @@ pub struct Library {
     scale: f32,
     /// Seconds for which the last problem card picked stays explained.
     explain: (usize, f32),
+    /// Something the players have to know before any game is any use.
+    pub notice: Option<String>,
 }
 
 impl Library {
@@ -81,12 +92,15 @@ impl Library {
             page: 0,
             previous: Button::new(),
             next: Button::new(),
+            sound: Button::new(),
+            sound_pressed: false,
             level,
             levels: [Button::new(), Button::new(), Button::new()],
             bests: Vec::new(),
             saved,
             scale: 1.0,
             explain: (0, 0.0),
+            notice: None,
         };
         library.set_entries(entries);
         library
@@ -182,11 +196,39 @@ impl Library {
     pub fn update(&mut self, input: &Input, w: f32, h: f32, out: &mut Out) -> Option<usize> {
         let u = h / 900.0;
         let paged = self.pages() > 1;
-        // The difficulty, in a row between the title and the cards.
-        let (level_w, level_gap) = (250.0 * u, 14.0 * u);
-        let levels_x = w / 2.0 - 1.5 * level_w - level_gap;
+        let phone = device::get().phone;
+        let edge = (28.0 * u).max(device::side() + 8.0 * u);
+        let gap = 20.0 * u;
+        // Rows of three cards. With more than one page they are a little
+        // smaller, to make room for the page buttons under them. A phone has
+        // those in the row at the top.
+        self.scale = if phone {
+            ((w - 2.0 * edge - 2.0 * gap) / (1200.0 * u)).min(1.25)
+        } else if paged {
+            244.0 / 270.0
+        } else {
+            1.0
+        };
+        let (card_w, card_h) = (400.0 * u * self.scale, 270.0 * u * self.scale);
+        let top = if phone { 122.0 * u } else { 200.0 * u };
+        let (left, right) = (w / 2.0 - 1.5 * card_w - gap, w / 2.0 + 1.5 * card_w + gap);
+
+        // The difficulty, in a row between the title and the cards, or on a
+        // phone beside the title.
+        let (level_w, level_gap) = (if phone { 190.0 * u } else { 250.0 * u }, 14.0 * u);
+        let levels_x = if phone { left + 426.0 * u } else { w / 2.0 - 1.5 * level_w - level_gap };
+        let (levels_y, levels_h) = if phone { PHONE_ROW } else { (LEVELS_Y, LEVELS_H) };
         for (i, button) in self.levels.iter_mut().enumerate() {
-            button.place(levels_x + i as f32 * (level_w + level_gap), LEVELS_Y * u, level_w, LEVELS_H * u);
+            button.place(levels_x + i as f32 * (level_w + level_gap), levels_y * u, level_w, levels_h * u);
+        }
+        self.sound_pressed = false;
+        if device::touch() {
+            if phone {
+                self.sound.place(right - 454.0 * u, levels_y * u, 120.0 * u, levels_h * u);
+            } else {
+                self.sound.place(w - edge - 200.0 * u, h - 86.0 * u, 200.0 * u, 58.0 * u);
+            }
+            self.sound_pressed = self.sound.update(input);
         }
         let mut chosen = (input.typed == Some('d')).then(|| self.level.next());
         for level in Level::ALL {
@@ -198,12 +240,7 @@ impl Library {
             self.choose_level(level, out);
         }
 
-        // Rows of three, each row centred. With more than one page the cards
-        // are a little smaller, to make room for the page buttons under them.
-        let gap = 20.0 * u;
-        let (top, card_h) = if paged { (200.0 * u, 244.0 * u) } else { (200.0 * u, 270.0 * u) };
-        self.scale = card_h / (270.0 * u);
-        let card_w = 400.0 * u * self.scale;
+        // Each row of cards is centred.
         let shown = self.on_page();
         let count = shown.len();
         // The cards on the other pages too, so that a page is in order on the
@@ -216,8 +253,15 @@ impl Library {
             self.cards[index].place(w / 2.0 - row_w / 2.0 + column as f32 * (card_w + gap), top + row as f32 * (card_h + gap), card_w, card_h);
         }
         let (button_w, button_y) = (360.0 * u, top + 2.0 * card_h + gap + 20.0 * u);
-        self.previous.place(w / 2.0 - 620.0 * u, button_y, button_w, 66.0 * u);
-        self.next.place(w / 2.0 + 620.0 * u - button_w, button_y, button_w, 66.0 * u);
+        if phone {
+            self.previous.place(right - 310.0 * u, levels_y * u, 100.0 * u, levels_h * u);
+            self.next.place(right - 100.0 * u, levels_y * u, 100.0 * u, levels_h * u);
+        } else {
+            // Out to the sides, as far as the screen goes.
+            let out = (620.0 * u).min(w / 2.0 - edge);
+            self.previous.place(w / 2.0 - out, button_y, button_w, 66.0 * u);
+            self.next.place(w / 2.0 + out - button_w, button_y, button_w, 66.0 * u);
+        }
 
         self.explain.1 = (self.explain.1 - input.dt).max(0.0);
         if paged {
@@ -249,10 +293,22 @@ impl Library {
         Some(picked)
     }
 
+    /// The sound button was pressed in the last update.
+    pub fn sound_pressed(&self) -> bool {
+        self.sound_pressed
+    }
+
     pub fn render(&self, g: &mut Shapes, input: &Input, sound: &str) {
-        let (w, u) = (g.w, g.unit());
+        let (w, h, u) = (g.w, g.h, g.unit());
+        let phone = device::get().phone;
         self.draw_room(g);
-        g.title(w / 2.0, 28.0 * u, 7.6 * u, "MOTION ARCADE", rgb(ui::TITLE[0], 1.0), rgb(ui::TITLE[1], 1.0), rgb(ui::TITLE[2], 1.0));
+        let (title_x, title_y, title_px) = if phone {
+            let px = 400.0 * u / Shapes::title_width(1.0, "MOTION ARCADE");
+            (w / 2.0 - 1.5 * 400.0 * u * self.scale - 20.0 * u + 200.0 * u, (PHONE_ROW.0 + PHONE_ROW.1 / 2.0) * u - 3.5 * px, px)
+        } else {
+            (w / 2.0, 28.0 * u, 7.6 * u)
+        };
+        g.title(title_x, title_y, title_px, "MOTION ARCADE", rgb(ui::TITLE[0], 1.0), rgb(ui::TITLE[1], 1.0), rgb(ui::TITLE[2], 1.0));
         let keys = match self.on_page().len() {
             0 => String::new(),
             1 => "PRESS 1".into(),
@@ -261,16 +317,27 @@ impl Library {
         let hint = if self.cards.is_empty() {
             ("NO GAMES FOUND. BUILD AND INSTALL ONE WITH THE ARCADE TOOL, THEN IT WILL SHOW UP HERE.".to_string(), AMBER)
         } else {
-            (format!("CLICK A GAME, OR {keys}"), MUTED)
+            (if device::touch() { "TAP A GAME TO PLAY IT".to_string() } else { format!("CLICK A GAME, OR {keys}") }, MUTED)
         };
-        g.text_centered(w / 2.0, 94.0 * u, 2.5 * u, &hint.0, rgb(hint.1, 1.0));
+        // On a phone it goes under the cards, unless there is more to say there.
+        if !phone {
+            g.text_centered(w / 2.0, 94.0 * u, 2.5 * u, &hint.0, rgb(hint.1, 1.0));
+        } else if self.notice.is_none() {
+            g.text_centered(w / 2.0, h - 62.0 * u, 2.5 * u, &hint.0, rgb(hint.1, 1.0));
+        }
 
         // The difficulty: the chosen level filled in its colour, the others
         // dark, with what the chosen one means to the right.
         let first = &self.levels[0];
         let middle = first.y + first.h / 2.0;
-        g.text_right(first.x - 22.0 * u, middle - 16.0 * u, 2.4 * u, "DIFFICULTY", rgb(PAPER, 1.0));
-        g.text_right(first.x - 22.0 * u, middle + 6.0 * u, 1.8 * u, "KEY D", rgb(DIM, 1.0));
+        if device::touch() {
+            if !phone {
+                g.text_right(first.x - 22.0 * u, middle - 8.0 * u, 2.4 * u, "DIFFICULTY", rgb(PAPER, 1.0));
+            }
+        } else {
+            g.text_right(first.x - 22.0 * u, middle - 16.0 * u, 2.4 * u, "DIFFICULTY", rgb(PAPER, 1.0));
+            g.text_right(first.x - 22.0 * u, middle + 6.0 * u, 1.8 * u, "KEY D", rgb(DIM, 1.0));
+        }
         for level in Level::ALL {
             let b = &self.levels[level as usize];
             let on = level == self.level;
@@ -281,7 +348,7 @@ impl Library {
             g.text_centered(b.x + b.w / 2.0, middle - 3.5 * px, px, level.name(), rgb(if on { INK } else { PAPER }, 1.0));
         }
         let last = &self.levels[2];
-        for (n, line) in wrap(about(self.level), 14).iter().enumerate() {
+        for (n, line) in wrap(about(self.level), 14).iter().enumerate().filter(|_| !phone) {
             g.text(last.x + last.w + 22.0 * u, middle - 18.0 * u + n as f32 * 20.0 * u, 1.8 * u, line, rgb(ui::level_color(self.level), 1.0));
         }
 
@@ -311,7 +378,7 @@ impl Library {
                 }
                 None => {
                     let tagline = entry.tagline.to_uppercase();
-                    let px = (1.8 * cu).min((card.w - 44.0 * cu) / Shapes::text_width(1.0, &tagline).max(1.0));
+                    let px = (1.8 * device::larger() * cu).min((card.w - 44.0 * cu) / Shapes::text_width(1.0, &tagline).max(1.0));
                     g.text_centered(cx, top + 202.0 * cu, px, &tagline, rgb(MUTED, 1.0));
                     let best = self.bests[i].map_or("NOT PLAYED YET".to_string(), |best| format!("BEST {best}"));
                     g.text(card.x + 24.0 * cu, foot_y, foot, &best, rgb(AMBER, 1.0));
@@ -324,9 +391,22 @@ impl Library {
                     }
                 }
             }
-            g.text_right(card.x + card.w - 24.0 * cu, foot_y, foot, &format!("KEY {}", i % PER_PAGE + 1), rgb(DIM, 1.0));
+            if !device::touch() {
+                g.text_right(card.x + card.w - 24.0 * cu, foot_y, foot, &format!("KEY {}", i % PER_PAGE + 1), rgb(DIM, 1.0));
+            }
         }
-        if self.pages() > 1 {
+        if self.pages() > 1 && phone {
+            let (pb, nb) = (&self.previous, &self.next);
+            for (b, way) in [(pb, -1.0), (nb, 1.0)] {
+                b.draw_quiet(g, " ");
+                let (x, y, size) = (b.x + b.w / 2.0, b.y + b.h / 2.0, 18.0 * u);
+                g.line(x - way * size * 0.5, y - size, x + way * size * 0.5, y, 6.0 * u, rgb(PAPER, 1.0));
+                g.line(x + way * size * 0.5, y, x - way * size * 0.5, y + size, 6.0 * u, rgb(PAPER, 1.0));
+            }
+            let (x, y) = ((pb.x + pb.w + nb.x) / 2.0, pb.y + pb.h / 2.0);
+            g.text_centered(x, y - 20.0 * u, 2.0 * u, "PAGE", rgb(MUTED, 1.0));
+            g.text_centered(x, y + 2.0 * u, 2.8 * u, &format!("{} OF {}", self.page + 1, self.pages()), rgb(PAPER, 1.0));
+        } else if self.pages() > 1 {
             self.previous.draw_quiet(g, "PREVIOUS");
             self.next.draw_quiet(g, "NEXT");
             // Chevrons on the outer side of each button.
@@ -344,7 +424,8 @@ impl Library {
                 let color = if page == self.page { rgb(PAPER, 1.0) } else { rgb(DIM, 0.5) };
                 g.ball(x, y - 12.0 * u, 7.5 * u, 7.5 * u, 0.0, color, 0.7);
             }
-            let label = format!("PAGE {} OF {pages}   ARROW KEYS TURN", self.page + 1);
+            let keys = if device::touch() { "" } else { "   ARROW KEYS TURN" };
+            let label = format!("PAGE {} OF {pages}{keys}", self.page + 1);
             g.text_centered(w / 2.0, y + 8.0 * u, 1.8 * u, &label, rgb(DIM, 1.0));
         }
         // Why the problem card last picked cannot be played, in full.
@@ -361,8 +442,32 @@ impl Library {
             }
         }
 
+        if let Some(notice) = &self.notice {
+            let lines = wrap(notice, 44);
+            let (px, step) = (2.2 * u, 25.0 * u);
+            let widest = lines.iter().map(|line| Shapes::text_width(px, line)).fold(0.0, f32::max) + 48.0 * u;
+            let tall = lines.len() as f32 * step + 22.0 * u;
+            let y = h - 18.0 * u - tall;
+            ui::panel(g, w / 2.0 - widest / 2.0, y, widest, tall, 16.0 * u, 1.0);
+            ui::panel(g, w / 2.0 - widest / 2.0, y, widest, tall, 16.0 * u, 1.0);
+            for (n, line) in lines.iter().enumerate() {
+                g.text_centered(w / 2.0, y + 16.0 * u + n as f32 * step, px, line, rgb(AMBER, 1.0));
+            }
+        }
+
         ui::tracking_chip(g, input);
-        ui::chip(g, true, &format!("ESC = QUIT   M = SOUND ({sound})"), None);
+        if !device::touch() {
+            return ui::chip(g, true, &format!("ESC = QUIT   M = SOUND ({sound})"), None);
+        }
+        let b = &self.sound;
+        if phone {
+            b.draw_quiet(g, " ");
+            g.text_centered(b.x + b.w / 2.0, b.y + b.h / 2.0 - 20.0 * u, 2.0 * u, "SOUND", rgb(MUTED, 1.0));
+            g.text_centered(b.x + b.w / 2.0, b.y + b.h / 2.0 + 2.0 * u, 2.8 * u, sound, rgb(PAPER, 1.0));
+        } else {
+            ui::candy(g, b.x, b.y, b.w, b.h, 18.0 * u, rgb(arcade_sdk::QUIET, 1.0));
+            g.text_centered(b.x + b.w / 2.0, b.y + b.h / 2.0 - 3.5 * 2.8 * u, 2.8 * u, &format!("SOUND {sound}"), rgb(PAPER, 1.0));
+        }
     }
 }
 
@@ -430,7 +535,7 @@ impl Library {
         let shown = self.on_page();
         for index in shown.clone().step_by(3) {
             let y = self.cards[index].y + self.cards[index].h - 2.0 * u;
-            let half = 650.0 * u;
+            let half = if device::get().phone { 1.5 * self.cards[index].w + 50.0 * u } else { 650.0 * u };
             g.fade_rect(w / 2.0 - half + 10.0 * u, y + 15.0 * u, 2.0 * half - 20.0 * u, 34.0 * u, rgb(0x000000, 0.5), rgb(0x000000, 0.0));
             draw_board(g, w / 2.0 - half, y, 2.0 * half, 16.0 * u, 1.1);
         }

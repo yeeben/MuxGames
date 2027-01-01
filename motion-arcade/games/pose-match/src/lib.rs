@@ -503,7 +503,8 @@ impl PoseMatch {
                 let alpha = if seat.unseen >= AWAY { 0.45 } else { 1.0 };
                 party::score_row(g, row, of, &seat.tag(), seat.color(), seat.data.score, seat.data.head, None, alpha);
                 let on_left = of.div_ceil(2);
-                let (x, row) = if row < on_left { (0.0, row) } else { (w - 326.0 * u, row - on_left) };
+                let edge = ui::edge(g, 28.0) - 28.0 * u;
+                let (x, row) = if row < on_left { (edge, row) } else { (w - edge - 326.0 * u, row - on_left) };
                 let y = (24.0 + 78.0 * row as f32) * u;
                 if seat.data.matched.is_some() {
                     look::draw_tick(g, x + 298.0 * u, y + 34.0 * u, 16.0 * u);
@@ -532,7 +533,7 @@ impl PoseMatch {
             look::draw_hint(g, text, color);
         }
         ui::tracking_chip(g, input);
-        ui::chip(g, true, "ESC = PAUSE", None);
+        ui::pause_chip(g);
     }
 }
 

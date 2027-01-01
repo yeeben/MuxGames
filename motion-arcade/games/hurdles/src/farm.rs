@@ -424,7 +424,7 @@ pub fn draw_mirror(g: &mut Shapes, heads: &[(Spot, String, u32)]) {
     let (w, h, u) = (g.w, g.h, g.unit());
     let (tall, frame) = (150.0 * u, 11.0 * u);
     let wide = tall * (w / h).min(1.8);
-    let (x, y) = (w - 34.0 * u - frame - wide, 28.0 * u + frame);
+    let (x, y) = (w - arcade_sdk::ui::edge(g, 34.0) - frame - wide, 28.0 * u + frame);
     let (ox, oy, ow, oh) = (x - frame, y - frame, wide + 2.0 * frame, tall + 2.0 * frame);
     g.soft_rrect(ox, oy + 6.0 * u, ow, oh, 14.0 * u, 16.0 * u, rgb(0x000000, 0.5));
     g.fade_rrect(ox, oy, ow, oh, 14.0 * u, rgb(0xB57B45, 1.0), rgb(0x5E3A1C, 1.0));

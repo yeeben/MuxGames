@@ -26,6 +26,14 @@ use arcade_sdk::abi::{self, CoverFn, CreateFn, FingerprintFn};
 use arcade_sdk::manifest::Manifest;
 use arcade_sdk::{Game, Shapes};
 
+/// A game that is linked into the app, where it may not load libraries: what
+/// a package would have held. `ios/src/lib.rs` lists them.
+pub struct BuiltIn {
+    pub manifest: &'static str,
+    pub create: CreateFn,
+    pub cover: CoverFn,
+}
+
 /// A loaded game library's entry points.
 #[derive(Clone, Copy)]
 pub struct Loaded {
@@ -198,6 +206,7 @@ fn open(dir: &Path, generation: u64) -> Package {
 /// Every package the app knows about, kept up to date with the folders
 /// they came from.
 pub struct Packages {
+    /// Empty when the games are part of the app.
     folders: Vec<PathBuf>,
     pub list: Vec<Package>,
     loads: u64,
@@ -224,6 +233,20 @@ impl Packages {
         packages
     }
 
+    /// Games that are part of the app. There are no folders to look in, so
+    /// nothing is ever added or reloaded.
+    pub fn built_in(games: &[BuiltIn]) -> Self {
+        let list = games.iter().enumerate().map(|(i, game)| {
+            let (manifest, state) = match Manifest::parse(game.manifest) {
+                Ok(manifest) => (Some(manifest), State::Ready(Loaded { create: game.create, cover: game.cover })),
+                Err(why) => (None, State::Broken(format!("manifest.toml: {why}"))),
+            };
+            let title = manifest.as_ref().map_or("GAME".to_string(), |manifest| manifest.name.clone());
+            Package { dir: PathBuf::from(&title), title, manifest, state, generation: i as u64, stamp: (None, None) }
+        });
+        Self { folders: Vec::new(), list: list.collect(), loads: games.len() as u64 }
+    }
+
     pub fn folders(&self) -> &[PathBuf] {
         &self.folders
     }
@@ -240,6 +263,9 @@ impl Packages {
     /// files have changed, and forgets ones that are gone. Returns true if
     /// anything changed.
     pub fn refresh(&mut self) -> bool {
+        if self.folders.is_empty() {
+            return false;
+        }
         let mut dirs: Vec<PathBuf> = Vec::new();
         for folder in &self.folders {
             let Ok(entries) = std::fs::read_dir(folder) else { continue };

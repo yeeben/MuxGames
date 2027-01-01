@@ -281,7 +281,8 @@ fn player(g: &mut Shapes, game: &RedLight, seat: &Seat<Shaker>, t: &Tuning, now:
 fn big_word(g: &mut Shapes, word: &str, line: &str, color: u32, line_color: u32) {
     let (w, u) = (g.w, g.unit());
     // It has to fit between the players' scores.
-    let px = (10.4 * u).min(590.0 * u / Shapes::title_width(1.0, word));
+    let room = (590.0 * u).min(w - 2.0 * (ui::edge(g, 28.0) + 397.0 * u));
+    let px = (10.4 * u).min(room / Shapes::title_width(1.0, word));
     ui::callout(g, w / 2.0, 162.0 * u - 4.2 * px, px, word, color, 1.0);
     if !line.is_empty() {
         ui::callout(g, w / 2.0, 206.0 * u, 3.3 * u, line, line_color, 1.0);
@@ -355,7 +356,7 @@ pub fn round(g: &mut Shapes, game: &RedLight, input: &Input) {
     }
     if game.players.len() == 1 {
         let best = game.shell.scores.best().map_or("NO BEST YET".to_string(), |b| format!("BEST {b}"));
-        g.text(52.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
+        g.text(ui::edge(g, 28.0) + 24.0 * u, 104.0 * u, 2.2 * u, &best, rgb(PAPER, 1.0));
     }
 
     if counting {
@@ -363,7 +364,7 @@ pub fn round(g: &mut Shapes, game: &RedLight, input: &Input) {
     }
     draw_word(g, game, input);
     ui::tracking_chip(g, input);
-    ui::chip(g, true, "ESC = PAUSE", None);
+    ui::pause_chip(g);
 }
 
 /// The officer three times over, showing each light, with their feet on
