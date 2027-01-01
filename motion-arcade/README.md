@@ -188,8 +188,9 @@ one app for both, held sideways, for iOS 17 or newer.
 ![The library on an iPhone](docs/ios-iphone.png)
 ![Hurdles on an iPad](docs/ios-ipad.png)
 
-It has been played on one real iPhone, and on an iPad only in Apple's
-simulator, which has no camera. See
+It has been started on one real iPhone, and on an iPad only in Apple's
+simulator, which has no camera. No round played on a real device is on record
+yet. See
 [Hardly tried on a real iPhone or iPad](#hardly-tried-on-a-real-iphone-or-ipad).
 
 Besides what the Mac app needs, building it takes full Xcode (it was built with
@@ -1757,10 +1758,12 @@ of it has been played by a person yet. In particular:
 
 ### Hardly tried on a real iPhone or iPad
 
-The app has been played once on a real iPhone, a 12 Pro with iOS 27.3.1. Its
-front camera gave 1280 by 720 at 60 pictures a second, and the person playing
-said it plays well. Which games they played, and whether they turned the phone
-round, was not written down. It has never run on a real iPad.
+The app has run on a real iPhone, a 12 Pro with iOS 27.3.1. In the one session
+with a log, 145 seconds long, the front camera gave 1280 by 720 at 60 pictures
+a second. All 8649 were tracked, with a delay of 48 ms. But only the library
+was open, with a hand in view in 35 of them. The person holding it said it
+plays well, but there is no record of a game being opened, and no finished
+round was saved on the phone. It has never run on a real iPad.
 
 Before that the iPhone and iPad app was run in the simulator: on an iPhone 17 Pro with iOS
 26.4, and an iPhone 18 Pro and a 13-inch iPad Pro with iOS 27.3. Every game's
@@ -1769,9 +1772,11 @@ on that of a smaller iPad. What is still not known:
 
 - whether the front camera's picture is the right way up and mirrored both
   ways round the device can be held, and on an iPad at all;
-- how fast hands and bodies are tracked, in numbers, and whether the device
-  gets hot or slows down in a long session. The Mac app's timings do not carry
-  over. The app writes its numbers to its log each time it is left;
+- how well hands, bodies and faces are followed during a game, and how fast:
+  games look for bodies and faces as well as hands, which is more work than the
+  library is;
+- whether the device gets hot or slows down in a long session. The app writes
+  its numbers to its log each time it is left;
 - whether the camera sees enough from where the device stands, above all for
   the games that need a whole body in view;
 - what happens to the sound after a phone call, and with the silent switch on;
